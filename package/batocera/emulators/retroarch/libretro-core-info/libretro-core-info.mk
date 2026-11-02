@@ -4,7 +4,7 @@
 #
 ################################################################################
 
-LIBRETRO_CORE_INFO_VERSION = 28f18a4d2fd75a88a8dff32ab60ee1c3b9f8a162
+LIBRETRO_CORE_INFO_VERSION = e086617c6c6e1017c0de99bfd96ce129d9af86a3
 LIBRETRO_CORE_INFO_SITE = \
     $(call github,libretro,libretro-core-info,$(LIBRETRO_CORE_INFO_VERSION))
 LIBRETRO_CORE_INFO_LICENSE = GPL
