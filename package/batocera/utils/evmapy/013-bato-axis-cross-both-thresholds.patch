@@ -1,0 +1,86 @@
+diff --git a/evmapy/source.py b/evmapy/source.py
+index a6c5218..d221977 100644
+--- a/evmapy/source.py
++++ b/evmapy/source.py
+@@ -117,16 +117,14 @@ class Source(object):
+             ]
+             if event.type not in supported_events:
+                 continue
+-            (event_name, event_active, event_infos) = self._normalize_event(event)
+-            if not event_name:
+-                continue
+-            if event_active:
+-                self._event_history[0] = self._event_history[1]
+-                self._event_history[1] = event_name
+-            for action in self._config['map'][event.code]:
+-                pending.extend(
+-                    self._process_action(action, event_name, event_active, event_infos)
+-                )
++            for (event_name, event_active, event_infos) in self._normalize_event(event):
++                if event_active:
++                    self._event_history[0] = self._event_history[1]
++                    self._event_history[1] = event_name
++                for action in self._config['map'][event.code]:
++                    pending.extend(
++                        self._process_action(action, event_name, event_active, event_infos)
++                    )
+         return pending
+ 
+     def _pending_events(self):
+@@ -150,15 +148,15 @@ class Source(object):
+ 
+     def _normalize_event(self, event):
+         """
+-        Translate an event structure into a tuple containing the
++        Translate an event structure into a list of tuples containing the
+         normalized name of the event and its new state (active or not).
+ 
+         :param event: event to process
+         :type event: evdev.events.InputEvent
+-        :returns: normalized event name and event state
+-        :rtype: tuple
++        :returns: normalized event names and event states
++        :rtype: list
+         """
+-        retval = (None, None, None)
++        retval = []
+         try:
+             event_info = self._config['events'][event.code]
+         except KeyError:
+@@ -171,24 +169,25 @@ class Source(object):
+             minimum = event_info['min']
+             maximum = event_info['max']
+             axisval = (event.value - (minimum + maximum)/2.0) / (maximum - (minimum + maximum)/2.0) # percentage of avancement
++            # one event can jump from one end to the other, release the old side before pressing the new one
++            if previous <= minimum and current > minimum:
++                retval.append((name + ':min', False, axisval))
++            if previous >= maximum and current < maximum:
++                retval.append((name + ':max', False, axisval))
+             if previous > minimum and current <= minimum:
+-                retval = (name + ':min', True, axisval)
+-            elif previous <= minimum and current > minimum:
+-                retval = (name + ':min', False, axisval)
+-            elif previous < maximum and current >= maximum:
+-                retval = (name + ':max', True, axisval)
+-            elif previous >= maximum and current < maximum:
+-                retval = (name + ':max', False, axisval)
+-            else:
+-                retval = (name + ':val', True, axisval)
++                retval.append((name + ':min', True, axisval))
++            if previous < maximum and current >= maximum:
++                retval.append((name + ':max', True, axisval))
++            if not retval:
++                retval.append((name + ':val', True, axisval))
+         else:
+             # Button event
+             if current == evdev.KeyEvent.key_hold:
+                 return retval
+             elif current > previous:
+-                retval = (name, True, None)
++                retval.append((name, True, None))
+             else:
+-                retval = (name, False, None)
++                retval.append((name, False, None))
+         event_info['previous'] = current
+         return retval
+ 
