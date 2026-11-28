@@ -7,5 +7,5 @@ HIDRAW=$(echo "${EVNAME}" | sed -e s+"^[^[]* \[\(.*\)\]$"+'\1'+)
 
 if test -n "${HIDRAW}"
 then
-  nohup batocera-retroshooter-calibrator "${INPUT}" "${HIDRAW}" &
+  nohup batocera-retroshooter-calibrator "${INPUT}" "${HIDRAW}" >/dev/null 2>&1 &
 fi
