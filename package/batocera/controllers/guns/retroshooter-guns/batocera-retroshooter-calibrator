@@ -21,6 +21,12 @@ import select
 import sys
 import time
 import binascii
+import atexit
+import fcntl
+import glob
+import os
+import re
+import signal
 
 if len(sys.argv) != 3:
     print("mising device argument")
@@ -48,12 +54,182 @@ evkeys = [ecodes.KEY_CONFIG]
 for (code) in input.capabilities()[ecodes.EV_KEY]:
     evkeys.append(code)
 
-target = evdev.UInput(name="Retro Shooter Lightgun", events={
-    ecodes.EV_ABS: [
-        (ecodes.ABS_X, evdev.AbsInfo(value=0, min=absVals[0][0], max=absVals[0][1], fuzz=0, flat=0, resolution=0)),
-        (ecodes.ABS_Y, evdev.AbsInfo(value=0, min=absVals[1][0], max=absVals[1][1], fuzz=0, flat=0, resolution=0))
-    ],
-    ecodes.EV_KEY: evkeys})
+###
+# Player ordering
+# Each gun gets its own calibrator process, started in parallel by udev, so the
+# "Retro Shooter Lightgun" devices used to be created in random order, and the
+# player 1/2 numbering of the emulators (event and input numbers) was random too.
+# The player number set on the gun (P1/P2 switch, usb name "... Retro Shooter N")
+# is now stored in the phys of the virtual device, and the virtual devices are
+# (re)created in player order each time a gun is added.
+###
+PHYS_PREFIX = "retroshooter-gun-"
+RUN_DIR = "/var/run"
+LOCK_FILE = RUN_DIR + "/retroshooter-lightgun.lock"
+PEER_GLOB = RUN_DIR + "/retroshooter-lightgun.*.pid"
+PEER_FILE = RUN_DIR + "/retroshooter-lightgun.{}.pid".format(os.getpid())
+
+def gunPlayer(hidpath):
+    # /dev/hidraw5 -> HID_NAME=3AGAME 3A-3H Retro Shooter 1
+    try:
+        with open("/sys/class/hidraw/{}/device/uevent".format(os.path.basename(hidpath))) as fd:
+            for line in fd:
+                if line.startswith("HID_NAME="):
+                    m = re.search(r"Retro Shooter (\d+)\s*$", line)
+                    if m:
+                        return int(m.group(1))
+    except OSError:
+        pass
+    return 9 # unknown: after the others
+
+player = gunPlayer(hidpath)
+
+class Lightgun:
+    # the virtual device, that can be released and created again to reorder the guns
+    def __init__(self):
+        self.device = None
+
+    def create(self):
+        if self.device is None:
+            self.device = evdev.UInput(name="Retro Shooter Lightgun", phys=PHYS_PREFIX + str(player), events={
+                ecodes.EV_ABS: [
+                    (ecodes.ABS_X, evdev.AbsInfo(value=0, min=absVals[0][0], max=absVals[0][1], fuzz=0, flat=0, resolution=0)),
+                    (ecodes.ABS_Y, evdev.AbsInfo(value=0, min=absVals[1][0], max=absVals[1][1], fuzz=0, flat=0, resolution=0))
+                ],
+                ecodes.EV_KEY: evkeys})
+
+    def close(self):
+        if self.device is not None:
+            self.device.close()
+            self.device = None
+
+    def write(self, etype, code, value):
+        if self.device is not None:
+            self.device.write(etype, code, value)
+
+    def syn(self):
+        if self.device is not None:
+            self.device.syn()
+
+def listVirtuals():
+    # [(player, input number, event number)] of the virtual guns
+    res = []
+    for path in glob.glob("/sys/class/input/input*"):
+        try:
+            with open(path + "/phys") as fd:
+                phys = fd.read().strip()
+            events = [int(x[5:]) for x in os.listdir(path) if re.match(r"^event\d+$", x)]
+        except (OSError, ValueError):
+            continue
+        if phys.startswith(PHYS_PREFIX) and events:
+            try:
+                res.append((int(phys[len(PHYS_PREFIX):]), int(path.rsplit("input", 1)[1]), events[0]))
+            except ValueError:
+                pass
+    return res
+
+def isOrdered(virtuals):
+    virtuals = sorted(virtuals)
+    inputs = [x[1] for x in virtuals]
+    events = [x[2] for x in virtuals]
+    return inputs == sorted(inputs) and events == sorted(events)
+
+def listPeers():
+    # {pid: player} of the other running calibrators
+    peers = {}
+    for path in glob.glob(PEER_GLOB):
+        try:
+            pid = int(path.split(".")[-2])
+            if pid == os.getpid():
+                continue
+            with open("/proc/{}/cmdline".format(pid), "rb") as fd:
+                if b"batocera-retroshooter-calibrator" not in fd.read():
+                    raise OSError
+            with open(path) as fd:
+                peers[pid] = int(fd.read().strip())
+        except (OSError, ValueError):
+            try:
+                os.remove(path) # stale
+            except OSError:
+                pass
+    return peers
+
+def waitFor(condition, timeout=3):
+    end = time.time() + timeout
+    while not condition():
+        if time.time() > end:
+            return False
+        time.sleep(0.02)
+    return True
+
+def removePeerFile():
+    try:
+        os.remove(PEER_FILE)
+    except OSError:
+        pass
+
+def startInOrder():
+    # serialize the calibrators being started
+    lock = open(LOCK_FILE, "w")
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    try:
+        with open(PEER_FILE, "w") as fd:
+            fd.write(str(player))
+        atexit.register(removePeerFile)
+
+        target.create()
+        if isOrdered(listVirtuals()):
+            return
+
+        # wrong order (this gun is added after a gun with a higher number) :
+        # release all the virtual guns, then create them again by player number
+        peers = listPeers()
+        for pid in peers:
+            try:
+                os.kill(pid, signal.SIGUSR1)
+            except OSError:
+                pass
+        target.close()
+        waitFor(lambda: len(listVirtuals()) == 0)
+        for (p, pid) in sorted([(p, pid) for (pid, p) in peers.items()] + [(player, os.getpid())]):
+            if pid == os.getpid():
+                target.create()
+            else:
+                n = len(listVirtuals())
+                try:
+                    os.kill(pid, signal.SIGUSR2)
+                except OSError:
+                    continue
+                waitFor(lambda: len(listVirtuals()) > n)
+    finally:
+        fcntl.flock(lock, fcntl.LOCK_UN)
+        lock.close()
+
+# SIGUSR1: release the virtual gun, SIGUSR2: create it again (sent by a calibrator being started)
+pendingSignals = []
+wakeup_r, wakeup_w = os.pipe()
+os.set_blocking(wakeup_r, False)
+os.set_blocking(wakeup_w, False)
+signal.set_wakeup_fd(wakeup_w)
+signal.signal(signal.SIGUSR1, lambda signum, frame: pendingSignals.append(signum))
+signal.signal(signal.SIGUSR2, lambda signum, frame: pendingSignals.append(signum))
+signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(0))
+poll.register(wakeup_r, select.POLLIN)
+
+def handleSignals():
+    try:
+        os.read(wakeup_r, 64)
+    except OSError:
+        pass
+    while pendingSignals:
+        signum = pendingSignals.pop(0)
+        if signum == signal.SIGUSR1:
+            target.close()
+        elif signum == signal.SIGUSR2:
+            target.create()
+
+target = Lightgun()
+startInOrder()
 
 calibration_timeChecker = None
 calibration_mode = False
@@ -77,7 +253,10 @@ def moveTargetTo(fromPosition, toPosition):
 
 try:
         while True:
-            if poll.poll(1000):
+            ready = [fd for (fd, _) in poll.poll(1000)]
+            if wakeup_r in ready:
+                handleSignals()
+            if input.fd in ready:
                 if calibration_mode:
                     ###
                     # 1.              to center       : '\xaa\x66'
