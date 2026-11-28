@@ -29,6 +29,7 @@ function check_emurun() {
 
 # Emulationstation currently running?
 function check_esrun() {
+    # pidof check only binaries without -x parameter, so ${ES_PID%%\ *} bashism in checks uses only first pid but keeps the others for further progress
     echo $(pidof /usr/bin/emulationstation || echo 0)
 }
 
@@ -60,13 +61,13 @@ function emu_kill() {
 case ${1,,} in
     --restart)
         ES_PID=$(check_esrun)
-        [[ ${ES_PID} -ne 0 ]] && kill -9 ${ES_PID} && ret=0 || ret=1
+        [[ "${ES_PID%%\ *}" -ne 0 ]] && kill -9 ${ES_PID} && ret=0 || ret=1
     ;;
 
     --espid)
         # Display ES PID to stdout
         ES_PID=$(check_esrun); echo ${ES_PID}
-        [[ ${ES_PID} -ne 0 ]] && ret=0 || ret=1
+        [[ "${ES_PID%%\ *}" -ne 0 ]] && ret=0 || ret=1
     ;;
 
     --emupid)
@@ -86,10 +87,10 @@ case ${1,,} in
         emu_kill; ret=$?
 
         ES_PID=$(check_esrun)
-        if [[ "${1,,}" == "--shutdown" && $ES_PID -ne 0 ]]; then
+        if [[ "${1,,}" == "--shutdown" && "${ES_PID%%\ *}" -ne 0 ]]; then
             /etc/init.d/S31emulationstation stop
             shutdown -P -h now; ret=11
-        elif [[ "${1,,}" == "--reboot" && $ES_PID -ne 0 ]]; then
+        elif [[ "${1,,}" == "--reboot" && "${ES_PID%%\ *}" -ne 0 ]]; then
             /etc/init.d/S31emulationstation stop
             shutdown -r now; ret=10
         fi
