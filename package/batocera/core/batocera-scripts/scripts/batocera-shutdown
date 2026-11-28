@@ -542,12 +542,11 @@ stop_other_services() {
 	/etc/init.d/S32bluetooth stop
 	/etc/init.d/S49ntp stop
 	/etc/init.d/S50avahi-daemon stop
-	/etc/init.d/S50dropbear stop
+	/etc/init.d/S99userservices suspend
 	/etc/init.d/S60nfs stop
 	if [ -f /etc/init.d/S90battery_checker ]; then
 		/etc/init.d/S90battery_checker stop
     fi
-	/etc/init.d/S91smb stop
 	/etc/init.d/S97joycond stop
 }
 
@@ -562,12 +561,11 @@ start_other_services() {
 	/etc/init.d/S32bluetooth start
 	/etc/init.d/S49ntp start
 	/etc/init.d/S50avahi-daemon start
-	/etc/init.d/S50dropbear start
+	/etc/init.d/S99userservices resume
 	if [ -f /etc/init.d/S90battery_checker ]; then
 	    /etc/init.d/S90battery_checker start
     fi
 	/etc/init.d/S60nfs start
-    /etc/init.d/S91smb start
     /etc/init.d/S97joycond start
 }
 

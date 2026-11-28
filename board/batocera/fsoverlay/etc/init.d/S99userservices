@@ -70,4 +70,5 @@ process_services User /userdata/system/services "${1}"
 process_services System /usr/share/batocera/services "${1}"
 
 # wait for spawned scripts to finish on stop condition, after this shutdown can happen
-test "${1}" = "stop" && wait
+test "${1}" = "stop"    && wait
+test "${1}" = "suspend" && wait

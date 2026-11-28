@@ -20,12 +20,6 @@ mkdir -p /var/run/samba
 RETVAL=0
 
 start() {
-	enabled="$(/usr/bin/batocera-settings-get system.samba.enabled)"
-	if [ "$enabled" = "0" ]; then
-	  echo "SMB services: disabled"
-	  exit 0
-        fi
-
 	echo -n "Starting SMB services: "
 	smbd -D --configfile="${CONFIGFILE}"
 	RETVAL=$?
@@ -69,13 +63,22 @@ reload() {
 	RETVAL=$?
 	echo "done"
 	return $RETVAL
-}	
+}
+
+status() {
+    if pidof smbd >/dev/null
+    then
+	echo "started"
+    else
+	echo "stopped"
+    fi
+}
 
 case "$1" in
-  start)
+  start|resume) # stop/start on suspend/resume
   	start
 	;;
-  stop)
+  stop|suspend)
   	stop
 	;;
   restart)
@@ -83,6 +86,9 @@ case "$1" in
 	;;
   reload)
   	reload
+	;;
+  status)
+  	status
 	;;
   *)
 	echo "Usage: $0 {start|stop|restart|reload}"

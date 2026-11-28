@@ -97,6 +97,11 @@ define BATOCERA_SCRIPTS_INSTALL_TARGET_CMDS
     mkdir -p $(TARGET_DIR)/etc/pm/sleep.d
     install -m 0755 $(BATOCERA_SCRIPTS_PATH)/scripts/95battery-led                      $(TARGET_DIR)/etc/pm/sleep.d/
     install -m 0755 $(BATOCERA_SCRIPTS_PATH)/scripts/batocera-architecture-compatibility             $(TARGET_DIR)/usr/bin/
+
+    # services
+    mkdir -p $(TARGET_DIR)/usr/share/batocera/services/
+    install -m 0755 $(BATOCERA_SCRIPTS_PATH)/services/dropbear                          $(TARGET_DIR)/usr/share/batocera/services/
+    install -m 0755 $(BATOCERA_SCRIPTS_PATH)/services/samba                             $(TARGET_DIR)/usr/share/batocera/services/
 endef
 
 define BATOCERA_SCRIPTS_INSTALL_MOUSE
