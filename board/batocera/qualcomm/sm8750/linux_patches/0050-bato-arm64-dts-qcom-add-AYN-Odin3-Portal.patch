@@ -1,0 +1,50 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Subject: [PATCH] arm64: dts: qcom: add AYN Odin 3 Portal
+
+The Odin 3 board with the VTDR6130 panel. Panel and touch are mounted
+180 degrees from the Odin 3, and its Android panel node drives neither the
+backlight 5 V nor the 2.8 V enable, so both regulators go.
+
+---
+diff --git a/arch/arm64/boot/dts/qcom/Makefile b/arch/arm64/boot/dts/qcom/Makefile
+index b72ca0335..caeb004d9 100644
+--- a/arch/arm64/boot/dts/qcom/Makefile
++++ b/arch/arm64/boot/dts/qcom/Makefile
+@@ -5,6 +5,7 @@ apq8016-sbc-d3-camera-mezzanine-dtbs	:= apq8016-sbc.dtb apq8016-sbc-d3-camera-me
+ apq8016-sbc-usb-host-dtbs		:= apq8016-sbc.dtb apq8016-sbc-usb-host.dtbo
+ 
+ dtb-$(CONFIG_ARCH_QCOM)	+= cq8725s-ayn-odin3.dtb
++dtb-$(CONFIG_ARCH_QCOM)	+= cq8725s-ayn-odin3portal.dtb
+ dtb-$(CONFIG_ARCH_QCOM) += sar2130p-qar2130p.dtb
+ 
+ dtb-$(CONFIG_ARCH_QCOM)	+= apq8016-sbc-d3-camera-mezzanine.dtb
+diff --git a/arch/arm64/boot/dts/qcom/cq8725s-ayn-odin3portal.dts b/arch/arm64/boot/dts/qcom/cq8725s-ayn-odin3portal.dts
+new file mode 100644
+index 000000000..819e38863
+--- /dev/null
++++ b/arch/arm64/boot/dts/qcom/cq8725s-ayn-odin3portal.dts
+@@ -0,0 +1,24 @@
++// SPDX-License-Identifier: BSD-3-Clause
++
++/dts-v1/;
++
++#include "cq8725s-ayn-odin3.dts"
++
++/ {
++	model = "AYN Odin 3 Portal";
++	compatible = "ayn,odin3portal", "qcom,cq8725s", "qcom,sm8750-mtp", "qcom,sm8750";
++
++	// Batocera - the Portal panel uses neither enable, so leave both pins alone
++	/delete-node/ vdd-bl-5v0-regulator;
++	/delete-node/ vdd-disp-2v8-regulator;
++};
++
++&display_panel {
++	compatible = "vtdr6130,odin3portal";
++
++	/delete-property/ disp-supply;
++	/delete-property/ blvdd-supply;
++
++	// Batocera - panel and touch are mounted 180 degrees from the Odin 3
++	rotation = <270>;
++};
