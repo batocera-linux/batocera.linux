@@ -1,0 +1,33 @@
+shared_features:
+  - powermode
+  - cpucluster
+  - tdp
+  - platformprofile
+  - videomode
+  - bezel
+  - bezel_stretch
+  - hud
+  - hud_corner
+file_extensions:
+  - gaelco
+systems:
+  - name: gaelco
+    custom_features:
+      gaelco_fullscreen:
+        prompt: FULLSCREEN
+        description: Scale the game to the desktop resolution, letterboxed to keep its aspect ratio. Off runs at the game's native size. Always off for Championship Tuning Race, whose renderer cannot be scaled.
+        choices:
+          'Off': 0
+          On (Default): 1
+      gaelco_keep_aspect:
+        prompt: KEEP ASPECT RATIO
+        description: Pillarbox to preserve the original 4:3 ratio instead of stretching to fill the screen.
+        choices:
+          'Off': 0
+          On (Default): 1
+      gaelco_integer_scale:
+        prompt: INTEGER SCALING
+        description: Only scale by whole-number factors for crisp pixels.
+        choices:
+          Off (Default): 0
+          'On': 1

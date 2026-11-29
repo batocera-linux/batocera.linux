@@ -1,0 +1,1402 @@
+From: Batocera
+Subject: [PATCH] render the games via GLSL and scale to fullscreen at present
+
+The Gaelco PC games shade with NVIDIA register combiners and transform with NV
+vertex programs, and lean on NV_occlusion_query, NV_fence and friends - none of
+which Mesa implements. Translate the register-combiner and vertex-program state
+the games configure into equivalent compatibility GLSL (cached per config and
+bound around each draw) and provide working substitutes for the remaining NV /
+EXT entry points, resolving them whether the games link them directly or fetch
+them through glXGetProcAddress.
+
+The combiners follow the NV_register_combiners(2) rules the lighting relies on:
+the register file is read-write (stages use primary, secondary and the texture
+registers as scratch, and the final combiner adds the computed specular), each
+stage reads the registers as they stood when it started, unsigned input mappings
+clamp negatives to zero, bias applies before scale, and per-stage constants
+carry the material colours. Units 0-3 are sampled, as cube maps where that
+target is enabled (normalisation and reflection maps), and a unit a combiner
+reads but the game left empty gets a 1x1 white texture, as NV's default texture
+is white where Mesa's is black. With combiners off, Mesa's fixed function draws.
+
+Vertex programs of every header version translate (the first instruction
+follows the header unseparated), numbered attributes map per NV aliasing, LIT
+and the compare ops are supported, and only vertex targets bind as the vertex
+stage. One matrix is tracked per constant address, and GL_NONE untracks it, so
+a program that sets its MVP by hand is not overwritten with the matrix stack.
+The context gets a stencil buffer for Championship Tuning Race's shadows.
+
+The games also render their whole frame - including render-to-texture passes
+copied back by pixel coordinate - at native resolution. Scaling each viewport to
+the window desynchronises those copies and blacks the scene out, so render
+everything 1:1 and scale only the finished frame to the window once at swap,
+from clean texture, program and raster state.
+diff --git a/src/graphics.c b/src/graphics.c
+index 80deb0e..3311bcf 100644
+--- a/src/graphics.c
++++ b/src/graphics.c
+@@ -7,12 +7,15 @@
+ #include <X11/Xutil.h>
+ #include <GL/glx.h>
+ #include <dlfcn.h>
++#include <unistd.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+ 
+ #include "config.h"
+ #include "controls.h"
++
++
+ #include "graphics.h"
+ #include "utils.h"
+ 
+@@ -61,6 +64,7 @@ static int letterbox_h = 480;
+ static double letterbox_scale_x = 1.0;
+ static double letterbox_scale_y = 1.0;
+ int graphics_scaling_active = 0;
++int graphics_present_scale_active = 0;
+ 
+ void graphics_recompute_letterbox(void)
+ {
+@@ -145,9 +149,15 @@ void graphics_recompute_letterbox(void)
+         letterbox_y = 0;
+     }
+ 
+-    graphics_scaling_active =
++    /* The games render their whole frame (including render-to-texture passes
++     * that are copied back by pixel coordinate) at their native size, so any
++     * per-viewport scaling desynchronises those copies and blacks the scene
++     * out. Instead render everything 1:1 and scale only the finished frame to
++     * the window at swap time (graphics_present_scale). */
++    graphics_present_scale_active =
+         letterbox_x != 0 || letterbox_y != 0 ||
+         letterbox_w != render_width || letterbox_h != render_height;
++    graphics_scaling_active = 0;
+ 
+     fprintf(stderr,
+         "[graphics] scale: window %dx%d, render %dx%d -> rect %d,%d %dx%d (x%.3f%s)\n",
+@@ -303,13 +313,34 @@ int graphics_init_window(int width, int height)
+         sdl_initialized = 1;
+     }
+ 
++    /* SDL_WINDOW_FULLSCREEN_DESKTOP alone is unreliable under Wayland
++     * compositors (Xwayland), which can leave the window at its requested
++     * size. Create it at the real desktop resolution so it fills the screen
++     * and the scaler targets the right size. */
++    if (cfg->fullscreen)
++    {
++        SDL_DisplayMode dm;
++        if (SDL_GetDesktopDisplayMode(0, &dm) == 0 && dm.w > 0 && dm.h > 0)
++        {
++            window_width = dm.w;
++            window_height = dm.h;
++        }
++    }
++
+     /* Leave the profile unset (legacy / no-profile context) - the games
+      * are fixed-function + NV extensions. Just ask for the buffer sizes
+      * they request in their own glXChooseVisual attrib lists. */
+     SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
+     SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
+     SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
++    /* A destination alpha channel is required: the games capture the frame into
++     * a texture (glCopyTexSubImage2D) and composite it back blended by its
++     * alpha. Without an alpha buffer that alpha reads as 1.0, so the captured
++     * image is fully opaque and paints black over the rendered scene. */
++    SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);
+     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
++    /* Championship Tuning Race casts stencil shadow volumes. */
++    SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
+     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+ 
+     sdl_window = SDL_CreateWindow(
+@@ -379,6 +410,20 @@ int graphics_init_window(int width, int height)
+     {
+         SDL_GL_MakeCurrent(sdl_window, sdl_gl_context);
+         fprintf(stderr, "[graphics] SDL GL context ready\n");
++
++        /* The game's boot/test screen draws at 640x480 coordinates before it
++         * ever calls glViewport, so with the default full-window viewport it
++         * lands in a corner. Set the scaled viewport now so that content fills
++         * the screen like the rest of the game. */
++        if (graphics_scaling_active)
++        {
++            void (*vp)(int, int, int, int) =
++                (void (*)(int, int, int, int))dlsym(RTLD_NEXT, "glViewport");
++            if (vp)
++            {
++                vp(letterbox_x, letterbox_y, letterbox_w, letterbox_h);
++            }
++        }
+     }
+ 
+     creating_sdl = 0;
+@@ -755,6 +800,161 @@ Bool glXMakeCurrent(Display *dpy, GLXDrawable drawable, GLXContext ctx)
+     return real_fn ? real_fn(dpy, drawable, ctx) : False;
+ }
+ 
++/* Scale the finished native-resolution frame up to the window at swap time.
++ * The games render everything (including render-to-texture passes copied back
++ * by pixel coordinate) at native size, so the frame sits at (0,0,render) in the
++ * back buffer; copy it to a texture and redraw it over the whole window,
++ * letterboxed, with fixed-function immediate mode. */
++static void graphics_present_scale(void)
++{
++    if (!graphics_present_scale_active) return;
++
++    static int resolved = 0;
++    static void (*p_GenTextures)(int, unsigned *);
++    static void (*p_BindTexture)(unsigned, unsigned);
++    static void (*p_CopyTexImage2D)(unsigned, int, unsigned, int, int, int, int, int);
++    static void (*p_CopyTexSubImage2D)(unsigned, int, int, int, int, int, int, int);
++    static void (*p_TexParameteri)(unsigned, unsigned, int);
++    static void (*p_TexEnvi)(unsigned, unsigned, int);
++    static void (*p_Viewport)(int, int, int, int);
++    static void (*p_MatrixMode)(unsigned);
++    static void (*p_LoadIdentity)(void);
++    static void (*p_Ortho)(double, double, double, double, double, double);
++    static void (*p_PushMatrix)(void);
++    static void (*p_PopMatrix)(void);
++    static void (*p_Enable)(unsigned);
++    static void (*p_Disable)(unsigned);
++    static void (*p_ClearColor)(float, float, float, float);
++    static void (*p_Clear)(unsigned);
++    static void (*p_Color4f)(float, float, float, float);
++    static void (*p_Begin)(unsigned);
++    static void (*p_TexCoord2f)(float, float);
++    static void (*p_Vertex2f)(float, float);
++    static void (*p_End)(void);
++    static void (*p_PushAttrib)(unsigned);
++    static void (*p_PopAttrib)(void);
++    static void (*p_GetIntegerv)(unsigned, int *);
++    static void (*p_ActiveTexture)(unsigned);
++    static void (*p_UseProgram)(unsigned);
++    static void (*p_ReadBuffer)(unsigned);
++    static void (*p_DrawBuffer)(unsigned);
++    static void (*p_ColorMask)(unsigned char, unsigned char, unsigned char, unsigned char);
++    static void (*p_PolygonMode)(unsigned, unsigned);
++    static unsigned tex = 0;
++    static int tex_w = 0, tex_h = 0;
++
++    if (!resolved)
++    {
++        resolved = 1;
++        p_GenTextures = dlsym(RTLD_NEXT, "glGenTextures");
++        p_BindTexture = dlsym(RTLD_NEXT, "glBindTexture");
++        p_CopyTexImage2D = dlsym(RTLD_NEXT, "glCopyTexImage2D");
++        p_CopyTexSubImage2D = dlsym(RTLD_NEXT, "glCopyTexSubImage2D");
++        p_TexParameteri = dlsym(RTLD_NEXT, "glTexParameteri");
++        p_TexEnvi = dlsym(RTLD_NEXT, "glTexEnvi");
++        p_Viewport = dlsym(RTLD_NEXT, "glViewport");
++        p_MatrixMode = dlsym(RTLD_NEXT, "glMatrixMode");
++        p_LoadIdentity = dlsym(RTLD_NEXT, "glLoadIdentity");
++        p_Ortho = dlsym(RTLD_NEXT, "glOrtho");
++        p_PushMatrix = dlsym(RTLD_NEXT, "glPushMatrix");
++        p_PopMatrix = dlsym(RTLD_NEXT, "glPopMatrix");
++        p_Enable = dlsym(RTLD_NEXT, "glEnable");
++        p_Disable = dlsym(RTLD_NEXT, "glDisable");
++        p_ClearColor = dlsym(RTLD_NEXT, "glClearColor");
++        p_Clear = dlsym(RTLD_NEXT, "glClear");
++        p_Color4f = dlsym(RTLD_NEXT, "glColor4f");
++        p_Begin = dlsym(RTLD_NEXT, "glBegin");
++        p_TexCoord2f = dlsym(RTLD_NEXT, "glTexCoord2f");
++        p_Vertex2f = dlsym(RTLD_NEXT, "glVertex2f");
++        p_End = dlsym(RTLD_NEXT, "glEnd");
++        p_PushAttrib = dlsym(RTLD_NEXT, "glPushAttrib");
++        p_PopAttrib = dlsym(RTLD_NEXT, "glPopAttrib");
++        p_GetIntegerv = dlsym(RTLD_NEXT, "glGetIntegerv");
++        p_ActiveTexture = dlsym(RTLD_NEXT, "glActiveTextureARB");
++        p_UseProgram = dlsym(RTLD_NEXT, "glUseProgram");
++        p_ReadBuffer = dlsym(RTLD_NEXT, "glReadBuffer");
++        p_DrawBuffer = dlsym(RTLD_NEXT, "glDrawBuffer");
++        p_ColorMask = dlsym(RTLD_NEXT, "glColorMask");
++        p_PolygonMode = dlsym(RTLD_NEXT, "glPolygonMode");
++    }
++    if (!p_CopyTexImage2D || !p_Begin || !p_PushAttrib || render_width <= 0) return;
++
++    int save_tu = 0x84C0;
++    if (p_GetIntegerv) p_GetIntegerv(0x84E0 /* GL_ACTIVE_TEXTURE */, &save_tu);
++
++    p_PushAttrib(0xFFFFFFFFu);
++    if (p_UseProgram) p_UseProgram(0);
++    if (p_ReadBuffer) p_ReadBuffer(0x0405 /* BACK */);
++    if (p_DrawBuffer) p_DrawBuffer(0x0405);
++    /* Start from clean texture state: the game may leave cube maps, texgen
++     * or extra units enabled (Championship Tuning Race does). */
++    for (int u = 3; u >= 0; u--)
++    {
++        if (p_ActiveTexture) p_ActiveTexture(0x84C0 + u);
++        else if (u) continue;
++        p_Disable(0x8513); /* TEXTURE_CUBE_MAP */
++        p_Disable(0x0DE1); /* TEXTURE_2D */
++        p_Disable(0x0C60); p_Disable(0x0C61); p_Disable(0x0C62); p_Disable(0x0C63); /* TEXTURE_GEN_S..Q */
++    }
++    p_MatrixMode(0x1702 /* TEXTURE */); p_PushMatrix(); p_LoadIdentity();
++    p_Disable(0x8620); /* VERTEX_PROGRAM (NV to the game, ARB to Mesa) */
++    p_Disable(0x8804); /* FRAGMENT_PROGRAM_ARB */
++    p_Disable(0x0B90); /* STENCIL_TEST */
++    p_Disable(0x0BF2); /* COLOR_LOGIC_OP */
++    if (p_ColorMask) p_ColorMask(1, 1, 1, 1);
++    if (p_PolygonMode) p_PolygonMode(0x0408 /* FRONT_AND_BACK */, 0x1B02 /* FILL */);
++    p_Disable(0x0B71); /* DEPTH_TEST */
++    p_Disable(0x0B44); /* CULL_FACE */
++    p_Disable(0x0BE2); /* BLEND */
++    p_Disable(0x0C11); /* SCISSOR_TEST */
++    p_Disable(0x0B50); /* LIGHTING */
++    p_Disable(0x0B60); /* FOG */
++    p_Disable(0x0BC0); /* ALPHA_TEST */
++    p_Enable(0x0DE1);  /* TEXTURE_2D */
++
++    if (!tex) p_GenTextures(1, &tex);
++    p_BindTexture(0x0DE1, tex);
++    p_TexParameteri(0x0DE1, 0x2801, 0x2601); /* MIN_FILTER LINEAR */
++    p_TexParameteri(0x0DE1, 0x2800, 0x2601); /* MAG_FILTER LINEAR */
++    p_TexParameteri(0x0DE1, 0x2802, 0x812F); /* WRAP_S CLAMP_TO_EDGE */
++    p_TexParameteri(0x0DE1, 0x2803, 0x812F); /* WRAP_T CLAMP_TO_EDGE */
++    if (tex_w != render_width || tex_h != render_height || !p_CopyTexSubImage2D)
++    {
++        p_CopyTexImage2D(0x0DE1, 0, 0x1907 /* GL_RGB */, 0, 0, render_width, render_height, 0);
++        tex_w = render_width; tex_h = render_height;
++    }
++    else
++    {
++        p_CopyTexSubImage2D(0x0DE1, 0, 0, 0, 0, 0, render_width, render_height);
++    }
++    p_TexEnvi(0x2300 /* TEXTURE_ENV */, 0x2200 /* TEXTURE_ENV_MODE */, 0x1E01 /* REPLACE */);
++
++    p_Viewport(0, 0, window_width, window_height);
++    p_MatrixMode(0x1701 /* PROJECTION */); p_PushMatrix(); p_LoadIdentity();
++    p_Ortho(0.0, (double)window_width, 0.0, (double)window_height, -1.0, 1.0);
++    p_MatrixMode(0x1700 /* MODELVIEW */); p_PushMatrix(); p_LoadIdentity();
++
++    p_ClearColor(0.0f, 0.0f, 0.0f, 1.0f);
++    p_Clear(0x4000 /* COLOR_BUFFER_BIT */);
++    p_Color4f(1.0f, 1.0f, 1.0f, 1.0f);
++
++    int cx, cy, cw, ch;
++    graphics_content_rect(&cx, &cy, &cw, &ch);
++    float x0 = (float)cx, y0 = (float)cy, x1 = (float)(cx + cw), y1 = (float)(cy + ch);
++    p_Begin(0x0007 /* GL_QUADS */);
++    p_TexCoord2f(0.0f, 0.0f); p_Vertex2f(x0, y0);
++    p_TexCoord2f(1.0f, 0.0f); p_Vertex2f(x1, y0);
++    p_TexCoord2f(1.0f, 1.0f); p_Vertex2f(x1, y1);
++    p_TexCoord2f(0.0f, 1.0f); p_Vertex2f(x0, y1);
++    p_End();
++
++    p_MatrixMode(0x1702); p_PopMatrix();
++    p_MatrixMode(0x1701); p_PopMatrix();
++    p_MatrixMode(0x1700); p_PopMatrix();
++    p_PopAttrib();
++    if (p_ActiveTexture) p_ActiveTexture((unsigned)save_tu);
++}
++
+ void glXSwapBuffers(Display *dpy, GLXDrawable drawable)
+ {
+     (void)dpy;
+@@ -762,6 +962,7 @@ void glXSwapBuffers(Display *dpy, GLXDrawable drawable)
+ 
+     if (sdl_window)
+     {
++        graphics_present_scale();
+         SDL_GL_SwapWindow(sdl_window);
+         return;
+     }
+@@ -948,65 +1149,1058 @@ void glClearColor(float r, float g, float b, float a)
+ void glClear(unsigned int mask)
+ {
+     resolve_scale_gl();
++    if (real_glClear) real_glClear(mask);
++}
+ 
+-    if (graphics_scaling_active && real_glClear && real_glScissor &&
+-        real_glClearColor && real_glEnable_gl && real_glDisable_gl)
+-    {
+-        int cx, cy, cw, ch;
+-        graphics_content_rect(&cx, &cy, &cw, &ch);
++void glViewport(int x, int y, int width, int height)
++{
++    resolve_scale_gl();
++    if (real_glViewport) real_glViewport(x, y, width, height);
++}
++
++
++/* ===================================================================== *
++ *  GL_NV_register_combiners -> GLSL translation                         *
++ *                                                                       *
++ *  The Gaelco games shade with NVIDIA register combiners, which Mesa    *
++ *  (and non-NVIDIA drivers) do not implement, so those draws lose their *
++ *  texturing/effects. We model the combiner state the game sets up and  *
++ *  generate an equivalent compatibility-GLSL fragment shader, bound     *
++ *  around each draw while combiners are enabled. Fixed-function vertex   *
++ *  processing still feeds gl_Color / gl_TexCoord[].                      *
++ * ===================================================================== */
++#include <stdlib.h>
+ 
+-        /* Wipe the whole framebuffer (bars included) black, ignoring the
+-         * game's clear colour, then restrict its own clear to the image. */
+-        real_glDisable_gl(GAELCO_GL_SCISSOR_TEST);
+-        real_glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+-        real_glClear(GAELCO_GL_COLOR_BUFFER_BIT | GAELCO_GL_DEPTH_BUFFER_BIT);
+-        real_glClearColor(game_clear_color[0], game_clear_color[1],
+-            game_clear_color[2], game_clear_color[3]);
++#define RC_REGISTER_COMBINERS_NV 0x8522
++#define RC_COMBINER0_NV          0x8550
++#define RC_RGB                   0x1907
++#define RC_ALPHA                 0x1906
++#define RC_BLUE                  0x1905
++#define RC_VARIABLE_A_NV         0x8523
++#define RC_DISCARD_NV            0x8530
++#define RC_NUM_GENERAL_COMBINERS_NV 0x854E
++#define RC_CONSTANT_COLOR0_NV    0x852A
++#define RC_CONSTANT_COLOR1_NV    0x852B
++#define RC_SCALE_BY_TWO_NV       0x853E
++#define RC_SCALE_BY_FOUR_NV      0x8540
++#define RC_SCALE_BY_ONE_HALF_NV  0x8541
++#define RC_BIAS_BY_NEG_ONE_HALF_NV 0x8542
++
++typedef struct { unsigned input, mapping, usage; } RCin;
++typedef struct {
++    RCin a, b, c, d;
++    unsigned abOut, cdOut, sumOut, scale, bias;
++    unsigned char abDot, cdDot, mux;
++} RCportion;
++typedef struct { RCportion rgb, alpha; } RCstage;
++
++static struct {
++    int num;                 /* general combiner count */
++    RCstage stage[8];
++    RCin fin[7];             /* final combiner A..G (index by variable-A) */
++    float c0[4], c1[4];      /* GL_CONSTANT_COLOR0/1 */
++    float sc0[8][4], sc1[8][4]; /* per-stage constants (NV_register_combiners2) */
++    int per_stage;           /* GL_PER_STAGE_CONSTANTS_NV enabled */
++    unsigned cubemask;       /* units 0-3 sampling a cube map */
++    int enabled;
++    int dirty;
++    unsigned program;        /* current GLSL program (0 = none) */
++    unsigned long long sig;  /* config signature for cache invalidation */
++} RC;
++
++/* GL2.0 shader entry points (Mesa exports them even in a compat context) */
++typedef unsigned (*pfn_create)(unsigned);
++typedef void (*pfn_src)(unsigned, int, const char * const *, const int *);
++typedef void (*pfn_u1)(unsigned);
++typedef unsigned (*pfn_cp)(void);
++typedef void (*pfn_att)(unsigned, unsigned);
++typedef void (*pfn_use)(unsigned);
++typedef int  (*pfn_loc)(unsigned, const char *);
++typedef void (*pfn_u1i)(int, int);
++typedef void (*pfn_u4)(int, int, const float *);
++typedef void (*pfn_getiv)(unsigned, unsigned, int *);
++typedef void (*pfn_getfv)(unsigned, float *);
++static pfn_create p_glCreateShader;
++static pfn_src    p_glShaderSource;
++static pfn_u1     p_glCompileShader;
++static pfn_cp     p_glCreateProgram;
++static pfn_att    p_glAttachShader;
++static pfn_u1     p_glLinkProgram;
++static pfn_use    p_glUseProgram;
++static pfn_loc    p_glGetUniformLocation;
++static pfn_u1i    p_glUniform1i;
++static pfn_u4     p_glUniform4fv;
++static pfn_getiv  p_glGetProgramiv;
++static pfn_getfv  p_glGetFloatv;
++typedef void (*pfn_ilog)(unsigned, int, int*, char*);
++static pfn_getiv  p_glGetShaderiv;
++static pfn_ilog   p_glGetShaderInfoLog;
++static int rc_gl_resolved;
++
++static void rc_resolve(void)
++{
++    if (rc_gl_resolved) return;
++    rc_gl_resolved = 1;
++    p_glCreateShader = (pfn_create)dlsym(RTLD_NEXT, "glCreateShader");
++    p_glShaderSource = (pfn_src)dlsym(RTLD_NEXT, "glShaderSource");
++    p_glCompileShader = (pfn_u1)dlsym(RTLD_NEXT, "glCompileShader");
++    p_glCreateProgram = (pfn_cp)dlsym(RTLD_NEXT, "glCreateProgram");
++    p_glAttachShader = (pfn_att)dlsym(RTLD_NEXT, "glAttachShader");
++    p_glLinkProgram = (pfn_u1)dlsym(RTLD_NEXT, "glLinkProgram");
++    p_glUseProgram = (pfn_use)dlsym(RTLD_NEXT, "glUseProgram");
++    p_glGetUniformLocation = (pfn_loc)dlsym(RTLD_NEXT, "glGetUniformLocation");
++    p_glUniform1i = (pfn_u1i)dlsym(RTLD_NEXT, "glUniform1i");
++    p_glUniform4fv = (pfn_u4)dlsym(RTLD_NEXT, "glUniform4fv");
++    p_glGetProgramiv = (pfn_getiv)dlsym(RTLD_NEXT, "glGetProgramiv");
++    p_glGetFloatv = (pfn_getfv)dlsym(RTLD_NEXT, "glGetFloatv");
++    p_glGetShaderiv = (pfn_getiv)dlsym(RTLD_NEXT, "glGetShaderiv");
++    p_glGetShaderInfoLog = (pfn_ilog)dlsym(RTLD_NEXT, "glGetShaderInfoLog");
++}
+ 
+-        real_glScissor(cx, cy, cw, ch);
+-        real_glEnable_gl(GAELCO_GL_SCISSOR_TEST);
++/* GLSL expression for one combiner input (rgb: vec3, alpha: float). */
++/* GLSL expression for one combiner register. The register file (primary,
++ * secondary, textures, spares) is read-write: general stages read the values
++ * as they stood at the start of the stage (r* snapshot), the final combiner
++ * reads the end result. */
++static void rc_src_expr(unsigned reg, int stage, char *out, size_t n)
++{
++    int fin = stage < 0;
++    const char *p = fin ? "" : "r";
++    if (!fin && RC.per_stage && (reg == 0x852A || reg == 0x852B)) {
++        snprintf(out, n, "uSC%d[%d]", reg == 0x852A ? 0 : 1, stage);
++        return;
+     }
++    switch (reg)
++    {
++    case 0x0000: snprintf(out, n, "vec4(0.0)"); break;                                  /* ZERO */
++    case 0x852C: snprintf(out, n, "%sprim", p); break;                                  /* PRIMARY_COLOR */
++    case 0x852D: snprintf(out, n, "%ssec", p); break;                                   /* SECONDARY_COLOR */
++    case 0x84C0: snprintf(out, n, "%st0", p); break;                                    /* TEXTURE0 */
++    case 0x84C1: snprintf(out, n, "%st1", p); break;                                    /* TEXTURE1 */
++    case 0x84C2: snprintf(out, n, "%st2", p); break;                                    /* TEXTURE2 */
++    case 0x84C3: snprintf(out, n, "%st3", p); break;                                    /* TEXTURE3 */
++    case 0x852E: snprintf(out, n, "%sspare0", p); break;                                /* SPARE0 */
++    case 0x852F: snprintf(out, n, "%sspare1", p); break;                                /* SPARE1 */
++    case 0x852A: snprintf(out, n, "uConst0"); break;                                    /* CONSTANT_COLOR0 */
++    case 0x852B: snprintf(out, n, "uConst1"); break;                                    /* CONSTANT_COLOR1 */
++    case 0x0B60: snprintf(out, n, "vec4(1.0)"); break;                                  /* FOG (treat as disabled) */
++    case 0x8532: snprintf(out, n, "vec4(clamp(spare0.rgb + sec.rgb, 0.0, 1.0), 0.0)"); break; /* SPARE0_PLUS_SECONDARY */
++    case 0x8531: snprintf(out, n, "vec4(ef, 0.0)"); break;                              /* E_TIMES_F (final) */
++    default:     snprintf(out, n, "vec4(0.0)"); break;
++    }
++}
+ 
+-    if (real_glClear)
+-    {
+-        real_glClear(mask);
++static void rc_in_expr(const RCin *in, int alpha, int stage, char *out, size_t n)
++{
++    char src[96];
++    rc_src_expr(in->input, stage, src, sizeof src);
++
++    const char *sw;
++    if (in->usage == RC_ALPHA)      sw = alpha ? ".a" : ".aaa";
++    else if (in->usage == RC_BLUE)  sw = alpha ? ".b" : ".bbb";
++    else                            sw = alpha ? ".a" : ".rgb";
++
++    char comp[128], pos[160];
++    snprintf(comp, sizeof comp, "(%s)%s", src, sw);
++    snprintf(pos, sizeof pos, "max(%s, 0.0)", comp);
++
++    /* Input mappings per NV_register_combiners: the unsigned ones clamp
++     * negative values to zero first. */
++    switch (in->mapping)
++    {
++    case 0x8537: snprintf(out, n, "(1.0 - min(%s, 1.0))", pos); break;  /* UNSIGNED_INVERT */
++    case 0x8538: snprintf(out, n, "(2.0*%s - 1.0)", pos); break;        /* EXPAND_NORMAL */
++    case 0x8539: snprintf(out, n, "(1.0 - 2.0*%s)", pos); break;        /* EXPAND_NEGATE */
++    case 0x853A: snprintf(out, n, "(%s - 0.5)", pos); break;            /* HALF_BIAS_NORMAL */
++    case 0x853B: snprintf(out, n, "(0.5 - %s)", pos); break;            /* HALF_BIAS_NEGATE */
++    case 0x853C: snprintf(out, n, "%s", comp); break;                   /* SIGNED_IDENTITY */
++    case 0x853D: snprintf(out, n, "(-%s)", comp); break;                /* SIGNED_NEGATE */
++    case 0x8536: /* UNSIGNED_IDENTITY */
++    default:     snprintf(out, n, "%s", pos); break;
+     }
+ }
+ 
+-void glViewport(int x, int y, int width, int height)
++static const char *rc_reg_var(unsigned out)
+ {
+-    resolve_scale_gl();
++    switch (out)
++    {
++    case 0x852E: return "spare0";
++    case 0x852F: return "spare1";
++    case 0x852C: return "prim";
++    case 0x852D: return "sec";
++    case 0x84C0: return "t0";
++    case 0x84C1: return "t1";
++    case 0x84C2: return "t2";
++    case 0x84C3: return "t3";
++    default:     return NULL; /* DISCARD or unknown */
++    }
++}
++
++/* Output scale and bias: bias is applied before the scale. */
++static void rc_scale_bias(const char *x, unsigned scale, unsigned bias, char *buf, size_t n)
++{
++    const char *s = "";
++    if (scale == RC_SCALE_BY_TWO_NV) s = " * 2.0";
++    else if (scale == RC_SCALE_BY_FOUR_NV) s = " * 4.0";
++    else if (scale == RC_SCALE_BY_ONE_HALF_NV) s = " * 0.5";
++    if (bias == RC_BIAS_BY_NEG_ONE_HALF_NV) snprintf(buf, n, "((%s) - 0.5)%s", x, s);
++    else snprintf(buf, n, "(%s)%s", x, s);
++}
+ 
+-    static int logged = 0;
++/* Compute one portion into stage-local temporaries (AB/CD named per portion). */
++static void rc_emit_portion(char *g, size_t n, const RCportion *p, int alpha, int stage)
++{
++    char ea[160], eb[160], ec[160], ed[160];
++    const char *ty = alpha ? "float" : "vec3";
++    const char *k = alpha ? "a" : "c";
++    rc_in_expr(&p->a, alpha, stage, ea, sizeof ea);
++    rc_in_expr(&p->b, alpha, stage, eb, sizeof eb);
++    rc_in_expr(&p->c, alpha, stage, ec, sizeof ec);
++    rc_in_expr(&p->d, alpha, stage, ed, sizeof ed);
++
++    char line[900];
++    if (!alpha && p->abDot)
++        snprintf(line, sizeof line, "    %s AB%s = %s(dot(%s, %s));\n", ty, k, ty, ea, eb);
++    else
++        snprintf(line, sizeof line, "    %s AB%s = %s * %s;\n", ty, k, ea, eb);
++    strncat(g, line, n - strlen(g) - 1);
++    if (!alpha && p->cdDot)
++        snprintf(line, sizeof line, "    %s CD%s = %s(dot(%s, %s));\n", ty, k, ty, ec, ed);
++    else
++        snprintf(line, sizeof line, "    %s CD%s = %s * %s;\n", ty, k, ec, ed);
++    strncat(g, line, n - strlen(g) - 1);
++}
+ 
+-    if (!logged)
+-    {
+-        logged = 1;
+-        fprintf(stderr,
+-            "[graphics] glViewport(%d,%d,%d,%d); window %dx%d, scaling=%d\n",
+-            x, y, width, height, window_width, window_height, graphics_scaling_active);
++/* Write one portion's outputs back to the register file. */
++static void rc_store_portion(char *g, size_t n, const RCportion *p, int alpha)
++{
++    const char *sw = alpha ? ".a" : ".rgb";
++    const char *k = alpha ? "a" : "c";
++    const char *lo = alpha ? "-1.0" : "vec3(-1.0)", *hi = alpha ? "1.0" : "vec3(1.0)";
++    char x[96], sb[160], line[400];
++    const char *vab = rc_reg_var(p->abOut);
++    const char *vcd = rc_reg_var(p->cdOut);
++    const char *vsum = rc_reg_var(p->sumOut);
++    if (vab) {
++        snprintf(x, sizeof x, "AB%s", k); rc_scale_bias(x, p->scale, p->bias, sb, sizeof sb);
++        snprintf(line, sizeof line, "    %s%s = clamp(%s, %s, %s);\n", vab, sw, sb, lo, hi); strncat(g, line, n-strlen(g)-1);
++    }
++    if (vcd) {
++        snprintf(x, sizeof x, "CD%s", k); rc_scale_bias(x, p->scale, p->bias, sb, sizeof sb);
++        snprintf(line, sizeof line, "    %s%s = clamp(%s, %s, %s);\n", vcd, sw, sb, lo, hi); strncat(g, line, n-strlen(g)-1);
++    }
++    if (vsum) {
++        if (p->mux) snprintf(x, sizeof x, "((rspare0.a >= 0.5) ? CD%s : AB%s)", k, k);
++        else        snprintf(x, sizeof x, "(AB%s + CD%s)", k, k);
++        rc_scale_bias(x, p->scale, p->bias, sb, sizeof sb);
++        snprintf(line, sizeof line, "    %s%s = clamp(%s, %s, %s);\n", vsum, sw, sb, lo, hi); strncat(g, line, n-strlen(g)-1);
+     }
++}
+ 
+-    if (graphics_scaling_active && real_glViewport)
+-    {
+-        int rx, ry, rx2, ry2;
+-        graphics_map_point(x, y, &rx, &ry);
+-        graphics_map_point(x + width, y + height, &rx2, &ry2);
+-        real_glViewport(rx, ry, rx2 - rx, ry2 - ry);
++static void rc_gen_shader(char *g, size_t n)
++{
++    char line[256];
++    g[0] = 0;
++    strncat(g, "#version 120\n", n - 1);
++    for (int u = 0; u < 4; u++) {
++        snprintf(line, sizeof line, "uniform %s uTex%d;\n", (RC.cubemask >> u) & 1 ? "samplerCube" : "sampler2D", u);
++        strncat(g, line, n - strlen(g) - 1);
++    }
++    strncat(g,
++        "uniform vec4 uConst0;\n"
++        "uniform vec4 uConst1;\n"
++        "uniform vec4 uSC0[8];\n"
++        "uniform vec4 uSC1[8];\n"
++        "void main() {\n"
++        "  vec4 spare0 = vec4(0.0), spare1 = vec4(0.0);\n"
++        "  vec4 prim = gl_Color, sec = gl_SecondaryColor;\n", n - strlen(g) - 1);
++    for (int u = 0; u < 4; u++) {
++        if ((RC.cubemask >> u) & 1)
++            snprintf(line, sizeof line, "  vec4 t%d = textureCube(uTex%d, gl_TexCoord[%d].stp);\n", u, u, u);
++        else
++            snprintf(line, sizeof line, "  vec4 t%d = texture2D(uTex%d, gl_TexCoord[%d].st);\n", u, u, u);
++        strncat(g, line, n - strlen(g) - 1);
++    }
++
++    for (int i = 0; i < RC.num && i < 8; i++)
++    {
++        strncat(g, "  { vec4 rspare0 = spare0, rspare1 = spare1, rprim = prim, rsec = sec,"
++                   " rt0 = t0, rt1 = t1, rt2 = t2, rt3 = t3;\n", n - strlen(g) - 1);
++        rc_emit_portion(g, n, &RC.stage[i].rgb, 0, i);
++        rc_emit_portion(g, n, &RC.stage[i].alpha, 1, i);
++        rc_store_portion(g, n, &RC.stage[i].rgb, 0);
++        rc_store_portion(g, n, &RC.stage[i].alpha, 1);
++        strncat(g, "  }\n", n - strlen(g) - 1);
++    }
++
++    /* Final combiner: RGB = A*B + (1-A)*C + D, alpha = G. */
++    char fa[200], fb[200], fc[200], fd[200], fe[200], ff[200], fg[200];
++    rc_in_expr(&RC.fin[4], 0, -1, fe, sizeof fe); /* E */
++    rc_in_expr(&RC.fin[5], 0, -1, ff, sizeof ff); /* F */
++    rc_in_expr(&RC.fin[0], 0, -1, fa, sizeof fa); /* A */
++    rc_in_expr(&RC.fin[1], 0, -1, fb, sizeof fb); /* B */
++    rc_in_expr(&RC.fin[2], 0, -1, fc, sizeof fc); /* C */
++    rc_in_expr(&RC.fin[3], 0, -1, fd, sizeof fd); /* D */
++    rc_in_expr(&RC.fin[6], 1, -1, fg, sizeof fg); /* G (alpha) */
++
++    char fin[2400];
++    snprintf(fin, sizeof fin,
++        "  vec3 ef = clamp((%s) * (%s), 0.0, 1.0);\n"
++        "  vec3 fA = %s, fB = %s, fC = %s, fD = %s;\n"
++        "  vec3 rgb = fA * fB + (vec3(1.0) - fA) * fC + fD;\n"
++        "  float a = %s;\n"
++        "  gl_FragColor = vec4(clamp(rgb, 0.0, 1.0), clamp(a, 0.0, 1.0));\n"
++        "}\n",
++        fe, ff, fa, fb, fc, fd, fg);
++    strncat(g, fin, n - strlen(g) - 1);
++}
++
++#define RC_CACHE 128
++static struct { unsigned long long sig; unsigned prog; int lT0, lT1, lT2, lT3, lC0, lC1, lSC0, lSC1, lUC; } rc_cache[RC_CACHE];
++static int rc_cache_n;
++static int rc_cur = -1;
++static int rc_prog_bound = 0;           /* a combiner program is currently bound */
++
++/* ==================================================================== *
++ *  GL_NV_vertex_program -> GLSL translation                            *
++ *  The games transform and bump-light their 3D geometry with NV vertex *
++ *  programs (!!VP1.0).  Mesa has no such extension, so without this the *
++ *  geometry is left untransformed (pushed off-screen = black) and the  *
++ *  per-vertex TBN vectors the combiner shader needs are never made.    *
++ *  Translate the VP1.0 instruction stream to a GLSL vertex shader and  *
++ *  link it with the combiner fragment shader.                          *
++ * ==================================================================== */
++#define VP_MAXPROG 64
++#define VP_NCONST  128
++typedef struct { unsigned id, target; char *src; int glsl_ok; char glsl[16000]; } VPprog;
++static VPprog vp_prog[VP_MAXPROG];
++static int vp_nprog;
++static int vp_cur = -1;                 /* index of bound program, -1 none */
++static int vp_on  = 0;                  /* GL_VERTEX_PROGRAM_NV enabled */
++static float vp_c[VP_NCONST][4];        /* program parameters c[n] */
++static struct { int addr; unsigned matrix, xform; } vp_track[16];
++static int vp_ntrack;
++
++static VPprog *vp_by_id(unsigned id)
++{
++    for (int i = 0; i < vp_nprog; i++) if (vp_prog[i].id == id) return &vp_prog[i];
++    return NULL;
++}
++
++/* one source operand -> GLSL vec4 rvalue (keeps sign + swizzle) */
++static void vp_read(const char *tok, char *out, size_t n)
++{
++    int neg = 0;
++    while (*tok == ' ' || *tok == '\t') tok++;
++    if (*tok == '-') { neg = 1; tok++; }
++    else if (*tok == '+') tok++;
++    char reg[64] = ""; int bi = 0; const char *p = tok;
++    while (*p && *p != '.' && *p != ' ' && *p != '\t' && bi < 63) reg[bi++] = *p++;
++    reg[bi] = 0;
++    char swz[8] = "";
++    if (*p == '.') { p++; int si = 0; while ((*p=='x'||*p=='y'||*p=='z'||*p=='w') && si < 7) swz[si++] = *p++; swz[si] = 0; }
++    /* NV source swizzle with a single component means replicate to all four,
++     * keeping the operand a vec4 so later swizzles/masks stay legal GLSL. */
++    if (swz[0] && !swz[1]) { char c0 = swz[0]; swz[1] = swz[2] = swz[3] = c0; swz[4] = 0; }
++    const char *g = "vec4(0.0)"; char gb[64];
++    if (reg[0] == 'v' && reg[1] == '[') {
++        char nm[16]; int k = 0; const char *nmp = reg + 2;
++        while (nmp[k] && nmp[k] != ']' && k < 15) { nm[k] = nmp[k]; k++; } nm[k] = 0;
++        /* Named or numbered (NV aliasing: 0 pos, 1 weight, 2 normal, 3/4
++         * colours, 5 fog, 8-15 texcoords). */
++        int an = -1;
++        if (nm[0] >= '0' && nm[0] <= '9') an = atoi(nm);
++        if      (!strcmp(nm,"OPOS")||an==0) g = "gl_Vertex";
++        else if (!strcmp(nm,"NRML")||an==2) g = "vec4(gl_Normal,0.0)";
++        else if (!strcmp(nm,"COL0")||an==3) g = "gl_Color";
++        else if (!strcmp(nm,"COL1")||an==4) g = "gl_SecondaryColor";
++        else if (!strcmp(nm,"FOGC")||an==5) g = "vec4(gl_FogCoord)";
++        else if (!strncmp(nm,"TEX",3)) { snprintf(gb,sizeof gb,"gl_MultiTexCoord%d",atoi(nm+3)); g = gb; }
++        else if (an >= 8 && an <= 15) { snprintf(gb,sizeof gb,"gl_MultiTexCoord%d",an-8); g = gb; }
++    } else if (reg[0] == 'c' && reg[1] == '[') {
++        int idx = atoi(reg + 2); if (idx < 0) idx = 0; if (idx >= VP_NCONST) idx = VP_NCONST-1;
++        snprintf(gb,sizeof gb,"uC[%d]",idx); g = gb;
++    } else if ((reg[0]=='R'||reg[0]=='r') && reg[1]>='0' && reg[1]<='9') {
++        snprintf(gb,sizeof gb,"r%d",atoi(reg+1)); g = gb;
++    }
++    char tmp[96];
++    if (swz[0]) snprintf(tmp,sizeof tmp,"(%s).%s",g,swz); else snprintf(tmp,sizeof tmp,"%s",g);
++    if (neg) snprintf(out,n,"(-%s)",tmp); else snprintf(out,n,"%s",tmp);
++}
++
++/* destination operand -> GLSL lvalue base + write mask */
++static int vp_dst(const char *tok, char *lval, size_t ln, char *mask, size_t mn)
++{
++    while (*tok == ' ' || *tok == '\t') tok++;
++    char reg[64] = ""; int bi = 0; const char *p = tok;
++    while (*p && *p != '.' && *p != ' ' && *p != '\t' && bi < 63) reg[bi++] = *p++;
++    reg[bi] = 0;
++    mask[0] = 0;
++    if (*p == '.') { p++; int si = 0; while ((*p=='x'||*p=='y'||*p=='z'||*p=='w') && si < (int)mn-1) mask[si++] = *p++; mask[si] = 0; }
++    const char *g = NULL; char gb[64]; int fog = 0;
++    if (reg[0] == 'o' && reg[1] == '[') {
++        char nm[16]; int k = 0; const char *nmp = reg + 2;
++        while (nmp[k] && nmp[k] != ']' && k < 15) { nm[k] = nmp[k]; k++; } nm[k] = 0;
++        if      (!strcmp(nm,"HPOS")) g = "gl_Position";
++        else if (!strcmp(nm,"COL0")) g = "gl_FrontColor";
++        else if (!strcmp(nm,"COL1")) g = "gl_FrontSecondaryColor";
++        else if (!strcmp(nm,"BFC0")) g = "gl_BackColor";
++        else if (!strcmp(nm,"BFC1")) g = "gl_BackSecondaryColor";
++        else if (!strcmp(nm,"FOGC")) { g = "oFog"; fog = 1; }
++        else if (!strcmp(nm,"PSIZ")) g = "gl_PointSize";
++        else if (!strncmp(nm,"TEX",3)) { snprintf(gb,sizeof gb,"gl_TexCoord[%d]",atoi(nm+3)); g = gb; }
++    } else if ((reg[0]=='R'||reg[0]=='r') && reg[1]>='0' && reg[1]<='9') {
++        snprintf(gb,sizeof gb,"r%d",atoi(reg+1)); g = gb;
++    }
++    if (!g) { lval[0] = 0; return 0; }
++    snprintf(lval,ln,"%s",g);
++    return fog;
++}
++
++static int vp_is_mvp_const(int idx)
++{
++    for (int t = 0; t < vp_ntrack; t++)
++        if (vp_track[t].matrix == 0x8629 /* GL_MODELVIEW_PROJECTION_NV */ &&
++            idx >= vp_track[t].addr && idx < vp_track[t].addr + 4) return 1;
++    return 0;
++}
+ 
+-        if (real_glScissor && real_glEnable_gl)
++/* Translate one VP1.0 program text into p->glsl. */
++static void vp_translate(VPprog *p)
++{
++    p->glsl_ok = 0;
++    if (!p->src) return;
++    char *g = p->glsl; size_t gn = sizeof p->glsl; int off = 0;
++    off += snprintf(g+off, gn-off, "#version 120\nuniform vec4 uC[%d];\n", VP_NCONST);
++    off += snprintf(g+off, gn-off,
++        "vec4 vlit(vec4 s) { float e = clamp(s.w, -128.0, 128.0); float sp = max(s.y, 0.0);\n"
++        "  float spec = sp > 0.0 ? pow(sp, e) : (e == 0.0 ? 1.0 : 0.0);\n"
++        "  return vec4(1.0, max(s.x, 0.0), s.x > 0.0 ? spec : 0.0, 1.0); }\n"
++        "void main() {\n");
++    off += snprintf(g+off, gn-off, "  vec4 r0=vec4(0.),r1=vec4(0.),r2=vec4(0.),r3=vec4(0.),r4=vec4(0.),r5=vec4(0.),r6=vec4(0.),r7=vec4(0.);\n");
++    off += snprintf(g+off, gn-off, "  vec4 r8=vec4(0.),r9=vec4(0.),r10=vec4(0.),r11=vec4(0.),r12=vec4(0.),r13=vec4(0.),r14=vec4(0.),r15=vec4(0.);\n");
++    off += snprintf(g+off, gn-off, "  vec4 oFog=vec4(0.);\n");
++    /* Skip the "!!VP1.0" / "!!VP1.1" / "!!VP2.0" header; the first opcode
++     * follows it with no separator. */
++    const char *s = strstr(p->src, "!!"); s = s ? s + 2 : p->src;
++    while ((*s >= 'A' && *s <= 'Z') || (*s >= 'a' && *s <= 'z')) s++;
++    while (*s >= '0' && *s <= '9') s++;
++    if (*s == '.') { s++; if (*s >= '0' && *s <= '9') s++; }
++    char work[12000]; int wi = 0;
++    for (const char *q = s; *q && wi < (int)sizeof work - 1; q++) {
++        if (!strncmp(q,"END",3)) break;
++        char c = *q; if (c=='\n'||c=='\t'||c=='\r') c = ' ';
++        work[wi++] = c;
++    }
++    work[wi] = 0;
++    int used_fog = 0, did_hpos = 0;
++    char *stmt = work;
++    while (stmt && *stmt) {
++        char *semi = strchr(stmt, ';');
++        if (semi) *semi = 0;
++        char line[512]; snprintf(line,sizeof line,"%s",stmt);
++        if (semi) stmt = semi + 1; else stmt = NULL;
++        char *t = line; while (*t==' ') t++;
++        if (!*t) continue;
++        char opc[16]; int oi = 0; while (*t && *t!=' ' && oi<15) opc[oi++] = *t++; opc[oi] = 0;
++        if (!opc[0] || !strcmp(opc, "OPTION")) continue;
++        char *ops[4] = {0,0,0,0}; int no = 0;
++        char *cur = t;
++        while (no < 4) { while (*cur==' ') cur++; if (!*cur) break; ops[no++] = cur; char *cm = strchr(cur,','); if (!cm) break; *cm = 0; cur = cm + 1; }
++        if (no < 1) continue;
++        char lval[48], mask[8];
++        if (vp_dst(ops[0], lval, sizeof lval, mask, sizeof mask)) used_fog = 1;
++        if (!lval[0]) continue;
++        /* o[HPOS] = DP4(v[OPOS], tracked MVP): do the transform at driver
++         * precision (modelview then projection) to avoid catastrophic float
++         * cancellation when world coordinates are large. */
++        if (!strcmp(opc, "DP4") && strstr(ops[0], "HPOS") && no >= 3 && strstr(ops[1], "OPOS"))
+         {
+-            int cx, cy, cw, ch;
+-            graphics_content_rect(&cx, &cy, &cw, &ch);
+-            real_glScissor(cx, cy, cw, ch);
+-            real_glEnable_gl(GAELCO_GL_SCISSOR_TEST);
++            const char *cb = strchr(ops[2], '[');
++            int ci = cb ? atoi(cb + 1) : -1;
++            if (ci >= 0 && vp_is_mvp_const(ci))
++            {
++                if (!did_hpos) { off += snprintf(g+off, gn-off, "  gl_Position = ftransform();\n"); did_hpos = 1; }
++                continue;
++            }
++        }
++        char a[96]="vec4(0.0)", b[96]="vec4(0.0)", c[96]="vec4(0.0)";
++        if (no > 1) vp_read(ops[1], a, sizeof a);
++        if (no > 2) vp_read(ops[2], b, sizeof b);
++        if (no > 3) vp_read(ops[3], c, sizeof c);
++        char rhs[320];
++        if      (!strcmp(opc,"MOV")) snprintf(rhs,sizeof rhs,"%s",a);
++        else if (!strcmp(opc,"ADD")) snprintf(rhs,sizeof rhs,"(%s + %s)",a,b);
++        else if (!strcmp(opc,"SUB")) snprintf(rhs,sizeof rhs,"(%s - %s)",a,b);
++        else if (!strcmp(opc,"MUL")) snprintf(rhs,sizeof rhs,"(%s * %s)",a,b);
++        else if (!strcmp(opc,"MAD")) snprintf(rhs,sizeof rhs,"(%s * %s + %s)",a,b,c);
++        else if (!strcmp(opc,"DP3")) snprintf(rhs,sizeof rhs,"vec4(dot((%s).xyz, (%s).xyz))",a,b);
++        else if (!strcmp(opc,"DP4")) snprintf(rhs,sizeof rhs,"vec4(dot(%s, %s))",a,b);
++        else if (!strcmp(opc,"DPH")) snprintf(rhs,sizeof rhs,"vec4(dot(vec4((%s).xyz,1.0), %s))",a,b);
++        else if (!strcmp(opc,"RSQ")) snprintf(rhs,sizeof rhs,"vec4(inversesqrt((%s).x))",a);
++        else if (!strcmp(opc,"RCP")) snprintf(rhs,sizeof rhs,"vec4(1.0/(%s).x)",a);
++        else if (!strcmp(opc,"MIN")) snprintf(rhs,sizeof rhs,"min(%s, %s)",a,b);
++        else if (!strcmp(opc,"MAX")) snprintf(rhs,sizeof rhs,"max(%s, %s)",a,b);
++        else if (!strcmp(opc,"SGE")) snprintf(rhs,sizeof rhs,"vec4(greaterThanEqual(%s, %s))",a,b);
++        else if (!strcmp(opc,"SLT")) snprintf(rhs,sizeof rhs,"vec4(lessThan(%s, %s))",a,b);
++        else if (!strcmp(opc,"SGT")) snprintf(rhs,sizeof rhs,"vec4(greaterThan(%s, %s))",a,b);
++        else if (!strcmp(opc,"SLE")) snprintf(rhs,sizeof rhs,"vec4(lessThanEqual(%s, %s))",a,b);
++        else if (!strcmp(opc,"SEQ")) snprintf(rhs,sizeof rhs,"vec4(equal(%s, %s))",a,b);
++        else if (!strcmp(opc,"SNE")) snprintf(rhs,sizeof rhs,"vec4(notEqual(%s, %s))",a,b);
++        else if (!strcmp(opc,"LIT")) snprintf(rhs,sizeof rhs,"vlit(%s)",a);
++        else if (!strcmp(opc,"RCC")) snprintf(rhs,sizeof rhs,"vec4(clamp(1.0/(%s).x, -1.884467e19, 1.884467e19))",a);
++        else if (!strcmp(opc,"EX2")) snprintf(rhs,sizeof rhs,"vec4(exp2((%s).x))",a);
++        else if (!strcmp(opc,"LG2")) snprintf(rhs,sizeof rhs,"vec4(log2((%s).x))",a);
++        else if (!strcmp(opc,"ABS")) snprintf(rhs,sizeof rhs,"abs(%s)",a);
++        else if (!strcmp(opc,"FLR")) snprintf(rhs,sizeof rhs,"floor(%s)",a);
++        else if (!strcmp(opc,"FRC")) snprintf(rhs,sizeof rhs,"fract(%s)",a);
++        else if (!strcmp(opc,"EXP")) snprintf(rhs,sizeof rhs,"vec4(exp2((%s).x))",a);
++        else if (!strcmp(opc,"LOG")) snprintf(rhs,sizeof rhs,"vec4(log2((%s).x))",a);
++        else continue; /* unsupported op: skip */
++        if (mask[0]) off += snprintf(g+off, gn-off, "  %s.%s = (%s).%s;\n", lval, mask, rhs, mask);
++        else         off += snprintf(g+off, gn-off, "  %s = %s;\n", lval, rhs);
++        if (off > (int)gn - 400) break;
++    }
++    if (used_fog) off += snprintf(g+off, gn-off, "  gl_FogFragCoord = oFog.x;\n");
++    off += snprintf(g+off, gn-off, "}\n");
++    p->glsl_ok = (off < (int)gn - 2);
++}
++
++/* Refresh tracked-matrix constants from the live GL matrix stack. */
++static void vp_update_tracked(void)
++{
++    if (!p_glGetFloatv || !vp_ntrack) return;
++    float mv[16], pr[16], mvp[16];
++    p_glGetFloatv(0x0BA6 /*GL_MODELVIEW_MATRIX*/, mv);
++    p_glGetFloatv(0x0BA7 /*GL_PROJECTION_MATRIX*/, pr);
++    for (int col = 0; col < 4; col++)
++        for (int row = 0; row < 4; row++) {
++            float sum = 0; for (int k = 0; k < 4; k++) sum += pr[k*4+row] * mv[col*4+k];
++            mvp[col*4+row] = sum;
++        }
++    for (int t = 0; t < vp_ntrack; t++) {
++        float *M = mvp;
++        if (vp_track[t].matrix == 0x1700) M = mv;       /* GL_MODELVIEW */
++        else if (vp_track[t].matrix == 0x1701) M = pr;  /* GL_PROJECTION */
++        int a = vp_track[t].addr;
++        int transpose = (vp_track[t].xform == 0x862C || vp_track[t].xform == 0x862D);
++        for (int i = 0; i < 4 && a+i < VP_NCONST; i++) {
++            if (!transpose) { vp_c[a+i][0]=M[i]; vp_c[a+i][1]=M[4+i]; vp_c[a+i][2]=M[8+i]; vp_c[a+i][3]=M[12+i]; }
++            else            { vp_c[a+i][0]=M[i*4]; vp_c[a+i][1]=M[i*4+1]; vp_c[a+i][2]=M[i*4+2]; vp_c[a+i][3]=M[i*4+3]; }
++        }
++    }
++}
++
++
++static unsigned long long rc_signature(void)
++{
++    unsigned long long h = 1469598103934665603ULL;
++#define RCH(x) do { h ^= (unsigned long long)(x); h *= 1099511628211ULL; } while (0)
++    RCH(RC.num);
++    for (int i = 0; i < RC.num && i < 8; i++)
++    {
++        RCportion *pp[2] = { &RC.stage[i].rgb, &RC.stage[i].alpha };
++        for (int k = 0; k < 2; k++)
++        {
++            RCportion *p = pp[k];
++            RCin *in[4] = { &p->a, &p->b, &p->c, &p->d };
++            for (int j = 0; j < 4; j++) { RCH(in[j]->input); RCH(in[j]->mapping); RCH(in[j]->usage); }
++            RCH(p->abOut); RCH(p->cdOut); RCH(p->sumOut); RCH(p->scale); RCH(p->bias);
++            RCH(p->abDot); RCH(p->cdDot); RCH(p->mux);
++        }
++    }
++    for (int i = 0; i < 7; i++) { RCH(RC.fin[i].input); RCH(RC.fin[i].mapping); RCH(RC.fin[i].usage); }
++    RCH(RC.per_stage);
++    RCH(RC.cubemask);
++    RCH(vp_on);
++    if (vp_on && vp_cur >= 0) RCH(vp_prog[vp_cur].id + 1); else RCH(0);
++#undef RCH
++    return h;
++}
++
++/* Compile (or reuse a cached) program for the current combiner config and make
++ * it current. Only ever compiles once per distinct config. */
++static void rc_select(void)
++{
++    rc_resolve();
++    if (!p_glCreateShader || !p_glCreateProgram) { RC.dirty = 0; return; }
++
++    unsigned long long sig = rc_signature();
++    for (int i = 0; i < rc_cache_n; i++)
++    {
++        if (rc_cache[i].sig == sig) { rc_cur = i; RC.dirty = 0; return; }
++    }
++
++    static char src[32000];
++    rc_gen_shader(src, sizeof src);
++
++    unsigned fs = p_glCreateShader(0x8B30 /* GL_FRAGMENT_SHADER */);
++    const char *sp = src;
++    p_glShaderSource(fs, 1, &sp, NULL);
++    p_glCompileShader(fs);
++    unsigned prog = p_glCreateProgram();
++    p_glAttachShader(prog, fs);
++    int vs_used = 0;
++    if (vp_on && vp_cur >= 0 && p_glCreateShader) {
++        VPprog *vpp = &vp_prog[vp_cur];
++        if (!vpp->glsl_ok) vp_translate(vpp);
++        if (vpp->glsl_ok) {
++            unsigned vs = p_glCreateShader(0x8B31 /* GL_VERTEX_SHADER */);
++            const char *vsp = vpp->glsl;
++            p_glShaderSource(vs, 1, &vsp, NULL);
++            p_glCompileShader(vs);
++            p_glAttachShader(prog, vs);
++            vs_used = 1;
+         }
++    }
++    p_glLinkProgram(prog);
++    (void)vs_used;
+ 
++    int ok = 0;
++    p_glGetProgramiv(prog, 0x8B82 /* GL_LINK_STATUS */, &ok);
++    RC.dirty = 0;
++    if (!ok)
++    {
++        static int warned = 0;
++        if (!warned) { warned = 1; fprintf(stderr, "[rc] shader link failed\n"); }
++        rc_cur = -1;
+         return;
+     }
+ 
+-    if (real_glViewport)
++    if (rc_cache_n < RC_CACHE)
++    {
++        int i = rc_cache_n++;
++        rc_cache[i].sig = sig;
++        rc_cache[i].prog = prog;
++        rc_cache[i].lT0 = p_glGetUniformLocation(prog, "uTex0");
++        rc_cache[i].lT1 = p_glGetUniformLocation(prog, "uTex1");
++        rc_cache[i].lT2 = p_glGetUniformLocation(prog, "uTex2");
++        rc_cache[i].lT3 = p_glGetUniformLocation(prog, "uTex3");
++        rc_cache[i].lC0 = p_glGetUniformLocation(prog, "uConst0");
++        rc_cache[i].lC1 = p_glGetUniformLocation(prog, "uConst1");
++        rc_cache[i].lSC0 = p_glGetUniformLocation(prog, "uSC0");
++        rc_cache[i].lSC1 = p_glGetUniformLocation(prog, "uSC1");
++        rc_cache[i].lUC = p_glGetUniformLocation(prog, "uC");
++        rc_cur = i;
++    }
++    else
++    {
++        rc_cur = -1;
++    }
++}
++
++/* A combiner may read a texture unit the game left without a texture bound. On
++ * the NV hardware that reads texture object 0, which is white; Mesa instead
++ * returns black for the incomplete unit and darkens the result (e.g. the title
++ * logo). Bind a 1x1 white texture to any empty unit the combiners can sample. */
++static unsigned rc_white_tex;
++static void rc_ensure_white_units(void)
++{
++    static void (*p_gen)(int,unsigned*); static void (*p_bind)(unsigned,unsigned);
++    static void (*p_act)(unsigned);
++    static void (*p_teximg)(unsigned,int,int,int,int,int,unsigned,unsigned,const void*);
++    static void (*p_getiv)(unsigned,int*); static void (*p_parami)(unsigned,unsigned,int);
++    static int tried;
++    if (!tried) { tried = 1;
++        p_gen=(void(*)(int,unsigned*))dlsym(RTLD_NEXT,"glGenTextures");
++        p_bind=(void(*)(unsigned,unsigned))dlsym(RTLD_NEXT,"glBindTexture");
++        p_act=(void(*)(unsigned))dlsym(RTLD_NEXT,"glActiveTexture");
++        p_teximg=(void(*)(unsigned,int,int,int,int,int,unsigned,unsigned,const void*))dlsym(RTLD_NEXT,"glTexImage2D");
++        p_getiv=(void(*)(unsigned,int*))dlsym(RTLD_NEXT,"glGetIntegerv");
++        p_parami=(void(*)(unsigned,unsigned,int))dlsym(RTLD_NEXT,"glTexParameteri");
++    }
++    if (!p_gen||!p_bind||!p_act||!p_teximg||!p_getiv||!p_parami) return;
++    int cur=0x84C0; p_getiv(0x84E0,&cur);
++    if (!rc_white_tex) {
++        unsigned char px[4]={255,255,255,255};
++        p_gen(1,&rc_white_tex);
++        p_act(0x84C1); p_bind(0x0DE1,rc_white_tex);
++        p_teximg(0x0DE1,0,0x8058,1,1,0,0x1908,0x1401,px);
++        p_parami(0x0DE1,0x2801/*MIN_FILTER*/,0x2601/*LINEAR*/);
++        p_parami(0x0DE1,0x2800/*MAG_FILTER*/,0x2601);
++    }
++    for (unsigned u=1; u<=3; u++) { p_act(0x84C0+u); int b=0; p_getiv(0x8069,&b); if (b==0) p_bind(0x0DE1,rc_white_tex); }
++    p_act(cur);
++}
++
++/* Units whose cube-map target is enabled (it takes precedence over 2D): the
++ * normalisation cube map for bump lighting and the reflection maps. */
++static unsigned rc_cube_units(void)
++{
++    static void (*p_act)(unsigned); static void (*p_getiv)(unsigned,int*); static unsigned char (*p_isen)(unsigned);
++    if (!p_act) p_act = (void(*)(unsigned))dlsym(RTLD_NEXT,"glActiveTexture");
++    if (!p_getiv) p_getiv = (void(*)(unsigned,int*))dlsym(RTLD_NEXT,"glGetIntegerv");
++    if (!p_isen) p_isen = (unsigned char(*)(unsigned))dlsym(RTLD_NEXT,"glIsEnabled");
++    if (!p_act || !p_getiv || !p_isen) return 0;
++    int cur = 0x84C0; p_getiv(0x84E0 /* ACTIVE_TEXTURE */, &cur);
++    unsigned m = 0;
++    for (unsigned u = 0; u < 4; u++) { p_act(0x84C0 + u); if (p_isen(0x8513 /* TEXTURE_CUBE_MAP */)) m |= 1u << u; }
++    p_act((unsigned)cur);
++    return m;
++}
++
++static void rc_bind(void)
++{
++    if (!RC.enabled)
++    {
++        /* Combiners off = Mesa's own fixed-function pipeline. */
++        if (rc_prog_bound && p_glUseProgram) { p_glUseProgram(0); rc_prog_bound = 0; }
++        return;
++    }
++    unsigned cm = rc_cube_units();
++    if (cm != RC.cubemask) { RC.cubemask = cm; RC.dirty = 1; }
++    if (RC.dirty || rc_cur < 0) rc_select();
++    if (rc_cur < 0 || !p_glUseProgram) return;
++    rc_ensure_white_units();
++    p_glUseProgram(rc_cache[rc_cur].prog);
++    rc_prog_bound = 1;
++    if (rc_cache[rc_cur].lT0 >= 0) p_glUniform1i(rc_cache[rc_cur].lT0, 0);
++    if (rc_cache[rc_cur].lT1 >= 0) p_glUniform1i(rc_cache[rc_cur].lT1, 1);
++    if (rc_cache[rc_cur].lT2 >= 0) p_glUniform1i(rc_cache[rc_cur].lT2, 2);
++    if (rc_cache[rc_cur].lT3 >= 0) p_glUniform1i(rc_cache[rc_cur].lT3, 3);
++    if (rc_cache[rc_cur].lC0 >= 0) p_glUniform4fv(rc_cache[rc_cur].lC0, 1, RC.c0);
++    if (rc_cache[rc_cur].lC1 >= 0) p_glUniform4fv(rc_cache[rc_cur].lC1, 1, RC.c1);
++    if (rc_cache[rc_cur].lSC0 >= 0) p_glUniform4fv(rc_cache[rc_cur].lSC0, 8, &RC.sc0[0][0]);
++    if (rc_cache[rc_cur].lSC1 >= 0) p_glUniform4fv(rc_cache[rc_cur].lSC1, 8, &RC.sc1[0][0]);
++    if (rc_cache[rc_cur].lUC >= 0) { vp_update_tracked();
++        p_glUniform4fv(rc_cache[rc_cur].lUC, VP_NCONST, &vp_c[0][0]); }
++}
++
++/* ---- intercepted NV combiner entry points (populate the model) ---- */
++static int rc_inited;
++static void rc_init_defaults(void)
++{
++    if (rc_inited) return;
++    rc_inited = 1;
++    RC.fin[0].input = 0x0B60; RC.fin[0].mapping = 0x8536; RC.fin[0].usage = 0x1907; /* A = FOG(=1) */
++    RC.fin[1].input = 0x852E; RC.fin[1].mapping = 0x8536; RC.fin[1].usage = 0x1907; /* B = SPARE0 */
++    RC.fin[6].input = 0x852E; RC.fin[6].mapping = 0x8536; RC.fin[6].usage = 0x1906; /* G = SPARE0.a */
++}
++
++static RCportion *rc_portion(unsigned stage, unsigned portion)
++{
++    int s = (int)(stage - RC_COMBINER0_NV);
++    if (s < 0 || s >= 8) return NULL;
++    return (portion == RC_ALPHA) ? &RC.stage[s].alpha : &RC.stage[s].rgb;
++}
++
++void glCombinerParameteriNV(unsigned pname, int param)
++{
++    rc_init_defaults();
++    if (pname == RC_NUM_GENERAL_COMBINERS_NV) { RC.num = param; RC.dirty = 1; }
++}
++void glCombinerParameterfvNV(unsigned pname, const float *params)
++{
++    rc_init_defaults();
++    if (!params) return;
++    if (pname == RC_CONSTANT_COLOR0_NV) { for (int i=0;i<4;i++) RC.c0[i]=params[i]; }
++    else if (pname == RC_CONSTANT_COLOR1_NV) { for (int i=0;i<4;i++) RC.c1[i]=params[i]; }
++    RC.dirty = 1;
++}
++void glCombinerStageParameterfvNV(unsigned stage, unsigned pname, const float *params)
++{
++    int s = (int)(stage - RC_COMBINER0_NV);
++    if (s < 0 || s >= 8 || !params) return;
++    float *d = (pname == RC_CONSTANT_COLOR0_NV) ? RC.sc0[s] : (pname == RC_CONSTANT_COLOR1_NV) ? RC.sc1[s] : NULL;
++    if (d) for (int i = 0; i < 4; i++) d[i] = params[i];
++}
++void glCombinerInputNV(unsigned stage, unsigned portion, unsigned variable, unsigned input, unsigned mapping, unsigned usage)
++{
++    rc_init_defaults();
++    RCportion *p = rc_portion(stage, portion);
++    if (!p) return;
++    RCin *in = (variable == RC_VARIABLE_A_NV) ? &p->a :
++               (variable == RC_VARIABLE_A_NV+1) ? &p->b :
++               (variable == RC_VARIABLE_A_NV+2) ? &p->c :
++               (variable == RC_VARIABLE_A_NV+3) ? &p->d : NULL;
++    if (!in) return;
++    in->input = input; in->mapping = mapping; in->usage = usage;
++    RC.dirty = 1;
++}
++void glCombinerOutputNV(unsigned stage, unsigned portion, unsigned ab, unsigned cd, unsigned sum, unsigned scale, unsigned bias, unsigned char abDot, unsigned char cdDot, unsigned char mux)
++{
++    rc_init_defaults();
++    RCportion *p = rc_portion(stage, portion);
++    if (!p) return;
++    p->abOut = ab; p->cdOut = cd; p->sumOut = sum; p->scale = scale; p->bias = bias;
++    p->abDot = abDot; p->cdDot = cdDot; p->mux = mux;
++    RC.dirty = 1;
++}
++void glFinalCombinerInputNV(unsigned variable, unsigned input, unsigned mapping, unsigned usage)
++{
++    rc_init_defaults();
++    int i = (int)(variable - RC_VARIABLE_A_NV);
++    if (i < 0 || i > 6) return;
++    RC.fin[i].input = input; RC.fin[i].mapping = mapping; RC.fin[i].usage = usage;
++    RC.dirty = 1;
++}
++
++/* glEnable/glDisable interposers: catch register-combiner enable, pass the
++ * rest through. (The loader resolves the real glEnable separately via dlsym
++ * for its own scissor use, so that path is unaffected.) */
++void glTrackMatrixNV(unsigned target, unsigned address, unsigned matrix, unsigned transform)
++{
++    /* Keep one track per address. GL_NONE stops tracking it, so a program can
++     * set that constant directly (CTR untracks the MVP for its render-to-
++     * texture camera and writes it by hand); treating GL_NONE as "track MVP"
++     * overwrote those constants with a degenerate matrix and blacked the pass. */
++    int slot = -1;
++    for (int i = 0; i < vp_ntrack; i++) if (vp_track[i].addr == (int)address) { slot = i; break; }
++    if (matrix == 0 /* GL_NONE */) {
++        if (slot >= 0) vp_track[slot] = vp_track[--vp_ntrack];
++    } else {
++        if (slot < 0 && vp_ntrack < 16) slot = vp_ntrack++;
++        if (slot >= 0) { vp_track[slot].addr = (int)address; vp_track[slot].matrix = matrix; vp_track[slot].xform = transform; }
++    }
++    static void (*real)(unsigned,unsigned,unsigned,unsigned) = NULL;
++    if (!real) real = dlsym(RTLD_NEXT, "glTrackMatrixNV");
++    if (real) real(target, address, matrix, transform);
++}
++static void vp_set_const(unsigned index, float x, float y, float z, float w)
++{
++    if (index < VP_NCONST) { vp_c[index][0]=x; vp_c[index][1]=y; vp_c[index][2]=z; vp_c[index][3]=w; }
++}
++void glProgramParameter4fNV(unsigned target, unsigned index, float x, float y, float z, float w)
++{
++    vp_set_const(index, x, y, z, w);
++    static void (*real)(unsigned,unsigned,float,float,float,float) = NULL;
++    if (!real) real = dlsym(RTLD_NEXT, "glProgramParameter4fNV");
++    if (real) real(target, index, x, y, z, w);
++}
++void glProgramParameter4fvNV(unsigned target, unsigned index, const float *v)
++{
++    vp_set_const(index, v[0], v[1], v[2], v[3]);
++    static void (*real)(unsigned,unsigned,const float*) = NULL;
++    if (!real) real = dlsym(RTLD_NEXT, "glProgramParameter4fvNV");
++    if (real) real(target, index, v);
++}
++void glProgramParameter4dNV(unsigned target, unsigned index, double x, double y, double z, double w)
++{
++    vp_set_const(index, (float)x, (float)y, (float)z, (float)w);
++    static void (*real)(unsigned,unsigned,double,double,double,double)=NULL;
++    if(!real) real=dlsym(RTLD_NEXT,"glProgramParameter4dNV");
++    if(real) real(target,index,x,y,z,w);
++}
++void glProgramParameter4dvNV(unsigned target, unsigned index, const double *v)
++{
++    vp_set_const(index,(float)v[0],(float)v[1],(float)v[2],(float)v[3]);
++    static void (*real)(unsigned,unsigned,const double*)=NULL;
++    if(!real) real=dlsym(RTLD_NEXT,"glProgramParameter4dvNV");
++    if(real) real(target,index,v);
++}
++void glProgramParameters4dvNV(unsigned target, unsigned index, unsigned count, const double *v)
++{
++    for(unsigned i=0;i<count;i++) vp_set_const(index+i,(float)v[i*4],(float)v[i*4+1],(float)v[i*4+2],(float)v[i*4+3]);
++    static void (*real)(unsigned,unsigned,unsigned,const double*)=NULL;
++    if(!real) real=dlsym(RTLD_NEXT,"glProgramParameters4dvNV");
++    if(real) real(target,index,count,v);
++}
++void glProgramParameters4fvNV(unsigned target, unsigned index, unsigned count, const float *v)
++{
++    for (unsigned i = 0; i < count; i++) vp_set_const(index+i, v[i*4], v[i*4+1], v[i*4+2], v[i*4+3]);
++    static void (*real)(unsigned,unsigned,unsigned,const float*) = NULL;
++    if (!real) real = dlsym(RTLD_NEXT, "glProgramParameters4fvNV");
++    if (real) real(target, index, count, v);
++}
++void glLoadProgramNV(unsigned target, unsigned id, int len, const unsigned char *prog)
++{
++    VPprog *vpp = vp_by_id(id);
++    if (!vpp && vp_nprog < VP_MAXPROG) { vpp = &vp_prog[vp_nprog++]; vpp->id = id; }
++    if (vpp) {
++        free(vpp->src);
++        vpp->target = target;
++        vpp->src = (char *)malloc(len + 1);
++        if (vpp->src) { memcpy(vpp->src, prog, len); vpp->src[len] = 0; }
++        vpp->glsl_ok = 0;
++        if (target == 0x8620 /* VERTEX_PROGRAM_NV */) vp_translate(vpp);
++    }
++    static void (*real)(unsigned,unsigned,int,const unsigned char*) = NULL;
++    if (!real) real = dlsym(RTLD_NEXT, "glLoadProgramNV");
++    if (real) real(target, id, len, prog);
++}
++void glBindProgramNV(unsigned target, unsigned id)
++{
++    if (target == 0x8620 /* VERTEX_PROGRAM_NV */) {
++        vp_cur = -1;
++        for (int i = 0; i < vp_nprog; i++) if (vp_prog[i].id == id && vp_prog[i].target == target) { vp_cur = i; break; }
++        RC.dirty = 1;
++    }
++    static void (*real)(unsigned,unsigned) = NULL;
++    if (!real) real = dlsym(RTLD_NEXT, "glBindProgramNV");
++    if (real) real(target, id);
++}
++void glEnable(unsigned cap)
++{
++    if (cap == RC_REGISTER_COMBINERS_NV)
+     {
+-        real_glViewport(x, y, width, height);
++        static int inited; if (!inited) { inited = 1; rc_init_defaults(); }
++        RC.enabled = 1; return;
+     }
++    if (cap == 0x8535 /* GL_PER_STAGE_CONSTANTS_NV */) { RC.per_stage = 1; RC.dirty = 1; return; }
++    if (cap == 0x8620 /* GL_VERTEX_PROGRAM_NV */) { vp_on = 1; RC.dirty = 1; }
++    static void (*real)(unsigned) = NULL;
++    if (!real) real = dlsym(RTLD_NEXT, "glEnable");
++    if (real) real(cap);
++}
++void glDisable(unsigned cap)
++{
++    if (cap == RC_REGISTER_COMBINERS_NV)
++    {
++        RC.enabled = 0;
++        rc_resolve();
++        if (p_glUseProgram) p_glUseProgram(0);
++        return;
++    }
++    if (cap == 0x8535 /* GL_PER_STAGE_CONSTANTS_NV */) { RC.per_stage = 0; RC.dirty = 1; return; }
++    if (cap == 0x8620 /* GL_VERTEX_PROGRAM_NV */) { vp_on = 0; RC.dirty = 1; }
++    static void (*real)(unsigned) = NULL;
++    if (!real) real = dlsym(RTLD_NEXT, "glDisable");
++    if (real) real(cap);
++}
++
++/* Many of the entry points we interpose are GL extension functions the game
++ * resolves through glXGetProcAddress rather than the dynamic linker, which
++ * would bypass our LD_PRELOAD symbols.  Return our versions by name. */
++void glViewport(int, int, int, int);
++void glCombinerParameteriNV(unsigned, int);
++void glCombinerParameterfvNV(unsigned, const float *);
++void glCombinerStageParameterfvNV(unsigned, unsigned, const float *);
++void glCombinerInputNV(unsigned, unsigned, unsigned, unsigned, unsigned, unsigned);
++void glCombinerOutputNV(unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned char, unsigned char, unsigned char);
++void glFinalCombinerInputNV(unsigned, unsigned, unsigned, unsigned);
++void glLoadProgramNV(unsigned, unsigned, int, const unsigned char *);
++void glBindProgramNV(unsigned, unsigned);
++void glProgramParameter4fNV(unsigned, unsigned, float, float, float, float);
++void glProgramParameter4fvNV(unsigned, unsigned, const float *);
++void glProgramParameters4fvNV(unsigned, unsigned, unsigned, const float *);
++void glTrackMatrixNV(unsigned, unsigned, unsigned, unsigned);
++void glEnable(unsigned);
++void glDisable(unsigned);
++void glDrawArrays(unsigned, int, int);
++void glDrawElements(unsigned, int, unsigned, const void *);
++
++
++typedef void (*gl_generic_fn)(void);
++static gl_generic_fn gaelco_resolve(const char *name)
++{
++    if (!name) return NULL;
++#define GPA(n, fn) if (!strcmp(name, n)) return (gl_generic_fn)(void *)fn
++    GPA("glViewport", glViewport);
++    GPA("glEnable", glEnable);
++    GPA("glDisable", glDisable);
++    GPA("glDrawArrays", glDrawArrays);
++    GPA("glDrawElements", glDrawElements);
++    GPA("glCombinerParameteriNV", glCombinerParameteriNV);
++    GPA("glCombinerParameterfvNV", glCombinerParameterfvNV);
++    GPA("glCombinerStageParameterfvNV", glCombinerStageParameterfvNV);
++    GPA("glCombinerInputNV", glCombinerInputNV);
++    GPA("glCombinerOutputNV", glCombinerOutputNV);
++    GPA("glFinalCombinerInputNV", glFinalCombinerInputNV);
++    GPA("glLoadProgramNV", glLoadProgramNV);
++    GPA("glBindProgramNV", glBindProgramNV);
++    GPA("glProgramParameter4fNV", glProgramParameter4fNV);
++    GPA("glProgramParameter4fvNV", glProgramParameter4fvNV);
++    GPA("glProgramParameters4fvNV", glProgramParameters4fvNV);
++    GPA("glTrackMatrixNV", glTrackMatrixNV);
++#undef GPA
++    return NULL;
++}
++/* Log the full set of GL entry points each game resolves, and whether we or the
++ * real driver can satisfy them, so missing compatibility coverage is visible. */
++static gl_generic_fn gaelco_gpa(const char *name, const char *via)
++{
++    gl_generic_fn mine = gaelco_resolve(name);
++    static gl_generic_fn (*real)(const unsigned char *) = NULL;
++    if (!real) real = (gl_generic_fn (*)(const unsigned char *))dlsym(RTLD_NEXT, "glXGetProcAddressARB");
++    gl_generic_fn r = (!mine && real) ? real((const unsigned char *)name) : NULL;
++    return mine ? mine : r;
++}
++gl_generic_fn glXGetProcAddress(const unsigned char *name)
++{
++    return gaelco_gpa((const char *)name, "glx");
++}
++gl_generic_fn glXGetProcAddressARB(const unsigned char *name)
++{
++    return gaelco_gpa((const char *)name, "arb");
++}
++
++/* ===================================================================== *
++ *  Legacy NVIDIA / EXT entry-point compatibility                        *
++ *                                                                       *
++ *  The games link these symbols directly; Mesa exports them but as      *
++ *  no-ops or failures, which silently breaks geometry submission and    *
++ *  visibility. Interpose working substitutes.                           *
++ * ===================================================================== */
++
++/* (GL_NV_vertex_array_range memory is handled by the shim's own
++ * glXAllocateMemoryNV / glVertexArrayRangeNV above.) */
++
++/* GL_NV_occlusion_query: report everything as visible so the games never cull
++ * the scene when the absent hardware query would have returned a sample count. */
++static unsigned nv_occ_next = 1;
++void glGenOcclusionQueriesNV(int n, unsigned *ids) { for (int i = 0; i < n; i++) ids[i] = nv_occ_next++; }
++void glDeleteOcclusionQueriesNV(int n, const unsigned *ids) { (void)n; (void)ids; }
++void glBeginOcclusionQueryNV(unsigned id) { (void)id; }
++void glEndOcclusionQueryNV(void) { }
++void glGetOcclusionQueryivNV(unsigned id, unsigned pname, int *params)
++{
++    (void)id;
++    if (params) *params = (pname == 0x8867 /* PIXEL_COUNT_AVAILABLE_NV */) ? 1 : 0x7FFFFFFF;
++}
++void glGetOcclusionQueryuivNV(unsigned id, unsigned pname, unsigned *params)
++{
++    (void)id;
++    if (params) *params = (pname == 0x8867) ? 1u : 0x7FFFFFFFu;
++}
++unsigned char glIsOcclusionQueryNV(unsigned id) { return id != 0; }
++
++/* GL_NV_fence: no GPU synchronisation is needed under this wrapper. */
++static unsigned nv_fence_next = 1;
++void glGenFencesNV(int n, unsigned *fences) { for (int i = 0; i < n; i++) fences[i] = nv_fence_next++; }
++void glDeleteFencesNV(int n, const unsigned *fences) { (void)n; (void)fences; }
++void glSetFenceNV(unsigned fence, unsigned condition) { (void)fence; (void)condition; }
++unsigned char glTestFenceNV(unsigned fence) { (void)fence; return 1; }
++void glFinishFenceNV(unsigned fence) { (void)fence; }
++unsigned char glIsFenceNV(unsigned fence) { return fence != 0; }
++void glGetFenceivNV(unsigned fence, unsigned pname, int *params) { (void)fence; (void)pname; if (params) *params = 1; }
++
++/* GL_NV_vertex_program: object-name generation (the program text itself is
++ * translated to GLSL elsewhere). */
++static unsigned nv_prog_next = 1;
++void glGenProgramsNV(int n, unsigned *programs) { for (int i = 0; i < n; i++) programs[i] = nv_prog_next++; }
++void glDeleteProgramsNV(int n, const unsigned *programs) { (void)n; (void)programs; }
++unsigned char glIsProgramNV(unsigned id) { return id != 0; }
++
++/* GL_EXT_vertex_weighting: Tokyo Cop feeds per-vertex weights for the old
++ * two-matrix skinning path Mesa lacks; ignore it (geometry still draws with
++ * the primary modelview). */
++void glVertexWeightPointerEXT(int size, unsigned type, int stride, const void *pointer)
++{ (void)size; (void)type; (void)stride; (void)pointer; }
++void glVertexWeightfEXT(float weight) { (void)weight; }
++void glVertexWeightfvEXT(const float *weight) { (void)weight; }
++
++/* A projection with a negative determinant (e.g. the games' mirrored -x race
++ * projection) reverses the window-space winding, so back-face culling discards
++ * the geometry. Pick the effective front face from the live matrix each draw. */
++void glDrawRangeElements(unsigned mode, unsigned start, unsigned end, int count, unsigned type, const void *indices)
++{
++    rc_bind();
++    static void (*real)(unsigned,unsigned,unsigned,int,unsigned,const void*) = NULL;
++    if (!real) real = dlsym(RTLD_NEXT, "glDrawRangeElements");
++    if (real) real(mode, start, end, count, type, indices);
++}
++/* Bind the translated shader around draws issued while combiners are on. */
++void glDrawArrays(unsigned mode, int first, int count)
++{
++    rc_bind();
++    static void (*real)(unsigned, int, int) = NULL;
++    if (!real) real = dlsym(RTLD_NEXT, "glDrawArrays");
++    if (real) real(mode, first, count);
++}
++void glDrawElements(unsigned mode, int count, unsigned type, const void *indices)
++{
++    rc_bind();
++    static void (*real)(unsigned, int, unsigned, const void *) = NULL;
++    if (!real) real = dlsym(RTLD_NEXT, "glDrawElements");
++    if (real) real(mode, count, type, indices);
+ }
