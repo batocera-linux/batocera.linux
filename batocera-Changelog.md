@@ -8,6 +8,7 @@
 - Anbernic H700 handhelds now have just two images, one per memory type (LPDDR4 and LPDDR3)
   You will have to manually set the device type if not upgrading from a previous version
 ### Hardware
+- Initial support for the AYN Odin 3 Portal
 - Initial support for the Avaota A1
 - Initial support for the Radxa Cubie A5E
 ### Added

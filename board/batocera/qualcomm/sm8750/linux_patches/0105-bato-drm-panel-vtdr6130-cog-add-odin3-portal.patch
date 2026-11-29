@@ -1,0 +1,146 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Subject: [PATCH] drm/panel: vtdr6130-cog: add AYN Odin 3 Portal
+
+The Odin 3 Portal's 7" 1080x1920 AMOLED is a VTDR6130 COG with its own
+vendor init, porches and default brightness, taken from the Android
+on-command. DSC and the 60/120 Hz switch match the RP6.
+
+---
+diff --git a/drivers/gpu/drm/panel/panel-visionox-vtdr6130-cog.c b/drivers/gpu/drm/panel/panel-visionox-vtdr6130-cog.c
+index 79e65fdcd..2030e50fc 100644
+--- a/drivers/gpu/drm/panel/panel-visionox-vtdr6130-cog.c
++++ b/drivers/gpu/drm/panel/panel-visionox-vtdr6130-cog.c
+@@ -251,6 +251,125 @@ static struct panel_desc vtdr6130_rp6_desc = {
+ 	},
+ };
+ 
++static int vtdr6130_odin3portal_init_sequence(struct panel_info *pinfo)
++{
++	struct mipi_dsi_multi_context dsi_ctx = { .dsi = pinfo->dsi };
++	struct drm_dsc_picture_parameter_set pps;
++
++	int cur_mode = vtdr6130_get_current_mode(pinfo);
++	int cur_vrefresh = drm_mode_vrefresh(&pinfo->desc->modes[cur_mode]);
++
++	pinfo->dsi->mode_flags |= MIPI_DSI_MODE_LPM;
++
++	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0x03, 0x01);
++	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0x35, 0x00);
++	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0x53, 0x20);
++	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0x51, 0x0D, 0x75);
++	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0x59, 0x09);
++
++	if (cur_vrefresh == 120)
++		mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0x6C, 0x00);
++	else
++		mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0x6C, 0x01);
++
++	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0x6F, 0x02);
++	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0x70,
++				0x11, 0x00, 0x00, 0x89, 0x30, 0x80, 0x07, 0x80,
++				0x04, 0x38, 0x00, 0x08, 0x02, 0x1C, 0x02, 0x1C,
++				0x02, 0x00, 0x02, 0x0E, 0x00, 0x20, 0x00, 0xBB,
++				0x00, 0x07, 0x00, 0x0C, 0x0D, 0xB7, 0x0C, 0xB7,
++				0x18, 0x00, 0x10, 0xF0, 0x03, 0x0C, 0x20, 0x00,
++				0x06, 0x0B, 0x0B, 0x33, 0x0E, 0x1C, 0x2A, 0x38,
++				0x46, 0x54, 0x62, 0x69, 0x70, 0x77, 0x79, 0x7B,
++				0x7D, 0x7E, 0x01, 0x02, 0x01, 0x00, 0x09, 0x40,
++				0x09, 0xBE, 0x19, 0xFC, 0x19, 0xFA, 0x19, 0xF8,
++				0x1A, 0x38, 0x1A, 0x78, 0x1A, 0xB6, 0x2A, 0xB6,
++				0x2A, 0xF4, 0x2A, 0xF4, 0x4B, 0x34, 0x63, 0x74,
++				0x00, 0x00, 0x00, 0x00, 0x00, 0x00);
++	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0x72, 0x00);
++
++	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xF0, 0xAA, 0x10);
++	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0x65, 0x04);
++	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xB1, 0x00, 0x12);
++	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0x65, 0x0B);
++	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xB1, 0x07, 0xBE);
++	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xFF, 0x5A, 0x80);
++	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0x65, 0x0A);
++	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xF9, 0xA8);
++	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xFF, 0x5A, 0x81);
++	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0x65, 0x06);
++	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xF3, 0x87);
++	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0x65, 0x09);
++	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xF3, 0x00);
++	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0x65, 0x0A);
++	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xF3, 0x10);
++	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0x65, 0x10);
++	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xF3, 0x10);
++	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xF0, 0xAA, 0x00);
++	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xFF, 0x5A, 0x00);
++
++	mipi_dsi_dcs_exit_sleep_mode_multi(&dsi_ctx);
++	mipi_dsi_msleep(&dsi_ctx, 120);
++
++	drm_dsc_pps_payload_pack(&pps, &pinfo->desc->dsc);
++	mipi_dsi_picture_parameter_set_multi(&dsi_ctx, &pps);
++
++	mipi_dsi_msleep(&dsi_ctx, 20);
++
++	mipi_dsi_dcs_set_display_on_multi(&dsi_ctx);
++
++	return dsi_ctx.accum_err;
++}
++
++static const struct drm_display_mode vtdr6130_odin3portal_modes[] = {
++	{
++		/* 120Hz */
++		.clock = (1080 + 44 + 10 + 100) * (1920 + 18 + 4 + 14) * 120 / 1000,
++		.hdisplay = 1080,
++		.hsync_start = 1080 + 44,
++		.hsync_end = 1080 + 44 + 10,
++		.htotal = 1080 + 44 + 10 + 100,
++		.vdisplay = 1920,
++		.vsync_start = 1920 + 18,
++		.vsync_end = 1920 + 18 + 4,
++		.vtotal = 1920 + 18 + 4 + 14,
++	},
++	{
++		/* 60Hz */
++		.clock = (1080 + 44 + 10 + 100) * (1920 + 1974 + 4 + 14) * 60 / 1000,
++		.hdisplay = 1080,
++		.hsync_start = 1080 + 44,
++		.hsync_end = 1080 + 44 + 10,
++		.htotal = 1080 + 44 + 10 + 100,
++		.vdisplay = 1920,
++		.vsync_start = 1920 + 1974,
++		.vsync_end = 1920 + 1974 + 4,
++		.vtotal = 1920 + 1974 + 4 + 14,
++	}
++};
++
++static struct panel_desc vtdr6130_odin3portal_desc = {
++	.modes = vtdr6130_odin3portal_modes,
++	.num_modes = ARRAY_SIZE(vtdr6130_odin3portal_modes),
++	.width_mm = 155,
++	.height_mm = 87,
++	.bpc = 8,
++	.lanes = 4,
++	.format = MIPI_DSI_FMT_RGB888,
++	.mode_flags =  MIPI_DSI_MODE_NO_EOT_PACKET | MIPI_DSI_CLOCK_NON_CONTINUOUS | MIPI_DSI_MODE_LPM,
++	.init_sequence = vtdr6130_odin3portal_init_sequence,
++	.dsc = {
++		.dsc_version_major = 0x1,
++		.dsc_version_minor = 0x1,
++		.slice_height = 12,
++		.slice_width = 540,
++		.slice_count = 2,
++		.bits_per_component = 8,
++		.bits_per_pixel = 8 << 4,
++		.block_pred_enable = true,
++	},
++};
++
+ static void vtdr6130_reset(struct panel_info *pinfo)
+ {
+ 	gpiod_set_value_cansleep(pinfo->reset_gpio, 0);
+@@ -481,6 +600,7 @@ static int vtdr6130_probe(struct mipi_dsi_device *dsi)
+ 
+ static const struct of_device_id vtdr6130_of_match[] = {
+ 	{ .compatible = "vtdr6130,rp6", .data = &vtdr6130_rp6_desc },
++	{ .compatible = "vtdr6130,odin3portal", .data = &vtdr6130_odin3portal_desc },
+ 	{ /* sentinel */ }
+ };
+ MODULE_DEVICE_TABLE(of, vtdr6130_of_match);
