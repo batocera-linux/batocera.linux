@@ -1,0 +1,27 @@
+avcodec/hw_base_encode: guard timestamp fixup for empty input
+
+Draining a hardware encoder before any frame was submitted leaves
+ctx->pic_end NULL, so the end-of-stream timestamp fixup dereferences a
+NULL pointer and segfaults. wf-recorder hits this when a VAAPI HEVC
+capture produced no frames (for example a static screen) before being
+stopped: the recorder crashes on exit and the whole .mkv is lost (0
+bytes), since nothing is flushed until a clean shutdown.
+
+Backport of upstream FFmpeg commit
+44252daaeb4b638b807f914dda34bec63fbd24ef ("avcodec/hw_base_encode: guard
+timestamp fixup for empty input"), which fixes FFmpeg issue 24248. The
+fix is in release/8.1 but landed after the 8.1.2 tag we build.
+
+Signed-off-by: Daniel Martin <dmanlfc@gmail.com>
+
+diff --git a/libavcodec/hw_base_encode.c b/libavcodec/hw_base_encode.c
+--- a/libavcodec/hw_base_encode.c
++++ b/libavcodec/hw_base_encode.c
+@@ -504,7 +504,7 @@
+
+         // Fix timestamps if we hit end-of-stream before the initial decode
+         // delay has elapsed.
+-        if (ctx->input_order <= ctx->decode_delay)
++        if (ctx->input_order <= ctx->decode_delay && ctx->pic_end)
+             ctx->dts_pts_diff = ctx->pic_end->pts - ctx->first_pts;
+     }
