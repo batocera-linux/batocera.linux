@@ -9,13 +9,13 @@ shared_features:
   - hud
   - hud_corner
 file_extensions:
-  - gaelco
+  - chd
 systems:
   - name: gaelco
     custom_features:
       gaelco_fullscreen:
         prompt: FULLSCREEN
-        description: Scale the game to the desktop resolution, letterboxed to keep its aspect ratio. Off runs at the game's native size. Always off for Championship Tuning Race, whose renderer cannot be scaled.
+        description: Scale the game to the desktop resolution, letterboxed to keep its aspect ratio. Off runs at the game's native size.
         choices:
           'Off': 0
           On (Default): 1
