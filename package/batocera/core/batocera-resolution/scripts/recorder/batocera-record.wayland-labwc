@@ -17,6 +17,9 @@ export XDG_RUNTIME_DIR=/var/run
 
 PID_FILE="/tmp/wf-recorder.pid"
 CONF_FILE="/tmp/rec.conf"
+START_FILE="/tmp/rec.start"
+WATCHDOG_FILE="/tmp/rec.watchdog"
+AUDIO_MODULES_FILE="/tmp/rec.audiomodules"
 BASE_DIR="/userdata/recordings"
 LOG_FILE="/userdata/system/logs/recording.log"
 mkdir -p "$BASE_DIR"
@@ -26,6 +29,7 @@ mkdir -p "$(dirname "$LOG_FILE")"
 DEFAULT_QUALITY="mid"
 DEFAULT_AUDIO="auto"
 DEFAULT_ALL="false"
+DEFAULT_DURATION="0"   # seconds; 0 = record until stopped
 
 # --- Logging Helper ---
 log() {
@@ -196,37 +200,83 @@ auto_detect_encoder() {
 }
 
 # --- Audio Detection ---
+
+# Pick the best microphone source (active mic port first, then any real
+# input, then any non-monitor source).
+get_mic_source() {
+    local SRC
+    SRC=$(pactl list sources | awk '
+        /^Source #/                { name=""; has_sound=0; has_mic=0 }
+        /^\s+Name:/               { name=$2 }
+        /device\.class = "sound"/ { has_sound=1 }
+        /Active Port:.*mic/       { has_mic=1 }
+        /^\s*$/                   { if(has_sound && has_mic && name!="") print has_mic, name }
+    ' | sort -rn | head -1 | awk '{print $2}')
+
+    if [ -z "$SRC" ]; then
+        SRC=$(pactl list sources | awk '
+            /^Source #/                { name=""; has_sound=0 }
+            /^\s+Name:/               { name=$2 }
+            /device\.class = "sound"/ { has_sound=1 }
+            /^\s*$/                   { if(has_sound && name!="") print name }
+        ' | head -1)
+    fi
+
+    if [ -z "$SRC" ]; then
+        SRC=$(pactl list sources | awk '/^\s+Name:/{print $2}' | grep -v '\.monitor' | head -1)
+    fi
+    echo "$SRC"
+}
+
+# The monitor of the current default output, i.e. what the system is playing.
+get_default_monitor() {
+    local SINK
+    SINK=$(LC_ALL=C pactl info 2>/dev/null | sed -n 's/^Default Sink: //p' | head -1)
+    [ -n "$SINK" ] && echo "${SINK}.monitor"
+}
+
+# Build a virtual sink fed by both the desktop monitor and the mic, so a single
+# capture carries game sound + commentary. Loaded module ids are tracked so stop
+# can tear them down. Echoes the source to record.
+setup_audio_mix() {
+    local MON MIC M
+    : > "$AUDIO_MODULES_FILE"
+    MON=$(get_default_monitor)
+    MIC=$(get_mic_source)
+
+    M=$(pactl load-module module-null-sink sink_name=bato_rec_mix sink_properties=device.description=BatoceraRecMix 2>/dev/null) \
+        && echo "$M" >> "$AUDIO_MODULES_FILE"
+    [ -n "$MON" ] && M=$(pactl load-module module-loopback source="$MON" sink=bato_rec_mix latency_msec=60 2>/dev/null) \
+        && echo "$M" >> "$AUDIO_MODULES_FILE"
+    [ -n "$MIC" ] && M=$(pactl load-module module-loopback source="$MIC" sink=bato_rec_mix latency_msec=60 2>/dev/null) \
+        && echo "$M" >> "$AUDIO_MODULES_FILE"
+
+    log "Audio Source: System + Mic (monitor=$MON mic=$MIC)"
+    echo "bato_rec_mix.monitor"
+}
+
+teardown_audio_mix() {
+    [ -f "$AUDIO_MODULES_FILE" ] || return 0
+    local MODS i
+    mapfile -t MODS < "$AUDIO_MODULES_FILE"
+    # unload loopbacks before the sink they feed
+    for ((i=${#MODS[@]}-1; i>=0; i--)); do
+        [ -n "${MODS[i]}" ] && pactl unload-module "${MODS[i]}" 2>/dev/null
+    done
+    rm -f "$AUDIO_MODULES_FILE"
+}
+
 get_audio_device() {
-    local VAL
+    local VAL SRC
     VAL=$(get_conf "AUDIO" "$DEFAULT_AUDIO")
     case "$VAL" in
         mic)
-            # Prefer source with device.class=sound and active mic port
-            SRC=$(pactl list sources | awk '
-                /^Source #/                { name=""; has_sound=0; has_mic=0 }
-                /^\s+Name:/               { name=$2 }
-                /device\.class = "sound"/ { has_sound=1 }
-                /Active Port:.*mic/       { has_mic=1 }
-                /^\s*$/                   { if(has_sound && has_mic && name!="") print has_mic, name }
-            ' | sort -rn | head -1 | awk '{print $2}')
-
-            # Fallback: any device.class=sound source
-            if [ -z "$SRC" ]; then
-                SRC=$(pactl list sources | awk '
-                    /^Source #/                { name=""; has_sound=0 }
-                    /^\s+Name:/               { name=$2 }
-                    /device\.class = "sound"/ { has_sound=1 }
-                    /^\s*$/                   { if(has_sound && name!="") print name }
-                ' | head -1)
-            fi
-
-            # Last resort: first non-monitor source
-            if [ -z "$SRC" ]; then
-                SRC=$(pactl list sources | awk '/^\s+Name:/{print $2}' | grep -v '\.monitor' | head -1)
-            fi
-
+            SRC=$(get_mic_source)
             log "Audio Source: Mic ($SRC)"
             echo "$SRC"
+            ;;
+        both)
+            setup_audio_mix
             ;;
         none)
             log "Audio Source: None"
@@ -262,6 +312,14 @@ case "$1" in
         [ "$RUNNING" = "1" ] && echo "true" || echo "false"
         ;;
     stop)
+        # Cancel a pending auto-stop timer (manual stop). The watchdog removes
+        # this file itself before it calls stop, so this never kills a live one.
+        if [ -f "$WATCHDOG_FILE" ]; then
+            WD=$(cat "$WATCHDOG_FILE" 2>/dev/null)
+            [ -n "$WD" ] && kill "$WD" 2>/dev/null
+            rm -f "$WATCHDOG_FILE"
+        fi
+
         if [ -f "$PID_FILE" ]; then
             PIDS_ARRAY=()
             while read -r PID; do
@@ -294,24 +352,120 @@ case "$1" in
 
             rm -f "$PID_FILE"
         fi
+        teardown_audio_mix
+        rm -f "$START_FILE"
         ;;
     # Getters for BCC UI
-    get-quality) get_conf "QUALITY" "$DEFAULT_QUALITY" ;;
-    get-audio)   get_conf "AUDIO" "$DEFAULT_AUDIO" ;;
-    get-all)     get_conf "ALL" "$DEFAULT_ALL" ;;
+    get-quality)  get_conf "QUALITY" "$DEFAULT_QUALITY" ;;
+    get-audio)    get_conf "AUDIO" "$DEFAULT_AUDIO" ;;
+    get-all)      get_conf "ALL" "$DEFAULT_ALL" ;;
+    get-duration) get_conf "DURATION" "$DEFAULT_DURATION" ;;
+
+    # Audio current-value label (audio stays a cycler)
+    get-audio-label)
+        case "$(get_conf "AUDIO" "$DEFAULT_AUDIO")" in
+            mic)  echo "Microphone" ;;
+            both) echo "System + Mic" ;;
+            none) echo "No audio" ;;
+            *)    echo "System" ;;
+        esac
+        ;;
+
+    # Quality and Duration are BCC sliders, indexed low->ultra and 30s->until-stopped
+    get-quality-index)
+        case "$(get_conf "QUALITY" "$DEFAULT_QUALITY")" in
+            low)   echo 0 ;;
+            high)  echo 2 ;;
+            ultra) echo 3 ;;
+            *)     echo 1 ;;
+        esac
+        ;;
+    set-quality-index)
+        case "$2" in
+            0) set_conf "QUALITY" low ;;
+            2) set_conf "QUALITY" high ;;
+            3) set_conf "QUALITY" ultra ;;
+            *) set_conf "QUALITY" mid ;;
+        esac
+        ;;
+    get-duration-index)
+        case "$(get_conf "DURATION" "$DEFAULT_DURATION")" in
+            30)   echo 0 ;;
+            60)   echo 1 ;;
+            120)  echo 2 ;;
+            300)  echo 3 ;;
+            600)  echo 4 ;;
+            1200) echo 5 ;;
+            1800) echo 6 ;;
+            *)    echo 7 ;;
+        esac
+        ;;
+    set-duration-index)
+        case "$2" in
+            0) set_conf "DURATION" 30 ;;
+            1) set_conf "DURATION" 60 ;;
+            2) set_conf "DURATION" 120 ;;
+            3) set_conf "DURATION" 300 ;;
+            4) set_conf "DURATION" 600 ;;
+            5) set_conf "DURATION" 1200 ;;
+            6) set_conf "DURATION" 1800 ;;
+            *) set_conf "DURATION" 0 ;;
+        esac
+        ;;
+
+    # Live line for the top bar while recording: "REC 02:14 · stop 02:46"
+    rec-status)
+        RUNNING=0
+        if [ -f "$PID_FILE" ]; then
+            while read -r PID; do
+                kill -0 "$PID" 2>/dev/null && RUNNING=1 && break
+            done < "$PID_FILE"
+        fi
+        [ "$RUNNING" = "1" ] || exit 0
+        START=$(cat "$START_FILE" 2>/dev/null)
+        [ -n "$START" ] || exit 0
+        NOW=$(date +%s); EL=$((NOW - START)); [ "$EL" -lt 0 ] && EL=0
+        OUT=$(printf "REC %d:%02d" $((EL / 60)) $((EL % 60)))
+        DUR=$(get_conf "DURATION" "$DEFAULT_DURATION")
+        if [ "$DUR" -gt 0 ] 2>/dev/null; then
+            REM=$((DUR - EL)); [ "$REM" -lt 0 ] && REM=0
+            OUT="$OUT · stop $(printf "%d:%02d" $((REM / 60)) $((REM % 60)))"
+        fi
+        echo "$OUT"
+        ;;
+
+    # Free space on the recordings volume + a rough minutes-left estimate
+    freespace)
+        case "$(get_conf "QUALITY" "$DEFAULT_QUALITY")" in
+            ultra) MBPS=20 ;;
+            high)  MBPS=12 ;;
+            low)   MBPS=3 ;;
+            *)     MBPS=6 ;;
+        esac
+        HUMAN=$(df -Ph "$BASE_DIR" 2>/dev/null | awk 'NR==2{print $4}')
+        MIN=$(df -Pk "$BASE_DIR" 2>/dev/null | awk -v m="$MBPS" 'NR==2{printf "%d", ($4*1024)/(m*125000)/60}')
+        echo "${HUMAN:-?} free · ~${MIN:-?} min left"
+        ;;
+
+    # Newest clip in the recordings folder, for the "saved" confirmation
+    last-file) ls -t "$BASE_DIR"/rec-* 2>/dev/null | head -1 | sed 's#.*/##' ;;
 
     # Setters for BCC UI
-    set-quality) set_conf "QUALITY" "$2" ;;
-    set-audio)   set_conf "AUDIO" "$2" ;;
-    set-all)     set_conf "ALL" "$2" ;;
+    set-quality)  set_conf "QUALITY" "$2" ;;
+    set-audio)    set_conf "AUDIO" "$2" ;;
+    set-all)      set_conf "ALL" "$2" ;;
+    set-duration) set_conf "DURATION" "$2" ;;
 
     start)
         : > "$LOG_FILE"
         : > "$PID_FILE" # Ensure clean start
+        rm -f "$WATCHDOG_FILE" "$START_FILE"
+        teardown_audio_mix   # drop any mix left by a crashed previous run
         log "--- Start Recording Sequence ---"
         Q=$(get_conf "QUALITY" "$DEFAULT_QUALITY")
         A=$(get_conf "AUDIO" "$DEFAULT_AUDIO")
         ALL=$(get_conf "ALL" "$DEFAULT_ALL")
+        DURATION=$(get_conf "DURATION" "$DEFAULT_DURATION")
 
         case "$Q" in
             ultra) CRF=20; V_QUAL=20; PRESET="ultrafast"; FPS=60; BITRATE=20M ;;
@@ -447,8 +601,19 @@ case "$1" in
             if [ -z "$FIRST_PID" ] || ! kill -0 "$FIRST_PID" 2>/dev/null; then
                 log "wf-recorder failed to start."
                 rm -f "$PID_FILE"
+                teardown_audio_mix
                 exit 1
             fi
+        fi
+
+        # Recording is live: stamp the start and, if a duration is set, arm a
+        # watchdog that stops it. The watchdog clears its own marker before
+        # calling stop, so a manual stop can safely cancel a pending one.
+        date +%s > "$START_FILE"
+        if [ "$DURATION" -gt 0 ] 2>/dev/null; then
+            ( sleep "$DURATION"; rm -f "$WATCHDOG_FILE"; "$0" stop ) &
+            echo "$!" > "$WATCHDOG_FILE"
+            log "Auto-stop armed in ${DURATION}s"
         fi
         ;;
 esac
