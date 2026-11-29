@@ -6,7 +6,7 @@ steering and pedals, gears, coin, start, view, siren and the service/test
 menus) and add an Alt+F4 graceful exit so batocera can bind an exit key.
 
 diff --git a/src/controls.c b/src/controls.c
-index 129b0e0..238f1b3 100644
+index 129b0e0..aa9cd10 100644
 --- a/src/controls.c
 +++ b/src/controls.c
 @@ -24,6 +24,9 @@ volatile int virtual_volume_down = 0;
@@ -115,7 +115,7 @@ index 129b0e0..238f1b3 100644
  
      case 7: /* gearbox / clutch analog axis - neutral centred */
      case 8:
-@@ -592,6 +609,59 @@ int champrace_intf_command(int cmd, int *value)
+@@ -592,6 +609,64 @@ int champrace_intf_command(int cmd, int *value)
      return result;
  }
  
@@ -132,9 +132,14 @@ index 129b0e0..238f1b3 100644
 + * = stick held left) when the analog steering is active, else 0. */
 +static int pad_wheel_offset(int *offset)
 +{
-+    if (virtual_steer_axis < -PAD_AXIS_DEADZONE || virtual_steer_axis > PAD_AXIS_DEADZONE)
++    int a = virtual_steer_axis;
++    if (a < -PAD_AXIS_DEADZONE || a > PAD_AXIS_DEADZONE)
 +    {
-+        *offset = (virtual_steer_axis * WHEEL_DEFLECT) / 32768;
++        /* Ramp from zero at the deadzone edge, symmetric both ways. */
++        int m = (a < 0 ? -a : a) - PAD_AXIS_DEADZONE;
++        if (m > 32767 - PAD_AXIS_DEADZONE) m = 32767 - PAD_AXIS_DEADZONE;
++        int o = (m * WHEEL_DEFLECT + (32767 - PAD_AXIS_DEADZONE) / 2) / (32767 - PAD_AXIS_DEADZONE);
++        *offset = a < 0 ? -o : o;
 +        return 1;
 +    }
 +    *offset = 0;
@@ -175,7 +180,7 @@ index 129b0e0..238f1b3 100644
  static void *input_thread_main(void *unused)
  {
      (void)unused;
-@@ -659,6 +729,67 @@ void controls_handle_event(const SDL_Event *event)
+@@ -659,6 +734,67 @@ void controls_handle_event(const SDL_Event *event)
          return;
      }
  
@@ -243,7 +248,7 @@ index 129b0e0..238f1b3 100644
      if (event->type == SDL_KEYDOWN &&
          event->key.keysym.sym == SDLK_t &&
          !event->key.repeat)
-@@ -881,6 +1012,8 @@ void controls_start_input_thread(void)
+@@ -881,6 +1017,8 @@ void controls_start_input_thread(void)
  
      input_thread_running = 1;
  
