@@ -374,6 +374,7 @@ fi
 
 # joysticks
 find /dev/input > "${DJOYS}/inputs.txt"
+batocera-trackballs-spinners --list > "${DJOYS}/trackballs-spinners.txt"
 f_cp /proc/bus/input/devices "${DJOYS}/input_devices.txt"
 for J in /dev/input/event*
 do
