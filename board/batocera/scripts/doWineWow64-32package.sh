@@ -241,6 +241,15 @@ cp -prv "${G_TARGETDIR}/usr/lib/libpcsclite.so"*        "${TMPOUT}/lib32/" || ex
 mkdir -p "${TMPOUT}/lib32/gbm" || exit 1
 cp -prv "${G_TARGETDIR}/usr/lib/gbm/dri_gbm.so"         "${TMPOUT}/lib32/gbm/" || exit 1
 
+# gaelco-loader
+echo
+echo "gaelco-loader..."
+echo
+mkdir -p "${TMPOUT}/usr/bin/gaelco-loader" || exit 1
+cp -prv "${G_TARGETDIR}/usr/bin/gaelco-loader/gaelco"            "${TMPOUT}/usr/bin/gaelco-loader/" || exit 1
+cp -prv "${G_TARGETDIR}/usr/bin/gaelco-loader/gaelco-preload.so" "${TMPOUT}/usr/bin/gaelco-loader/" || exit 1
+findDeps "${G_TARGETDIR}/usr/bin/gaelco-loader/gaelco-preload.so" "${TMPOUT}/lib32" || exit 1
+
 # pulseaudio
 echo 
 echo "pulseaudio..."
