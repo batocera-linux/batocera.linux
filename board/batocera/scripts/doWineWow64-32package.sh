@@ -248,6 +248,7 @@ echo
 mkdir -p "${TMPOUT}/usr/bin/gaelco-loader" || exit 1
 cp -prv "${G_TARGETDIR}/usr/bin/gaelco-loader/gaelco"            "${TMPOUT}/usr/bin/gaelco-loader/" || exit 1
 cp -prv "${G_TARGETDIR}/usr/bin/gaelco-loader/gaelco-preload.so" "${TMPOUT}/usr/bin/gaelco-loader/" || exit 1
+findDeps "${G_TARGETDIR}/usr/bin/gaelco-loader/gaelco" "${TMPOUT}/lib32" || exit 1
 findDeps "${G_TARGETDIR}/usr/bin/gaelco-loader/gaelco-preload.so" "${TMPOUT}/lib32" || exit 1
 
 # pulseaudio

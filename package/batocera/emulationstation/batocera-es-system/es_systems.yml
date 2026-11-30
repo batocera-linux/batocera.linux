@@ -3125,27 +3125,19 @@ gaelco:
 
     Tokyo Cop, Ring Riders and Championship Tuning Race ran on Gaelco PC
     hardware and are not emulated - Gaelco Loader runs the original Linux
-    game directly, so these three only work on x86_64 systems.
+    game directly from its MAME hard-disk (CHD) image, so these three only
+    work on x86_64 systems.
 
-    Their MAME sets are a hard-disk (CHD) image of the arcade PC. Extract it
-    once (chdman extractraw, then mount the ext2 partition) and copy the
-    game's own folder - under /home/joc2001 on the disk - into the gaelco
-    folder, keeping its layout. The loader finds the data relative to the
-    executable:
+    Put the game's CHD in the gaelco folder and choose Gaelco Loader as its
+    emulator:
 
-      Tokyo Cop & Ring Riders  : executable three folders deep
-                                 (Sources/gameport/linux/gameport), with a
-                                 salidas data folder above it
-      Championship Tuning Race : data sits beside the executable
+      rriders.chd  - Ring Riders
+      tokyocop.chd - Tokyo Cop
+      tuningrc.chd - Championship Tuning Race
 
-    Then create a launch file with a .gaelco extension whose single line is
-    the path to that executable, relative to the gaelco folder. For example,
-    a file "Ring Riders.gaelco" containing:
+    High scores and settings are kept in saves/gaelco/<game>.
 
-      Ring Riders/Sources/gameport/linux/gameport
-
-    The games run fullscreen by default. Championship Tuning Race always runs
-    at its native size, as its multi-pass renderer cannot be scaled.
+    The games run fullscreen by default.
 
     Enjoy Gaelco games under Linux!
 

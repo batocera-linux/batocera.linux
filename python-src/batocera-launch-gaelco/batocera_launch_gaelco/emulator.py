@@ -20,8 +20,6 @@
 
 from __future__ import annotations
 
-import os
-import stat
 from pathlib import Path
 from typing import Final
 
@@ -51,33 +49,9 @@ class Gaelco(Emulator):
     def in_game_ratio(self) -> float:
         return 4 / 3
 
-    def needs_overlayfs(self, rom: Path, /) -> bool:
-        return True
-
-    @cached_property
-    def _game_executable(self) -> Path:
-        # the .gaelco launch file holds the path to the game executable, relative to itself
-        launch_file = self.rom
-        if self.rom.is_dir():
-            launch_file = next(self.rom.rglob('*.gaelco'), None)
-            if launch_file is None:
-                raise BatoceraException(f'No .gaelco file found in {self.rom.source}')
-
-        target = next(
-            (s for line in launch_file.read_text().splitlines() if (s := line.strip()) and not s.startswith('#')),
-            None,
-        )
-        if not target:
-            raise BatoceraException(f'{launch_file.name} does not name a game executable')
-
-        game = (launch_file.parent / target).resolve()
-        if not game.is_file():
-            raise BatoceraException(f'game executable {game} not found')
-        return game
-
     @property
     def execution_path(self) -> Path | None:
-        return self._game_executable.parent
+        return self.rom.parent
 
     def _write_config(self) -> Path:
         self.config_dir.mkdir(parents=True, exist_ok=True)
@@ -94,22 +68,23 @@ class Gaelco(Emulator):
         return ini
 
     async def configure(self) -> Command:
-        game = self._game_executable
-
-        if not os.access(game, os.X_OK):
-            game.chmod(game.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        # the game runs straight from its MAME CHD image; what it writes goes to the save directory
+        game = self.rom
+        if game.suffix.lower() != '.chd':
+            raise BatoceraException(f'{game.name} is not a CHD image')
 
         ini = self._write_config()
 
-        # the gaelco launcher sets LD_PRELOAD to its own gaelco-preload.so and execs the game;
-        # the 32-bit loader and game resolve their libraries from /lib32 and the game directory
+        # the gaelco launcher sets LD_PRELOAD to its own gaelco-preload.so and runs the game;
+        # the 32-bit loader and game resolve their libraries from /lib32
         environment: dict[str, str | Path] = {
             'GAELCO_INI': ini,
-            'LD_LIBRARY_PATH': f'/lib32:/lib:/usr/lib:{_LOADER_DIR}:{game.parent}',
+            'LD_LIBRARY_PATH': f'/lib32:/lib:/usr/lib:{_LOADER_DIR}',
             'LIBGL_DRIVERS_PATH': '/lib32/dri:/usr/lib/dri',
             'SPA_PLUGIN_DIR': '/lib32/spa-0.2:/usr/lib/spa-0.2',
             'PIPEWIRE_MODULE_DIR': '/lib32/pipewire-0.3:/usr/lib/pipewire-0.3',
             'SDL_JOYSTICK_HIDAPI': '0',
+            'GAELCO_SAVE_DIR': self.saves_dir / self.config.rom.stem,
         }
 
         return Command([_LOADER_DIR / 'gaelco', game], env=environment)

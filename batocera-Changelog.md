@@ -25,7 +25,7 @@
     - Visible in-game with the Output tab
     - Windows games run inside gamescope use WINE Proton unless a runner is chosen
 - FightBox R10-PRO controller configuration
-- Gaelco Loader for the PC-based Gaelco arcade games (Tokyo Cop, Ring Riders and Championship Tuning Race) on x86_64
+- Gaelco Loader for the PC-based Gaelco arcade games (Tokyo Cop, Ring Riders and Championship Tuning Race) on x86_64, run straight from their MAME CHD images
 - Half-Life 1: Counter-Strike 1.6 support
 - Handheld LED battery mode: the joystick LEDs show the battery level, with levels, colours and effects set in EmulationStation, and LED colour presets
 - Keisho Model 3 emulation, with surround sound and cabinet outputs options
@@ -138,6 +138,7 @@
 - D7VK to v2.4
 - DXVK-NVAPI to v0.9.3
 - Linux Firmware to 20261124
+- libchdr (Nov 28, 2026), for reading CHD disk images
 - Mesa3D to 26.3.1
 - Nvidia 580 Legacy driver to 580.196.07
 - Nvidia Open Production driver to 620.73.04
