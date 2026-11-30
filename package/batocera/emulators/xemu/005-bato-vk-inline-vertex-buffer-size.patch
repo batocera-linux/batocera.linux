@@ -1,0 +1,14 @@
+diff --git a/hw/xbox/nv2a/pgraph/vk/buffer.c b/hw/xbox/nv2a/pgraph/vk/buffer.c
+--- a/hw/xbox/nv2a/pgraph/vk/buffer.c
++++ b/hw/xbox/nv2a/pgraph/vk/buffer.c
+@@ -150,8 +150,9 @@
+         .alloc_info = device_alloc_create_info,
+         .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+                  VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
++        // One full batch; a full buffer flushes and restarts (ensure_buffer_space)
+         .buffer_size = NV2A_VERTEXSHADER_ATTRIBUTES * NV2A_MAX_BATCH_LENGTH *
+-                       4 * sizeof(float) * 10,
++                       4 * sizeof(float),
+     };
+ 
+     r->storage_buffers[BUFFER_VERTEX_INLINE_STAGING] = (StorageBuffer){

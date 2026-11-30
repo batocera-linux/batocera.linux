@@ -84,6 +84,7 @@
 - Windows: new WINE Proton prefixes asked to download WINE Mono
 - Windows: the FPS limiter option had no effect on DXVK games
 - wiringOP (wiringpi Python) could not identify the board on Orange Pi images
+- Xemu with Vulkan crashed at start on systems with little graphics memory (e.g. 8 GB AMD APUs)
 - Xenia Canary / Edge signed in a profile for every player slot, not just the connected pads
 - YCbCr 4:2:0-only modes (such as some 4K 60 Hz modes) were missing from the resolution list
 ### Changed / Improved
