@@ -4,7 +4,7 @@
 #
 ################################################################################
 
-GAELCO_LOADER_VERSION = c8045bddcca9ab85e43c7f5622f5eaca5b235ed0
+GAELCO_LOADER_VERSION = 9424a7e48a2b5f743b2e5ab742775d8fa4684eae
 GAELCO_LOADER_SITE = $(call github,bobbydilley,gaelco-loader,$(GAELCO_LOADER_VERSION))
 GAELCO_LOADER_LICENSE = CC-BY-NC-SA-4.0
 GAELCO_LOADER_LICENSE_FILES = LICENSE
