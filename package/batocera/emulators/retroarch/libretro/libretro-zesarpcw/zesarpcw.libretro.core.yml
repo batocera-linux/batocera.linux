@@ -1,0 +1,139 @@
+features:
+  - padtokeyboard
+shared_features:
+  - rewind
+  - autosave
+custom_features:
+  zesarpcw_model:
+    prompt: PCW MODEL
+    description: Choose the PCW model and its amount of RAM. Takes effect on restart.
+    choices:
+      PCW 8512 (512 KB): PCW8512 (512K)
+      PCW 8256 (256 KB): PCW8256 (256K)
+  zesarpcw_colour_mode:
+    prompt: COLOUR MODE
+    description: To force the selected mode, disable video mode switching in Advanced Options.
+    choices:
+      Monochrome (720x256): '[0] Monochrome (native) [720x256]'
+      4 colours (360x256): '[1] 4-colour (CGA) [360x256]'
+      16 colours, packed (180x256): '[2] 16-colour (packed) [180x256]'
+      16 colours, attribute (360x256): '[3] 16-colour (attribute) [360x256]'
+  zesarpcw_phosphor:
+    prompt: MONOCHROME PHOSPHOR
+    description: Choose the monitor colour in monochrome mode.
+    choices:
+      Green: Green
+      White: White
+      Amber: Amber
+  zesarpcw_crop:
+    prompt: CROP TO GAME AREA
+    description: Smart crop keeps the full image when the content extends beyond the central 256x192 area.
+    choices:
+      'Off': disabled
+      Smart: Smart (auto)
+      Fixed (256x192): Fixed 256x192
+  zesarpcw_osk_layout:
+    prompt: VIRTUAL KEYBOARD LAYOUT
+    description: Choose the key labels displayed by the on-screen keyboard.
+    choices:
+      UK: UK
+      US: US
+  zesarpcw_allow_videomode_change:
+    group: ADVANCED OPTIONS
+    prompt: VIDEO MODE SWITCHING
+    description: Let software change the video mode. Turn off to keep the selected colour mode.
+    choices:
+      'On': enabled
+      'Off': disabled
+  zesarpcw_cga_palette:
+    group: ADVANCED OPTIONS
+    prompt: CGA PALETTE
+    description: Choose the palette used in 4-colour mode.
+    choices:
+      Green/Red/Brown: Green/Red/Brown
+      Green/Red/Brown (bright): Green/Red/Brown (bright)
+      Cyan/Magenta/Grey: Cyan/Magenta/Grey
+      Cyan/Magenta/White (bright): Cyan/Magenta/White (bright)
+  zesarpcw_cpm_autolaunch:
+    group: ADVANCED OPTIONS
+    prompt: CP/M AUTO-LAUNCH
+    description: Boot CP/M and launch recognised titles that cannot boot directly.
+    choices:
+      'On': enabled
+      'Off': disabled
+  zesarpcw_ay_chip:
+    group: ADVANCED OPTIONS
+    prompt: AY SOUND CHIP
+    description: Emulate the optional dk'tronics AY sound add-on.
+    choices:
+      'On': enabled
+      'Off': disabled
+  zesarpcw_beeper:
+    group: ADVANCED OPTIONS
+    prompt: INTERNAL BEEPER
+    choices:
+      'On': enabled
+      'Off': disabled
+  zesarpcw_fdc_sound:
+    group: ADVANCED OPTIONS
+    prompt: FLOPPY DRIVE SOUND
+    description: Play the mechanical sounds of the floppy drive.
+    choices:
+      'Off': disabled
+      'On': enabled
+  zesarpcw_audio_rate:
+    group: ADVANCED OPTIONS
+    prompt: AUDIO SAMPLE RATE
+    choices:
+      15600 Hz (Native): 15600 Hz (native)
+      48000 Hz: 48000 Hz
+  zesarpcw_osk_button:
+    group: ADVANCED OPTIONS
+    prompt: VIRTUAL KEYBOARD BUTTON
+    description: Reserve a RetroPad button to open and close the on-screen keyboard.
+    choices:
+      Select: Select
+      Start: Start
+      D-Pad Up: D-Pad Up
+      D-Pad Down: D-Pad Down
+      D-Pad Left: D-Pad Left
+      D-Pad Right: D-Pad Right
+      B: B
+      A: A
+      Y: Y
+      X: X
+      L: L
+      R: R
+      L2: L2
+      R2: R2
+      L3: L3
+      R3: R3
+  zesarpcw_osk_transparent:
+    group: ADVANCED OPTIONS
+    prompt: VIRTUAL KEYBOARD OVERLAY
+    choices:
+      Solid panel: Solid - Full
+      Solid keys only: Solid - Only keys
+      Transparent: Transparent
+  zesarpcw_osk_release:
+    group: ADVANCED OPTIONS
+    prompt: VIRTUAL KEYBOARD MINIMUM KEY HOLD
+    description: Set the minimum time an emulated key is held after a short tap.
+    choices:
+      60 ms: 60 ms
+      100 ms: 100 ms
+      300 ms: 300 ms
+      500 ms: 500 ms
+      1000 ms: 1000 ms
+  zesarpcw_keyboard_mapping:
+    group: ADVANCED OPTIONS
+    prompt: PHYSICAL KEYBOARD MAPPING
+    description: Keep the default keyboard mapping or use custom key assignments set in RetroArch.
+    choices:
+      Default: Default
+      Custom: Custom
+file_extensions:
+  - dsk
+  - m3u
+systems:
+  - pcw
