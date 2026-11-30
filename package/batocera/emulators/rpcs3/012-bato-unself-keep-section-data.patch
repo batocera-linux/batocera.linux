@@ -1,0 +1,41 @@
+--- a/rpcs3/Crypto/unself.h
++++ b/rpcs3/Crypto/unself.h
+@@ -566,12 +566,37 @@ private:
+ 		// This is needed for ELFs that have relocated tables (e.g. ELFs patched with SPRXPatcher)
+ 		if (!phdrs.empty())
+ 		{
++			// Section data wins where the table overlaps it (Deadstorm Pirates SE: e_phoff 0x48 runs into .init)
++			const u64 ph_beg = ehdr.e_phoff;
++			const u64 ph_end = ph_beg + u64{ehdr.e_phentsize} * phdrs.size();
++			std::vector<std::pair<u64, std::vector<u8>>> keep;
++
++			for (const SHdr& shdr : shdrs)
++			{
++				const u64 lo = std::max<u64>(ph_beg, shdr.sh_offset);
++				const u64 hi = std::min<u64>({ph_end, u64{shdr.sh_offset} + shdr.sh_size, e.size()});
++
++				if (shdr.sh_type != 8 && lo < hi)
++				{
++					std::vector<u8> buf(hi - lo);
++					e.seek(lo);
++					e.read(buf.data(), buf.size());
++					keep.emplace_back(lo, std::move(buf));
++				}
++			}
++
+ 			e.seek(ehdr.e_phoff);
+-			
++
+ 			for (const PHdr& phdr : phdrs)
+ 			{
+ 				WritePhdr(e, phdr);
+ 			}
++
++			for (const auto& [off, buf] : keep)
++			{
++				e.seek(off);
++				e.write(buf.data(), buf.size());
++			}
+ 		}
+ 	}
+ };
