@@ -1,0 +1,24 @@
+diff --git a/pcsx2/Input/InputManager.cpp b/pcsx2/Input/InputManager.cpp
+--- a/pcsx2/Input/InputManager.cpp
++++ b/pcsx2/Input/InputManager.cpp
+@@ -901,10 +901,17 @@
+ 		ACJV::GetP2ButtonBindings(),
+ 	};
+ 
+-	// Skip the generic P*_Button2..6 (games bind per-layout keys); keep P*_Button1 = the System ENTER switch.
+-	const auto is_stale_generic_button = [](const char* name) {
++	// Skip the generic P*_Button2..6 (games bind per-layout keys). P*_Button1 is kept as the System
++	// ENTER switch only when no per-game layout is loaded: a layout owns the action buttons, and
++	// P*_Button1 is hard-wired to JVS button 1, so leaving it bound fires a phantom button 1 on top of
++	// the layout (e.g. Soul Calibur / Tekken Guard on South also triggering the button-1 attack).
++	const bool layout_active = !ACJV::GetFightingButtons().empty() ||
++		!ACJV::GetStandardButtons().empty() || !ACJV::GetRacingButtons().empty();
++	const auto is_stale_generic_button = [layout_active](const char* name) {
+ 		const std::string_view n(name);
+-		return (n.starts_with("P1_Button") || n.starts_with("P2_Button")) && !n.ends_with("1");
++		if (!n.starts_with("P1_Button") && !n.starts_with("P2_Button"))
++			return false;
++		return layout_active || !n.ends_with("1");
+ 	};
+ 
+ 	for (u32 player = 0; player < 2; player++)
