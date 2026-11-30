@@ -1,0 +1,26 @@
+diff --git a/CMakeModules/ArcadeDuckDependencies.cmake b/CMakeModules/ArcadeDuckDependencies.cmake
+index d80ee70..ecbcd5b 100644
+--- a/CMakeModules/ArcadeDuckDependencies.cmake
++++ b/CMakeModules/ArcadeDuckDependencies.cmake
+@@ -18,7 +18,7 @@ find_package(JPEG REQUIRED)
+ find_package(Freetype 2.13.2 REQUIRED) # 2.13.3, but flatpak is still on 2.13.2.
+ find_package(lunasvg 2.4.1 REQUIRED)
+ find_package(cpuinfo REQUIRED)
+-find_package(DiscordRPC 3.4.0 REQUIRED)
++#find_package(DiscordRPC 3.4.0 REQUIRED)
+ find_package(SoundTouch 2.3.3 REQUIRED)
+ 
+ if(NOT WIN32)
+diff --git a/src/core/system.cpp b/src/core/system.cpp
+index ea8e6b7..9f75b90 100644
+--- a/src/core/system.cpp
++++ b/src/core/system.cpp
+@@ -104,7 +104,7 @@ Log_SetChannel(System);
+ #include <objbase.h>
+ #endif
+ 
+-#define ENABLE_DISCORD_PRESENCE 1
++//#define ENABLE_DISCORD_PRESENCE 1
+ #define ENABLE_GDB_SERVER 1
+ #define ENABLE_SOCKET_MULTIPLEXER 1
+ #include "gdb_server.h"

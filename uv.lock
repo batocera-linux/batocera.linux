@@ -9,6 +9,7 @@ members = [
     "batocera-es-system",
     "batocera-labwc",
     "batocera-launch",
+    "batocera-launch-arcadeduck",
     "batocera-launch-cdogs",
     "batocera-launch-cgenius",
     "batocera-launch-dolphin",
@@ -275,6 +276,21 @@ requires-dist = [
     { name = "qrcode" },
     { name = "toml" },
     { name = "uvloop" },
+]
+
+[[package]]
+name = "batocera-launch-arcadeduck"
+version = "44.0"
+source = { editable = "python-src/batocera-launch-arcadeduck" }
+dependencies = [
+    { name = "batocera-common" },
+    { name = "batocera-launch" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "batocera-common", editable = "python-src/python-batocera-common" },
+    { name = "batocera-launch", editable = "python-src/batocera-launch" },
 ]
 
 [[package]]

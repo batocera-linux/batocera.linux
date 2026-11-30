@@ -1,0 +1,291 @@
+diff --git a/src/arcadeduck-regtest/regtest_host.cpp b/src/arcadeduck-regtest/regtest_host.cpp
+index 0d5892f..a1a4dd3 100644
+--- a/src/arcadeduck-regtest/regtest_host.cpp
++++ b/src/arcadeduck-regtest/regtest_host.cpp
+@@ -850,7 +850,7 @@ static std::string GetScriptPath(std::string_view name)
+ 
+ static std::string GetNVRAMPath(std::string_view name)
+ {
+-  return Path::Combine(Path::Combine(Path::Combine(EmuFolders::DataRoot, "nvram"), System::GetGameSerial()), name);
++  return Path::Combine(Path::Combine(EmuFolders::NVRAM, System::GetGameSerial()), name);
+ }
+ 
+ // Hashes the machine state as written by an uncompressed save, excluding header, metadata and screenshot.
+@@ -1206,7 +1206,7 @@ int main(int argc, char* argv[])
+   }
+ 
+   INFO_LOG("Resolved DataRoot='{}' SaveStates='{}' Bios='{}' NVRAM='{}'", EmuFolders::DataRoot, EmuFolders::SaveStates,
+-           EmuFolders::Bios, Path::Combine(EmuFolders::DataRoot, "nvram"));
++           EmuFolders::Bios, EmuFolders::NVRAM);
+ 
+   if (s_arcade_boot)
+     autoboot->boot_intent = SystemBootIntent::PublicArcade;
+diff --git a/src/core/arcade/arcade_machine_handler.cpp b/src/core/arcade/arcade_machine_handler.cpp
+index b78fe9c..50c9105 100644
+--- a/src/core/arcade/arcade_machine_handler.cpp
++++ b/src/core/arcade/arcade_machine_handler.cpp
+@@ -25,7 +25,7 @@ namespace {
+ 
+ std::string GetContextPersistenceDirectory(const BootContext& context)
+ {
+-  return GetPersistentStorageDirectory(context.data_root, context.canonical_game_id);
++  return GetPersistentStorageDirectory(context.nvram_root, context.canonical_game_id);
+ }
+ 
+ class KonamiGVHandler final : public MachineHandler
+@@ -1318,7 +1318,7 @@ private:
+ } // namespace
+ 
+ BootContext BuildBootContext(std::string_view archive_path, const Database::GameDefinition& game,
+-                             const Database::SystemDefinition& system, std::string_view data_root)
++                             const Database::SystemDefinition& system, std::string_view nvram_root)
+ {
+   BootContext context;
+   context.canonical_game_id = game.id;
+@@ -1331,14 +1331,14 @@ BootContext BuildBootContext(std::string_view archive_path, const Database::Game
+   context.firmware_definition = Database::ResolveFirmwareProfile(system);
+   context.region = game.region;
+   context.display = &game.display;
+-  context.data_root.assign(data_root);
++  context.nvram_root.assign(nvram_root);
+ 
+   return context;
+ }
+ 
+-std::string GetPersistentStorageDirectory(std::string_view data_root, std::string_view canonical_game_id)
++std::string GetPersistentStorageDirectory(std::string_view nvram_root, std::string_view canonical_game_id)
+ {
+-  return Path::Combine(Path::Combine(data_root, "nvram"), canonical_game_id);
++  return Path::Combine(nvram_root, canonical_game_id);
+ }
+ 
+ std::unique_ptr<MachineHandler> CreateMachineHandler(std::string_view id)
+diff --git a/src/core/arcade/arcade_machine_handler.h b/src/core/arcade/arcade_machine_handler.h
+index 3c11540..e6a3148 100644
+--- a/src/core/arcade/arcade_machine_handler.h
++++ b/src/core/arcade/arcade_machine_handler.h
+@@ -46,13 +46,13 @@ struct BootContext
+   const Database::FirmwareDefinition* firmware_definition = nullptr;
+   std::string_view region;
+   const Database::DisplayDefinition* display = nullptr;
+-  std::string data_root;
++  std::string nvram_root;
+ };
+ 
+ BootContext BuildBootContext(std::string_view archive_path, const Database::GameDefinition& game,
+-                             const Database::SystemDefinition& system, std::string_view data_root);
++                             const Database::SystemDefinition& system, std::string_view nvram_root);
+ 
+-std::string GetPersistentStorageDirectory(std::string_view data_root, std::string_view canonical_game_id);
++std::string GetPersistentStorageDirectory(std::string_view nvram_root, std::string_view canonical_game_id);
+ 
+ class MachineHandler
+ {
+diff --git a/src/core/arcade/systems/konami/gq/konami_gq_eeprom.cpp b/src/core/arcade/systems/konami/gq/konami_gq_eeprom.cpp
+index 7a3eadd..2ed1c04 100644
+--- a/src/core/arcade/systems/konami/gq/konami_gq_eeprom.cpp
++++ b/src/core/arcade/systems/konami/gq/konami_gq_eeprom.cpp
+@@ -128,7 +128,7 @@ static void SetWord(State& state, u8 address, u16 value)
+ 
+ static bool EnsurePersistenceDirectory(const State& state)
+ {
+-  const std::string nvram_root(Path::Combine(EmuFolders::DataRoot, "nvram"));
++  const std::string nvram_root(EmuFolders::NVRAM);
+   return FileSystem::CreateDirectory(nvram_root.c_str(), false) &&
+          FileSystem::CreateDirectory(state.persistence_directory.c_str(), false);
+ }
+diff --git a/src/core/arcade/systems/konami/gv/konami_gv.cpp b/src/core/arcade/systems/konami/gv/konami_gv.cpp
+index 2b1158d..0ec21a8 100644
+--- a/src/core/arcade/systems/konami/gv/konami_gv.cpp
++++ b/src/core/arcade/systems/konami/gv/konami_gv.cpp
+@@ -306,7 +306,7 @@ static bool LoadEEPROM(GVRuntimeState& runtime, Error* error)
+ 
+   if (persistence_changed)
+   {
+-    const std::string nvram_root(Path::Combine(EmuFolders::DataRoot, "nvram"));
++    const std::string nvram_root(EmuFolders::NVRAM);
+     if (!FileSystem::CreateDirectory(nvram_root.c_str(), false) ||
+         !FileSystem::CreateDirectory(runtime.persistence_directory.c_str(), false) ||
+         !FileSystem::WriteBinaryFile(runtime.eeprom_path.c_str(), runtime.eeprom.data(), runtime.eeprom.size()))
+@@ -332,7 +332,7 @@ static void SaveEEPROM(GVRuntimeState& runtime)
+ {
+   if (!runtime.eeprom_dirty || Arcade::SaveState::IsRestoring())
+     return;
+-  const std::string nvram_root(Path::Combine(EmuFolders::DataRoot, "nvram"));
++  const std::string nvram_root(EmuFolders::NVRAM);
+   if (!FileSystem::CreateDirectory(nvram_root.c_str(), false) ||
+       !FileSystem::CreateDirectory(runtime.persistence_directory.c_str(), false) ||
+       !FileSystem::WriteBinaryFile(runtime.eeprom_path.c_str(), runtime.eeprom.data(), runtime.eeprom.size()))
+@@ -376,7 +376,7 @@ static bool IsSharpFlashFilled(const GVRuntimeState& runtime, u8 value)
+ 
+ static bool WriteSharpFlashPersistence(const GVRuntimeState& runtime, Error* error)
+ {
+-  const std::string nvram_root(Path::Combine(EmuFolders::DataRoot, "nvram"));
++  const std::string nvram_root(EmuFolders::NVRAM);
+   if (!FileSystem::CreateDirectory(nvram_root.c_str(), false) ||
+       !FileSystem::CreateDirectory(runtime.persistence_directory.c_str(), false) ||
+       !FileSystem::WriteBinaryFile(runtime.sharp_flash_path.c_str(), runtime.sharp_flash.data(),
+@@ -482,7 +482,7 @@ static void SaveSharpFlash(GVRuntimeState& runtime)
+   if (!runtime.sharp_flash_active || !runtime.sharp_flash_dirty || Arcade::SaveState::IsRestoring())
+     return;
+ 
+-  const std::string nvram_root(Path::Combine(EmuFolders::DataRoot, "nvram"));
++  const std::string nvram_root(EmuFolders::NVRAM);
+   if (!FileSystem::CreateDirectory(nvram_root.c_str(), false) ||
+       !FileSystem::CreateDirectory(runtime.persistence_directory.c_str(), false) ||
+       !FileSystem::WriteBinaryFile(runtime.sharp_flash_path.c_str(), runtime.sharp_flash.data(), runtime.sharp_flash.size()))
+@@ -810,7 +810,7 @@ static bool PopulateSimpsonsFujitsuFlashFromMedia(GVRuntimeState& runtime, Error
+     }
+   }
+ 
+-  const std::string nvram_root(Path::Combine(EmuFolders::DataRoot, "nvram"));
++  const std::string nvram_root(EmuFolders::NVRAM);
+   if (!FileSystem::CreateDirectory(nvram_root.c_str(), false) ||
+       !FileSystem::CreateDirectory(runtime.persistence_directory.c_str(), false))
+   {
+@@ -908,7 +908,7 @@ static void SaveFujitsuFlash(GVRuntimeState& runtime)
+   if (!needs_save)
+     return;
+ 
+-  const std::string nvram_root(Path::Combine(EmuFolders::DataRoot, "nvram"));
++  const std::string nvram_root(EmuFolders::NVRAM);
+   if (!FileSystem::CreateDirectory(nvram_root.c_str(), false) ||
+       !FileSystem::CreateDirectory(runtime.persistence_directory.c_str(), false))
+   {
+@@ -1210,7 +1210,7 @@ static void SaveTokimekiPrinterPage(GVRuntimeState& runtime)
+     return;
+   }
+ 
+-  const std::string prints_root = Path::Combine(EmuFolders::DataRoot, "prints");
++  const std::string prints_root = EmuFolders::Prints;
+   const std::string prints_directory = Path::Combine(prints_root, runtime.set_name);
+   Error error;
+   if (!FileSystem::CreateDirectory(prints_root.c_str(), false, &error) ||
+diff --git a/src/core/arcade/systems/namco/system11/namco_system11.cpp b/src/core/arcade/systems/namco/system11/namco_system11.cpp
+index 2d5d94b..abf981d 100644
+--- a/src/core/arcade/systems/namco/system11/namco_system11.cpp
++++ b/src/core/arcade/systems/namco/system11/namco_system11.cpp
+@@ -1614,7 +1614,7 @@ static void WriteEEPROMByte(RuntimeState& runtime, u32 offset, u8 value)
+ 
+ static bool LoadEEPROM(RuntimeState& runtime, Error* error)
+ {
+-  const std::string nvram_root(Path::Combine(EmuFolders::DataRoot, "nvram"));
++  const std::string nvram_root(EmuFolders::NVRAM);
+   runtime.persistence_directory = Path::Combine(nvram_root, runtime.content.set_name);
+   runtime.eeprom_path = Path::Combine(runtime.persistence_directory, "at28c16");
+   runtime.eeprom_dirty = false;
+@@ -1668,7 +1668,7 @@ static void SaveEEPROM(RuntimeState& runtime)
+   if (!runtime.eeprom_dirty || Arcade::SaveState::IsRestoring())
+     return;
+ 
+-  const std::string nvram_root(Path::Combine(EmuFolders::DataRoot, "nvram"));
++  const std::string nvram_root(EmuFolders::NVRAM);
+   if (!FileSystem::CreateDirectory(nvram_root.c_str(), false) ||
+       !FileSystem::CreateDirectory(runtime.persistence_directory.c_str(), false) ||
+       !FileSystem::WriteBinaryFile(runtime.eeprom_path.c_str(), s_eeprom.data(), s_eeprom.size()))
+diff --git a/src/core/arcade/systems/namco/system12/namco_system12.cpp b/src/core/arcade/systems/namco/system12/namco_system12.cpp
+index 9fda8f1..cf62867 100644
+--- a/src/core/arcade/systems/namco/system12/namco_system12.cpp
++++ b/src/core/arcade/systems/namco/system12/namco_system12.cpp
+@@ -427,7 +427,7 @@ static std::array<u8, EEPROM_PERSIST_SIZE> s_eeprom{};
+ 
+ bool LoadEEPROM(RuntimeState& runtime, Error* error)
+ {
+-  const std::string nvram_root(Path::Combine(EmuFolders::DataRoot, "nvram"));
++  const std::string nvram_root(EmuFolders::NVRAM);
+   runtime.persistence_directory = Path::Combine(nvram_root, runtime.content.set_name);
+   runtime.eeprom_path = Path::Combine(runtime.persistence_directory, "at28c16");
+   runtime.eeprom_dirty = false;
+@@ -567,7 +567,7 @@ void SaveEEPROM(RuntimeState& runtime)
+   if (!runtime.eeprom_dirty || Arcade::SaveState::IsRestoring())
+     return;
+ 
+-  const std::string nvram_root(Path::Combine(EmuFolders::DataRoot, "nvram"));
++  const std::string nvram_root(EmuFolders::NVRAM);
+   if (!FileSystem::CreateDirectory(nvram_root.c_str(), false) ||
+       !FileSystem::CreateDirectory(runtime.persistence_directory.c_str(), false) ||
+       !FileSystem::WriteBinaryFile(runtime.eeprom_path.c_str(), s_eeprom.data(), s_eeprom.size()))
+@@ -1548,7 +1548,7 @@ void SaveTechnoDrivePrintJob(std::span<const u8> job)
+     return;
+   }
+ 
+-  const std::string prints_root = Path::Combine(EmuFolders::DataRoot, "prints");
++  const std::string prints_root = EmuFolders::Prints;
+   const std::string prints_directory = Path::Combine(prints_root, "technodr");
+   Error error;
+   if (!FileSystem::CreateDirectory(prints_root.c_str(), false, &error) ||
+diff --git a/src/core/settings.cpp b/src/core/settings.cpp
+index ced870e..8431cf9 100644
+--- a/src/core/settings.cpp
++++ b/src/core/settings.cpp
+@@ -1793,6 +1793,8 @@ std::string EmuFolders::Shaders;
+ std::string EmuFolders::Textures;
+ std::string EmuFolders::UserResources;
+ std::string EmuFolders::Videos;
++std::string EmuFolders::NVRAM;
++std::string EmuFolders::Prints;
+ 
+ void EmuFolders::SetDefaults()
+ {
+@@ -1812,6 +1814,8 @@ void EmuFolders::SetDefaults()
+   Textures = Path::Combine(DataRoot, "textures");
+   UserResources = Path::Combine(DataRoot, "resources");
+   Videos = Path::Combine(DataRoot, "videos");
++  NVRAM = Path::Combine(DataRoot, "nvram");
++  Prints = Path::Combine(DataRoot, "prints");
+ }
+ 
+ static std::string LoadPathFromSettings(SettingsInterface& si, const std::string& root, const char* section,
+@@ -1844,6 +1848,8 @@ void EmuFolders::LoadConfig(SettingsInterface& si)
+   Textures = LoadPathFromSettings(si, DataRoot, "Folders", "Textures", "textures");
+   UserResources = LoadPathFromSettings(si, DataRoot, "Folders", "UserResources", "resources");
+   Videos = LoadPathFromSettings(si, DataRoot, "Folders", "Videos", "videos");
++  NVRAM = LoadPathFromSettings(si, DataRoot, "Folders", "NVRAM", "nvram");
++  Prints = LoadPathFromSettings(si, DataRoot, "Folders", "Prints", "prints");
+ 
+   DEV_LOG("BIOS Directory: {}", Bios);
+   DEV_LOG("Cache Directory: {}", Cache);
+@@ -1862,6 +1868,8 @@ void EmuFolders::LoadConfig(SettingsInterface& si)
+   DEV_LOG("Textures Directory: {}", Textures);
+   DEV_LOG("User Resources Directory: {}", UserResources);
+   DEV_LOG("Videos Directory: {}", Videos);
++  DEV_LOG("NVRAM Directory: {}", NVRAM);
++  DEV_LOG("Prints Directory: {}", Prints);
+ }
+ 
+ void EmuFolders::Save(SettingsInterface& si)
+@@ -1883,6 +1891,8 @@ void EmuFolders::Save(SettingsInterface& si)
+   si.SetStringValue("Folders", "Textures", Path::MakeRelative(Textures, DataRoot).c_str());
+   si.SetStringValue("Folders", "UserResources", Path::MakeRelative(UserResources, DataRoot).c_str());
+   si.SetStringValue("Folders", "Videos", Path::MakeRelative(Videos, DataRoot).c_str());
++  si.SetStringValue("Folders", "NVRAM", Path::MakeRelative(NVRAM, DataRoot).c_str());
++  si.SetStringValue("Folders", "Prints", Path::MakeRelative(Prints, DataRoot).c_str());
+ }
+ 
+ void EmuFolders::Update()
+diff --git a/src/core/settings.h b/src/core/settings.h
+index d2deb5a..94274f9 100644
+--- a/src/core/settings.h
++++ b/src/core/settings.h
+@@ -562,6 +562,8 @@ extern std::string Shaders;
+ extern std::string Textures;
+ extern std::string UserResources;
+ extern std::string Videos;
++extern std::string NVRAM;
++extern std::string Prints;
+ 
+ // Assumes that AppRoot and DataRoot have been initialized.
+ void SetDefaults();
+diff --git a/src/core/system.cpp b/src/core/system.cpp
+index 9f75b90..d21559a 100644
+--- a/src/core/system.cpp
++++ b/src/core/system.cpp
+@@ -1817,7 +1817,7 @@ bool System::BootSystem(SystemBootParameters parameters, Error* error)
+ 
+     parameters.boot_classification = SystemBootClassification::Arcade;
+     arcade_boot_context.emplace(
+-      Arcade::BuildBootContext(parameters.filename, *arcade_game, *arcade_system, EmuFolders::DataRoot));
++      Arcade::BuildBootContext(parameters.filename, *arcade_game, *arcade_system, EmuFolders::NVRAM));
+     Arcade::Output::SetContext(arcade_boot_context->canonical_game_id, arcade_boot_context->system_id);
+ 
+     INFO_LOG("ArcadeDatabase.Loader candidate_archive='{}' canonical_set='{}' title='{}' system='{}' handler='{}'",

@@ -1,0 +1,22 @@
+diff --git a/src/arcadeduck-qt/CMakeLists.txt b/src/arcadeduck-qt/CMakeLists.txt
+index a572b6f..9058567 100644
+--- a/src/arcadeduck-qt/CMakeLists.txt
++++ b/src/arcadeduck-qt/CMakeLists.txt
+@@ -2,7 +2,7 @@
+ # SPDX-License-Identifier: GPL-3.0-only
+ # Modified for ArcadeDuck by StillJC, 2026.
+ 
+-find_package(Qt6 6.7.2 COMPONENTS Core Gui Widgets LinguistTools REQUIRED)
++find_package(Qt6 6.7.2 COMPONENTS Core Gui Widgets LinguistTools GuiPrivate REQUIRED)
+ 
+ include(CopyBaseTranslations)
+ 
+@@ -147,7 +147,7 @@ set(TS_FILES
+ add_executable(arcadeduck-qt ${SRCS} ${QM_FILES})
+ target_precompile_headers(arcadeduck-qt PRIVATE "pch.h")
+ target_include_directories(arcadeduck-qt PRIVATE "${Qt6Gui_PRIVATE_INCLUDE_DIRS}" "${CMAKE_CURRENT_SOURCE_DIR}")
+-target_link_libraries(arcadeduck-qt PRIVATE core common imgui minizip scmversion Qt6::Core Qt6::Gui Qt6::Widgets)
++target_link_libraries(arcadeduck-qt PRIVATE core common imgui minizip scmversion Qt6::Core Qt6::Gui Qt6::Widgets Qt6::GuiPrivate)
+ 
+ # Our Qt builds may have exceptions on, so force them off.
+ target_compile_definitions(arcadeduck-qt PRIVATE QT_NO_EXCEPTIONS)

@@ -1,5 +1,6 @@
 config BR2_PACKAGE_PLUTOSVG
     bool "plutosvg"
+    select BR2_PACKAGE_FREETYPE
     help
       Tiny SVG rendering library in C.
       

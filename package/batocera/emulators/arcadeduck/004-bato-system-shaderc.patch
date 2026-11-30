@@ -1,0 +1,36 @@
+diff --git a/src/util/gpu_device.cpp b/src/util/gpu_device.cpp
+index af9c037..1e30458 100644
+--- a/src/util/gpu_device.cpp
++++ b/src/util/gpu_device.cpp
+@@ -1243,7 +1243,6 @@ std::unique_ptr<GPUDevice> GPUDevice::CreateDeviceForAPI(RenderAPI api)
+   X(shaderc_compile_options_set_generate_debug_info)                                                                   \
+   X(shaderc_compile_options_set_optimization_level)                                                                    \
+   X(shaderc_compile_options_set_target_env)                                                                            \
+-  X(shaderc_compilation_status_to_string)                                                                              \
+   X(shaderc_compile_into_spv)                                                                                          \
+   X(shaderc_result_release)                                                                                            \
+   X(shaderc_result_get_length)                                                                                         \
+@@ -1446,8 +1445,8 @@ bool GPUDevice::CompileGLSLShaderToVulkanSpv(GPUShaderStage stage, GPUShaderLang
+ 
+   dyn_libs::shaderc_compile_options_set_source_language(options, shaderc_source_language_glsl);
+   dyn_libs::shaderc_compile_options_set_target_env(options, shaderc_target_env_vulkan, 0);
+-  dyn_libs::shaderc_compile_options_set_generate_debug_info(options, m_debug_device,
+-                                                            m_debug_device && nonsemantic_debug_info);
++  if (m_debug_device)
++    dyn_libs::shaderc_compile_options_set_generate_debug_info(options);
+   dyn_libs::shaderc_compile_options_set_optimization_level(
+     options, optimization ? shaderc_optimization_level_performance : shaderc_optimization_level_zero);
+ 
+@@ -1459,10 +1458,8 @@ bool GPUDevice::CompileGLSLShaderToVulkanSpv(GPUShaderStage stage, GPUShaderLang
+   if (status != shaderc_compilation_status_success)
+   {
+     const std::string_view errors(result ? dyn_libs::shaderc_result_get_error_message(result) : "null result object");
+-    Error::SetStringFmt(error, "Failed to compile shader to SPIR-V: {}\n{}",
+-                        dyn_libs::shaderc_compilation_status_to_string(status), errors);
+-    ERROR_LOG("Failed to compile shader to SPIR-V: {}\n{}", dyn_libs::shaderc_compilation_status_to_string(status),
+-              errors);
++    Error::SetStringFmt(error, "Failed to compile shader to SPIR-V: {}\n{}", static_cast<int>(status), errors);
++    ERROR_LOG("Failed to compile shader to SPIR-V: {}\n{}", static_cast<int>(status), errors);
+     DumpBadShader(source, errors);
+   }
+   else

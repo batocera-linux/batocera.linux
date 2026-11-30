@@ -1,0 +1,115 @@
+shared_features:
+  - powermode
+  - cpucluster
+  - tdp
+  - platformprofile
+  - videomode
+  - bezel
+  - bezel_stretch
+  - hud
+  - hud_corner
+  - bezel.tattoo
+  - bezel.tattoo_corner
+  - bezel.tattoo_file
+  - bezel.resize_tattoo
+  - use_guns
+  - use_wheels
+custom_features:
+  arcadeduck_renderer:
+    submenu: RENDERING
+    prompt: GRAPHICS API
+    description: Choose the graphics API used for rendering.
+    choices:
+      OpenGL (Default): OpenGL
+      Vulkan: Vulkan
+      Software: Software
+  arcadeduck_resolution_scale:
+    submenu: RENDERING
+    prompt: RENDERING RESOLUTION
+    description: Enhancement. Increase the rendering resolution. Makes 3D objects clearer.
+    choices:
+      1x native (Default): 1
+      2x: 2
+      3x 720p: 3
+      4x: 4
+      5x 1080p: 5
+      6x 1440p: 6
+      9x 4K: 9
+  arcadeduck_texture_filtering:
+    submenu: RENDERING
+    prompt: TEXTURE FILTERING
+    description: Enhancement. Smooth/upscale textures on 3D objects.
+    choices:
+      Nearest-Neighbor (Default): Nearest
+      Bilinear: Bilinear
+      Bilinear (No Edge Blending): BilinearBinAlpha
+      JINC2 (Slow): JINC2
+      xBR (Very Slow): xBR
+  arcadeduck_ratio:
+    submenu: DISPLAY
+    prompt: ASPECT RATIO
+    description: Change the output aspect ratio.
+    choices:
+      Game Native (Default): Auto (Game Native)
+      4:3: '4:3'
+      16:9: '16:9'
+      Stretch To Fill: Stretch To Fill
+  arcadeduck_scaling:
+    submenu: DISPLAY
+    prompt: SCALING
+    description: How the game picture is scaled to the screen.
+    choices:
+      Bilinear (Default): BilinearSmooth
+      Nearest-Neighbor: Nearest
+      Nearest-Neighbor (Integer): NearestInteger
+      Bilinear (Integer): BilinearInteger
+  arcadeduck_vsync:
+    submenu: DISPLAY
+    prompt: VSYNC
+    description: Fix screen tearing.
+    choices:
+      'Off': 'false'
+      On (Default): 'true'
+  arcadeduck_osd:
+    prompt: SHOW ON-SCREEN DISPLAY MESSAGES
+    choices:
+      Disabled (Default): 'false'
+      Enabled: 'true'
+  arcadeduck_crosshair:
+    group: LIGHT GUN
+    prompt: CROSSHAIR
+    description: Show a crosshair for each lightgun. Automatic follows the gun's own setting.
+    choices:
+      'Off': 0
+      'On': 1
+file_extensions:
+  - zip
+  - 7z
+systems:
+  - konamigq
+  - konamigv
+  - namco11
+  - namco12
+  - taitofx1
+  - taitognet
+  - tecmotps
+  - zn1
+  - zn2
+savestates:
+  # ArcadeDuck saves straight into the ES directory under these names
+  directory: '{{system}}/arcadeduck/states'
+  file: '{{romfilename}}.slot{{slot00}}.sav'
+  image: '{{romfilename}}.slot{{slot00}}.sav.png'
+  nofileextension: true
+  firstslot: 1
+  autosave: true
+  autosave_file: '{{romfilename}}.resume.sav'
+  autosave_image: '{{romfilename}}.resume.sav.png'
+  incremental: true
+  slots: [1, 10]
+  keys:
+    save_slot: [KEY_LEFTCTRL, KEY_LEFTSHIFT, 'KEY_F{slot}']
+    load_slot: [KEY_LEFTCTRL, 'KEY_F{slot}']
+  boot:
+    args: [-statefile, '{file}']
+  screenshot: arcadeduck

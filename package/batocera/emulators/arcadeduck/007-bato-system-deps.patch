@@ -1,0 +1,57 @@
+diff --git a/CMakeModules/ArcadeDuckDependencies.cmake b/CMakeModules/ArcadeDuckDependencies.cmake
+index 8eb7edb..657d974 100644
+--- a/CMakeModules/ArcadeDuckDependencies.cmake
++++ b/CMakeModules/ArcadeDuckDependencies.cmake
+@@ -21,6 +21,19 @@ find_package(cpuinfo REQUIRED)
+ #find_package(DiscordRPC 3.4.0 REQUIRED)
+ find_package(SoundTouch 2.3.3 REQUIRED)
+ 
++find_package(fmt 12.1.0 REQUIRED)
++find_package(PkgConfig REQUIRED)
++pkg_check_modules(XXHASH REQUIRED IMPORTED_TARGET libxxhash)
++pkg_check_modules(MINIZIP REQUIRED IMPORTED_TARGET minizip)
++
++add_library(fmt INTERFACE)
++target_link_libraries(fmt INTERFACE fmt::fmt)
++add_library(xxhash INTERFACE)
++target_link_libraries(xxhash INTERFACE PkgConfig::XXHASH)
++target_compile_definitions(xxhash INTERFACE "XXH_STATIC_LINKING_ONLY")
++add_library(minizip INTERFACE)
++target_link_libraries(minizip INTERFACE PkgConfig::MINIZIP)
++
+ if(NOT WIN32)
+   find_package(CURL REQUIRED)
+ endif()
+diff --git a/dep/CMakeLists.txt b/dep/CMakeLists.txt
+index 7cd30dd..0443700 100644
+--- a/dep/CMakeLists.txt
++++ b/dep/CMakeLists.txt
+@@ -1,14 +1,7 @@
+-set(FMT_INSTALL OFF CACHE BOOL "")
+-add_subdirectory(fmt EXCLUDE_FROM_ALL)
+-disable_compiler_warnings_for_target(fmt)
+-add_subdirectory(minizip EXCLUDE_FROM_ALL)
+-disable_compiler_warnings_for_target(minizip)
+ add_subdirectory(lzma EXCLUDE_FROM_ALL)
+ disable_compiler_warnings_for_target(lzma)
+ add_subdirectory(libchdr EXCLUDE_FROM_ALL)
+ disable_compiler_warnings_for_target(libchdr)
+-add_subdirectory(xxhash EXCLUDE_FROM_ALL)
+-disable_compiler_warnings_for_target(xxhash)
+ add_subdirectory(imgui EXCLUDE_FROM_ALL)
+ disable_compiler_warnings_for_target(imgui)
+ add_subdirectory(simpleini EXCLUDE_FROM_ALL)
+diff --git a/src/core/texture_replacements.cpp b/src/core/texture_replacements.cpp
+index 57fa075..62d6ebf 100644
+--- a/src/core/texture_replacements.cpp
++++ b/src/core/texture_replacements.cpp
+@@ -16,9 +16,6 @@
+ 
+ #include "fmt/format.h"
+ #include "xxhash.h"
+-#if defined(CPU_ARCH_X86) || defined(CPU_ARCH_X64)
+-#include "xxh_x86dispatch.h"
+-#endif
+ 
+ #include <cinttypes>
+ #include <tuple>
