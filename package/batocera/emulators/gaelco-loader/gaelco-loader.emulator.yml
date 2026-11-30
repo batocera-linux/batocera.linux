@@ -31,3 +31,12 @@ systems:
         choices:
           Off (Default): 0
           'On': 1
+      gaelco_force_feedback:
+        prompt: FORCE FEEDBACK
+        description: Feel the cabinet's motors - the steering-wheel motor in Tokyo Cop and Championship Tuning Race, the handlebar motor and vibrator in Ring Riders - as force feedback on a wheel, or rumble on other controllers.
+        choices:
+          'Off': 0
+          25%: 25
+          50%: 50
+          75%: 75
+          100% (Default): 100

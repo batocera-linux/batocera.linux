@@ -64,6 +64,8 @@ class Gaelco(Emulator):
             f'fullscreen = {1 if fullscreen else 0}\n'
             f'keep_aspect = {1 if self.config.get_bool("gaelco_keep_aspect", True) else 0}\n'
             f'integer_scale = {1 if self.config.get_bool("gaelco_integer_scale") else 0}\n'
+            '[controls]\n'
+            f'force_feedback = {self.config.get_int("gaelco_force_feedback", 100)}\n'
         )
         return ini
 
