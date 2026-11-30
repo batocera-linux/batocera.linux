@@ -3,8 +3,8 @@
 # rpcs3
 #
 ################################################################################
-# Version: Commits on Nov 19, 2026
-RPCS3_VERSION = 1808e241d7b1bfb1c521e392b4c51a7d5494e9ca
+# Version: Commits on Nov 29, 2026
+RPCS3_VERSION = 4421bdee3e4584e51d389183eb236b8090a1bcdf
 RPCS3_SITE = https://github.com/RPCS3/rpcs3.git
 RPCS3_SITE_METHOD=git
 RPCS3_GIT_SUBMODULES=YES
@@ -12,8 +12,8 @@ RPCS3_LICENSE = GPLv2
 RPCS3_EMULATOR_INFO = rpcs3.emulator.yml
 RPCS3_SUPPORTS_IN_SOURCE_BUILD = NO
 
-# Version: Commits on Nov 19, 2026
-RPCS3_TRANSLATIONS_VERSION = 62fa31c7400b94784d4d919981347f819db300a3
+# Version: Commits on Nov 29, 2026
+RPCS3_TRANSLATIONS_VERSION = f2e5c3063bf2a4609a1c77de166d2d5a1efb5432
 RPCS3_EXTRA_DOWNLOADS = \
     https://github.com/RPCS3/rpcs3_translations/archive/$(RPCS3_TRANSLATIONS_VERSION).tar.gz
 
