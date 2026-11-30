@@ -30,6 +30,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 _DUCKSTATION_MAGIC: Final = 0x43435544
+# ArcadeDuck's arcade states keep the DuckStation header under their own magic
+_ARCADEDUCK_MAGIC: Final = 0x53414441
 
 
 def encode_png(width: int, height: int, rgba: bytes, /) -> bytes:
@@ -61,7 +63,7 @@ def duckstation_screenshot(path: Path, /) -> bytes | None:
 
         magic, version = struct.unpack_from('<II', header)
         compression, width, height, size, offset = struct.unpack_from('<5I', header, 180)
-        if magic != _DUCKSTATION_MAGIC or not width or not height:
+        if magic not in (_DUCKSTATION_MAGIC, _ARCADEDUCK_MAGIC) or not width or not height:
             return None
 
         # compressed screenshots came with version 69
@@ -100,6 +102,7 @@ def pcsx2_screenshot(path: Path, /) -> bytes | None:
 
 
 SCREENSHOTS: Final[dict[str, Callable[[Path], bytes | None]]] = {
+    'arcadeduck': duckstation_screenshot,
     'duckstation': duckstation_screenshot,
     'pcsx2': pcsx2_screenshot,
 }

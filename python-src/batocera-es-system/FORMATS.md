@@ -129,6 +129,7 @@ Launcher keys:
 | `mirror` | serial-named states: `native_dir`, `glob`, `pattern` (groups `serial`, `slot`), `slot_name`, `auto_name` or `auto_slot`, `placement`, `fresh`, `screenshot` |
 | `archive` | rom extensions; inside a zip or 7z the emulator names states after that rom, which the manager mirrors |
 | `migrate` | `from`/`to` names in the ES directory, moved at launch when the target is free |
+| `screenshot` | reader (`arcadeduck`, `duckstation`, `pcsx2`) that writes `<state>.png` for states the emulator saves straight into the ES directory, when the game stops |
 
 The pad's `save_state` / `restore_state` use the quick slot when there is one; otherwise, like
 `batocera-savestate save`, a save always makes a new numbered state and a load takes the newest.

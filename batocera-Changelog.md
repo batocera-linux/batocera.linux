@@ -12,6 +12,7 @@
 - Initial support for the Avaota A1
 - Initial support for the Radxa Cubie A5E
 ### Added
+- ArcadeDuck for the PlayStation-based arcade boards on x86_64: Sony ZN-1 and ZN-2, Namco System 11 and 12, Taito FX-1 and G-Net, Tecmo TPS, Konami GV and GQ, each a new system with MAME as the alternative, and lightguns per player
 - Azahar save and load state hotkeys
 - Battery charging mode option (fast, standard or long life, which stops at about 80%) on devices whose firmware offers it, such as the Legion Go
 - Conservative power mode

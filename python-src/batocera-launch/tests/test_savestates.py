@@ -41,7 +41,7 @@ from batocera_launch.plugins.savestates import SaveStatesPlugin
 from batocera_launch.savestates import client, manager
 from batocera_launch.savestates.manager import DONE, RESTART, UNHANDLED, SaveStateManager, release_state_manager
 from batocera_launch.savestates.mirror import StateMirror
-from batocera_launch.savestates.screenshots import duckstation_screenshot, encode_png
+from batocera_launch.savestates.screenshots import SCREENSHOTS, duckstation_screenshot, encode_png
 from batocera_launch.savestates.spec import AUTO, EsNaming, SaveStateSpec, load_spec
 
 if TYPE_CHECKING:
@@ -55,7 +55,7 @@ if TYPE_CHECKING:
 
 _SPEC_KEYS: Final = {
     *('directory', 'file', 'image', 'nofileextension', 'firstslot', 'autosave', 'autosave_file', 'autosave_image'),
-    *('incremental', 'slots', 'keys', 'boot', 'mirror', 'migrate', 'archive'),
+    *('incremental', 'slots', 'keys', 'boot', 'mirror', 'migrate', 'archive', 'screenshot'),
 }
 _KEY_NAMES: Final = {
     *('quick_save', 'quick_load', 'save', 'restore', 'save_slot', 'load_slot', 'save_menu', 'load_menu', 'slot'),
@@ -882,6 +882,46 @@ def test_duckstation_screenshot_becomes_a_png(tmp_path: Path) -> None:
     idat = png.index(b'IDAT')
     (length,) = struct.unpack_from('>I', png, idat - 4)
     assert zlib.decompress(png[idat + 4 : idat + 4 + length]) == b'\0\xff\x00\x00\x00\xff\x00'
+
+
+def test_arcadeduck_states_share_the_duckstation_header(tmp_path: Path) -> None:
+    pixels = bytes([0, 255, 0, 0])
+    compressed = zlib.compress(pixels)
+    header = bytearray(200)
+    struct.pack_into('<II', header, 0, 0x53414441, 73)
+    struct.pack_into('<5I', header, 180, 1, 1, 1, len(compressed), 200)
+    state = tmp_path / 'tekken.slot01.sav'
+    state.write_bytes(bytes(header) + compressed)
+
+    png = SCREENSHOTS['arcadeduck'](state)
+
+    assert png is not None
+    assert struct.unpack_from('>II', png, 16) == (1, 1)
+
+
+def test_states_saved_in_the_es_directory_get_their_screenshot(
+    make: _Make, mocker: MockerFixture, tmp_path: Path
+) -> None:
+    def screenshot(path: Path, /) -> bytes:
+        return path.name.encode()
+
+    mocker.patch.dict('batocera_launch.savestates.manager.SCREENSHOTS', {'test': screenshot})
+    states = make(
+        {
+            'file': '{{romfilename}}.slot{{slot00}}.sav',
+            'autosave_file': '{{romfilename}}.resume.sav',
+            'slots': [1, 10],
+            'screenshot': 'test',
+        }
+    )
+    for name in ('test.slot01.sav', 'test.resume.sav', 'other.slot01.sav'):
+        _save(tmp_path / 'es' / name, b'state')
+
+    states.stop()
+
+    assert (tmp_path / 'es' / 'test.slot01.sav.png').read_bytes() == b'test.slot01.sav'
+    assert (tmp_path / 'es' / 'test.resume.sav.png').read_bytes() == b'test.resume.sav'
+    assert not (tmp_path / 'es' / 'other.slot01.sav.png').exists()
 
 
 def test_encode_png_drops_alpha() -> None:

@@ -205,6 +205,8 @@ class SaveStateSpec:
     migrations: tuple[Migration, ...] = ()
     # rom extensions the emulator names states after when it opens them from an archive
     archive: tuple[str, ...] = ()
+    # reads the image out of states saved straight into the ES directory
+    screenshot: str | None = None
 
     @property
     def current_slot(self) -> bool:
@@ -258,6 +260,7 @@ class SaveStateSpec:
             else None,
             migrations=tuple(Migration(item['from'], item['to']) for item in data.get('migrate', ())),
             archive=tuple(data.get('archive', ())),
+            screenshot=data.get('screenshot'),
         )
 
 

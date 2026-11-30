@@ -36,7 +36,8 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Final
 
 from .client import SOCKET_PATH
-from .mirror import StateMirror
+from .mirror import StateMirror, write_atomic
+from .screenshots import SCREENSHOTS
 from .spec import AUTO, load_spec, render_keys
 
 if TYPE_CHECKING:
@@ -441,6 +442,34 @@ class SaveStateManager:
                 self.mirror.write_record()
             except OSError:
                 _logger.exception('cannot record the states of %s', self.romfilename)
+        else:
+            self._write_screenshots()
+
+    def _write_screenshots(self) -> None:
+        """The images of the states the emulator saved straight into the ES directory."""
+        if (
+            self.spec is None
+            or self.es_dir is None
+            or (screenshot := SCREENSHOTS.get(self.spec.screenshot or '')) is None
+        ):
+            return
+
+        try:
+            paths = list(self.es_dir.iterdir())
+        except OSError:
+            return
+
+        for path in paths:
+            image = path.with_name(f'{path.name}.png')
+            if self.spec.es.parse(self.romfilename, path.name) is None or _mtime(image) >= _mtime(path):
+                continue
+            try:
+                data = screenshot(path)
+            except Exception:
+                _logger.exception('cannot read the screenshot of %s', path)
+                continue
+            if data is not None:
+                write_atomic(image, data)
 
 
 def _inode(path: Path, /) -> int | None:

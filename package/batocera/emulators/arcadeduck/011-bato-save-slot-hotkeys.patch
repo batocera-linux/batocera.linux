@@ -1,0 +1,72 @@
+diff --git a/src/core/hotkeys.cpp b/src/core/hotkeys.cpp
+index 718b9c6..09718f6 100644
+--- a/src/core/hotkeys.cpp
++++ b/src/core/hotkeys.cpp
+@@ -626,6 +626,29 @@ DEFINE_HIDDEN_HOTKEY("SaveStateAndSelectNextSlot", TRANSLATE_NOOP("Hotkeys", "Sa
+                 }
+               })
+ 
++#define MAKE_SLOT_HOTKEYS(slot)                                                                                        \
++  DEFINE_HOTKEY("LoadGameState" #slot, TRANSLATE_NOOP("Hotkeys", "Save States"),                                       \
++                TRANSLATE_NOOP("Hotkeys", "Load Game State " #slot), [](s32 pressed) {                                 \
++                  if (!pressed)                                                                                        \
++                    Host::RunOnCPUThread([]() { SaveStateSelectorUI::LoadSlot(slot); });                               \
++                })                                                                                                     \
++  DEFINE_HOTKEY("SaveGameState" #slot, TRANSLATE_NOOP("Hotkeys", "Save States"),                                       \
++                TRANSLATE_NOOP("Hotkeys", "Save Game State " #slot), [](s32 pressed) {                                 \
++                  if (!pressed)                                                                                        \
++                    Host::RunOnCPUThread([]() { SaveStateSelectorUI::SaveSlot(slot); });                               \
++                })
++MAKE_SLOT_HOTKEYS(1)
++MAKE_SLOT_HOTKEYS(2)
++MAKE_SLOT_HOTKEYS(3)
++MAKE_SLOT_HOTKEYS(4)
++MAKE_SLOT_HOTKEYS(5)
++MAKE_SLOT_HOTKEYS(6)
++MAKE_SLOT_HOTKEYS(7)
++MAKE_SLOT_HOTKEYS(8)
++MAKE_SLOT_HOTKEYS(9)
++MAKE_SLOT_HOTKEYS(10)
++#undef MAKE_SLOT_HOTKEYS
++
+ DEFINE_HIDDEN_HOTKEY("UndoLoadState", TRANSLATE_NOOP("Hotkeys", "Save States"), TRANSLATE_NOOP("Hotkeys", "Undo Load State"),
+               [](s32 pressed) {
+                 if (!pressed)
+diff --git a/src/core/imgui_overlays.cpp b/src/core/imgui_overlays.cpp
+index e5e67c8..5634688 100644
+--- a/src/core/imgui_overlays.cpp
++++ b/src/core/imgui_overlays.cpp
+@@ -1429,6 +1429,20 @@ void SaveStateSelectorUI::SaveCurrentSlot()
+   Close();
+ }
+ 
++void SaveStateSelectorUI::LoadSlot(s32 slot)
++{
++  s_current_slot = slot - 1;
++  s_current_slot_global = false;
++  LoadCurrentSlot();
++}
++
++void SaveStateSelectorUI::SaveSlot(s32 slot)
++{
++  s_current_slot = slot - 1;
++  s_current_slot_global = false;
++  SaveCurrentSlot();
++}
++
+ void SaveStateSelectorUI::ShowSlotOSDMessage()
+ {
+   const std::string path = GetCurrentSlotPath();
+diff --git a/src/core/imgui_overlays.h b/src/core/imgui_overlays.h
+index 6c52b4f..4e6d02e 100644
+--- a/src/core/imgui_overlays.h
++++ b/src/core/imgui_overlays.h
+@@ -35,4 +35,8 @@ bool IsCurrentSlotGlobal();
+ void LoadCurrentSlot();
+ void SaveCurrentSlot();
+ 
++/// Selects a per-game slot (1-based) and loads from or saves to it.
++void LoadSlot(s32 slot);
++void SaveSlot(s32 slot);
++
+ } // namespace SaveStateSelectorUI

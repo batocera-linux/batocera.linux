@@ -1,0 +1,78 @@
+diff --git a/CMakeModules/ArcadeDuckDependencies.cmake b/CMakeModules/ArcadeDuckDependencies.cmake
+index ecbcd5b..8eb7edb 100644
+--- a/CMakeModules/ArcadeDuckDependencies.cmake
++++ b/CMakeModules/ArcadeDuckDependencies.cmake
+@@ -16,7 +16,7 @@ find_package(ZLIB REQUIRED) # 1.3, but Mac currently doesn't use it.
+ find_package(PNG 1.6.40 REQUIRED)
+ find_package(JPEG REQUIRED)
+ find_package(Freetype 2.13.2 REQUIRED) # 2.13.3, but flatpak is still on 2.13.2.
+-find_package(lunasvg 2.4.1 REQUIRED)
++find_package(plutosvg 0.0.7 REQUIRED)
+ find_package(cpuinfo REQUIRED)
+ #find_package(DiscordRPC 3.4.0 REQUIRED)
+ find_package(SoundTouch 2.3.3 REQUIRED)
+diff --git a/dep/imgui/CMakeLists.txt b/dep/imgui/CMakeLists.txt
+index f93e0ff..4b2a823 100644
+--- a/dep/imgui/CMakeLists.txt
++++ b/dep/imgui/CMakeLists.txt
+@@ -19,4 +19,4 @@ set(SRCS
+ add_library(imgui ${SRCS})
+ target_include_directories(imgui PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}/src")
+ target_include_directories(imgui INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+-target_link_libraries(imgui PUBLIC Freetype::Freetype lunasvg::lunasvg)
++target_link_libraries(imgui PUBLIC Freetype::Freetype plutosvg::plutosvg)
+diff --git a/dep/imgui/include/imconfig.h b/dep/imgui/include/imconfig.h
+index 424f61f..d188bba 100644
+--- a/dep/imgui/include/imconfig.h
++++ b/dep/imgui/include/imconfig.h
+@@ -87,7 +87,7 @@
+ // Requires lunasvg headers to be available in the include path + program to be linked with the lunasvg library (not provided).
+ // Only works in combination with IMGUI_ENABLE_FREETYPE.
+ // (implementation is based on Freetype's rsvg-port.c which is licensed under CeCILL-C Free Software License Agreement)
+-#define IMGUI_ENABLE_FREETYPE_LUNASVG
++#define IMGUI_ENABLE_FREETYPE_PLUTOSVG
+ 
+ //---- Use stb_truetype to build and rasterize the font atlas (default)
+ // The only purpose of this define is if you want force compilation of the stb_truetype backend ALONG with the FreeType backend.
+diff --git a/dep/imgui/src/imgui_freetype.cpp b/dep/imgui/src/imgui_freetype.cpp
+index aa778d5..bdb6853 100644
+--- a/dep/imgui/src/imgui_freetype.cpp
++++ b/dep/imgui/src/imgui_freetype.cpp
+@@ -45,6 +45,18 @@
+ #include FT_GLYPH_H             // <freetype/ftglyph.h>
+ #include FT_SYNTHESIS_H         // <freetype/ftsynth.h>
+ 
++#if defined(IMGUI_ENABLE_FREETYPE_LUNASVG) && defined(IMGUI_ENABLE_FREETYPE_PLUTOSVG)
++#error "Cannot enable both IMGUI_ENABLE_FREETYPE_LUNASVG and IMGUI_ENABLE_FREETYPE_PLUTOSVG"
++#endif
++
++#ifdef IMGUI_ENABLE_FREETYPE_PLUTOSVG
++#include FT_OTSVG_H             // <freetype/otsvg.h>
++#include <plutosvg.h>
++#if !((FREETYPE_MAJOR >= 2) && (FREETYPE_MINOR >= 12))
++#error IMGUI_ENABLE_FREETYPE_PLUTOSVG requires FreeType version >= 2.12
++#endif
++#endif
++
+ #ifdef IMGUI_ENABLE_FREETYPE_LUNASVG
+ #include FT_OTSVG_H             // <freetype/otsvg.h>
+ #include FT_BBOX_H              // <freetype/ftbbox.h>
+@@ -270,7 +282,7 @@ namespace
+ 
+         // Need an outline for this to work
+         FT_GlyphSlot slot = Face->glyph;
+-#ifdef IMGUI_ENABLE_FREETYPE_LUNASVG
++#if defined(IMGUI_ENABLE_FREETYPE_LUNASVG) || defined(IMGUI_ENABLE_FREETYPE_PLUTOSVG)
+         IM_ASSERT(slot->format == FT_GLYPH_FORMAT_OUTLINE || slot->format == FT_GLYPH_FORMAT_BITMAP || slot->format == FT_GLYPH_FORMAT_SVG);
+ #else
+ #if ((FREETYPE_MAJOR >= 2) && (FREETYPE_MINOR >= 12))
+@@ -810,6 +822,9 @@ static bool ImFontAtlasBuildWithFreeType(ImFontAtlas* atlas)
+     SVG_RendererHooks hooks = { ImGuiLunasvgPortInit, ImGuiLunasvgPortFree, ImGuiLunasvgPortRender, ImGuiLunasvgPortPresetSlot };
+     FT_Property_Set(ft_library, "ot-svg", "svg-hooks", &hooks);
+ #endif // IMGUI_ENABLE_FREETYPE_LUNASVG
++#ifdef IMGUI_ENABLE_FREETYPE_PLUTOSVG
++    FT_Property_Set(ft_library, "ot-svg", "svg-hooks", plutosvg_ft_svg_hooks());
++#endif // IMGUI_ENABLE_FREETYPE_PLUTOSVG
+ 
+     bool ret = ImFontAtlasBuildWithFreeTypeEx(ft_library, atlas, atlas->FontBuilderFlags);
+     FT_Done_Library(ft_library);
