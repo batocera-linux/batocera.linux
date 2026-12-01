@@ -47,7 +47,10 @@ class Gaelco(Emulator):
 
     @cached_property
     def in_game_ratio(self) -> float:
-        width, _, height = self.config.get_str('gaelco_aspect', '4:3').partition(':')
+        aspect = self.config.get_str('gaelco_aspect', '4:3')
+        if aspect in ('stretch', 'fit'):
+            return self.resolution.width / self.resolution.height
+        width, _, height = aspect.partition(':')
         return int(width) / int(height) if width.isdigit() and height.isdigit() else 4 / 3
 
     @property
