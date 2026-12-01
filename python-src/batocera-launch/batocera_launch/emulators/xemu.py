@@ -45,7 +45,10 @@ class Xemu(Emulator):
     def hotkeygen_context(self) -> HotkeysContext:
         return {
             'name': 'xemu',
-            'keys': {'exit': ['KEY_LEFTALT', 'KEY_F4']},
+            'keys': {
+                'exit': ['KEY_LEFTALT', 'KEY_F4'],
+                'menu': 'KEY_F2',
+            },
         }
 
     @cached_property
