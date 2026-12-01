@@ -95,7 +95,8 @@ if [ -n "$PRIME_PCI_ID" ]; then
     done
 
     # If an internal display (eDP, LVDS, or DSI) is connected on another card, or if the Prime
-    # card has no connected displays, select the card that actually drives the display
+    # card has no connected displays, select the card that actually drives the display.
+    # NVIDIA cannot render for another card's outputs, so a display elsewhere also moves labwc off it
     HAS_INTERNAL_CARD=""
     for panel in /sys/class/drm/card*-eDP*/status \
                  /sys/class/drm/card*-LVDS*/status \
@@ -108,7 +109,8 @@ if [ -n "$PRIME_PCI_ID" ]; then
 
     if [ -n "$HAS_INTERNAL_CARD" ]; then
         PRIMARY_CARD="$HAS_INTERNAL_CARD"
-    elif ! grep -q "^connected" /sys/class/drm/${PRIMARY_CARD}-*/status 2>/dev/null; then
+    elif ! grep -q "^connected" /sys/class/drm/${PRIMARY_CARD}-*/status 2>/dev/null || \
+         [ "$(basename "$(readlink -f "/sys/class/drm/$PRIMARY_CARD/device/driver")")" = "nvidia" ]; then
         for card in /sys/class/drm/card*; do
             [ -e "$card" ] || continue
             c_name=$(basename "$card")
