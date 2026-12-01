@@ -1,0 +1,87 @@
+#!/bin/bash
+# Claude Code isn't shipped in the image: the official installer runs on first use, into /userdata/system.
+
+export HOME="${BATOCERA_ASSISTANT_HOME:-/userdata/system}"
+export PATH="$HOME/.local/bin:$PATH"
+WORKDIR="$HOME/assistant"
+GUIDE="${BATOCERA_ASSISTANT_GUIDE:-/usr/share/batocera/assistant/CLAUDE.md}"
+
+install_claude() {
+    if ! getent hosts claude.ai >/dev/null 2>&1; then
+        echo "No internet connection. Connect to a network (Main menu > Network settings) and try again."
+        return 1
+    fi
+    echo "Installing Claude Code (official installer from claude.ai)..."
+    curl -fsSL https://claude.ai/install.sh | bash || { echo "Installation failed."; return 1; }
+}
+
+# /userdata can be exFAT/NTFS (no exec): run a copy from RAM
+ensure_runnable() {
+    claude --version >/dev/null 2>&1 && return 0
+    local real
+    real=$(readlink -f "$(command -v claude)") || return 1
+    mkdir -p /var/run/claude-code
+    cp -f "$real" /var/run/claude-code/claude && chmod +x /var/run/claude-code/claude || return 1
+    export PATH="/var/run/claude-code:$PATH"
+    claude --version >/dev/null 2>&1
+}
+
+run_assistant() {
+    command -v claude >/dev/null 2>&1 || install_claude || return 1
+    if ! ensure_runnable; then
+        echo "Claude Code is installed but can't start. See /userdata/system/.claude for details."
+        return 1
+    fi
+    # read only the key: /userdata is a network share, so never run code from it
+    if [ -z "$ANTHROPIC_API_KEY" ] && [ -f "$WORKDIR/.env" ]; then
+        ANTHROPIC_API_KEY=$(sed -n 's/^ANTHROPIC_API_KEY=//p' "$WORKDIR/.env" | tail -n 1 | tr -d "\"' \r")
+        [ -n "$ANTHROPIC_API_KEY" ] && export ANTHROPIC_API_KEY
+    fi
+    # the share is open to the network by default and holds the sign-in
+    if [ "$(batocera-settings-get system.security.enabled)" != "1" ]; then
+        echo "Warning: your network share has no password, so anyone on your network can read"
+        echo "your Claude sign-in. Turn on System settings > Security > Enforce security first."
+        read -r -p "Continue anyway? [y/N] " answer
+        case "$answer" in [yY]*) ;; *) return 1 ;; esac
+    fi
+    if [ ! -s "$HOME/.claude/.credentials.json" ] && [ -z "$ANTHROPIC_API_KEY" ]; then
+        echo "First time: sign in with your Claude account. Claude shows a link: open it on your"
+        echo "phone or computer, approve, then type the code shown there."
+        echo "(Or put ANTHROPIC_API_KEY=... in /userdata/system/assistant/.env)"
+        echo
+    fi
+    mkdir -p "$WORKDIR"
+    cp -f "$GUIDE" "$WORKDIR/CLAUDE.md"
+    batocera-health boot >/dev/null 2>&1
+    cd "$WORKDIR" || return 1
+    echo
+    echo "  Batocera AI assistant - describe your problem, e.g. \"my PS4 game shows a black screen\"."
+    echo "  It asks before changing anything. Type /exit to leave."
+    echo
+    claude "$@"
+}
+
+case "$1" in
+    terminal)
+        shift
+        osk=""
+        if [ -n "$WAYLAND_DISPLAY" ] && command -v onscreen-keyboard >/dev/null && ! pidof wvkbd-mobintl >/dev/null; then
+            onscreen-keyboard >/dev/null 2>&1 && osk=1
+        fi
+        xterm -fullscreen -fa Monospace -fs 14 -bg '#101014' -fg '#e8e8e8' \
+            -title "Batocera AI assistant" -e "$0" run "$@"
+        [ -n "$osk" ] && onscreen-keyboard >/dev/null 2>&1
+        ;;
+    run)
+        shift
+        run_assistant "$@"
+        echo
+        read -r -p "Press Enter to return to the game menu..." _
+        ;;
+    update)
+        claude update
+        ;;
+    *)
+        run_assistant "$@"
+        ;;
+esac

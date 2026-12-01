@@ -1,0 +1,7 @@
+config BR2_PACKAGE_BATOCERA_ASSISTANT
+	bool "batocera-assistant"
+	depends on BR2_x86_64 || BR2_aarch64	# Claude Code builds
+	depends on BR2_PACKAGE_XTERM
+	select BR2_PACKAGE_BATOCERA_HEALTH
+	help
+	  AI Assistant in Ports: Claude Code, installed on first use, fixes a described problem.
