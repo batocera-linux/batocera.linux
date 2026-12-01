@@ -1,0 +1,85 @@
+--- a/pcsx2-qt/MainWindow.cpp
++++ b/pcsx2-qt/MainWindow.cpp
+@@ -48,6 +48,8 @@
+
+ #include <QtCore/QDateTime>
+ #include <QtCore/QDir>
++#include <QtCore/QElapsedTimer>
++#include <QtCore/QTimer>
+ #include <QtGui/QCloseEvent>
+ #include <QtWidgets/QFileDialog>
+ #include <QtWidgets/QInputDialog>
+@@ -1559,6 +1561,60 @@
+ 	g_emu_thread->resetVM();
+ }
+
++// Let the game finish saving before it stops.
++static void shutdownWhenCardIdle(bool save_state)
++{
++	static QTimer* pending = nullptr;
++	const VMState state = VMManager::GetState();
++	if (pending || (state != VMState::Running && state != VMState::Paused))
++		return;
++
++	if (!MemcardBusy::IsBusy() || GSDumpReplayer::IsReplayingDump())
++	{
++		g_emu_thread->shutdownVM(save_state);
++		return;
++	}
++
++	// The busy counter only drains while frames run.
++	if (state == VMState::Paused)
++		VMManager::SetPaused(false);
++
++	auto* timer = new QTimer();
++	pending = timer;
++	const auto cancel = [timer]() {
++		if (pending == timer)
++		{
++			pending = nullptr;
++			timer->stop();
++			timer->deleteLater();
++		}
++	};
++	QObject::connect(g_emu_thread, &EmuThread::onVMStopped, timer, cancel);
++
++	QElapsedTimer elapsed;
++	elapsed.start();
++	QObject::connect(timer, &QTimer::timeout, timer, [elapsed, cancel, save_state, notified = false]() mutable {
++		if (elapsed.hasExpired(10000))
++		{
++			cancel();
++			Host::AddOSDMessage(MainWindow::tr("Exit cancelled. Press Exit again to retry.").toStdString());
++			return;
++		}
++		if (!MemcardBusy::IsBusy())
++		{
++			cancel();
++			g_emu_thread->shutdownVM(save_state);
++			return;
++		}
++		if (!notified && elapsed.hasExpired(1000))
++		{
++			notified = true;
++			Host::AddOSDMessage(MainWindow::tr("Waiting for memory card...").toStdString());
++		}
++	});
++	timer->start(100);
++}
++
+ bool MainWindow::requestShutdown(bool allow_confirm, bool allow_save_to_state, bool default_save_to_state)
+ {
+ 	if (!s_vm_valid)
+@@ -1566,6 +1622,12 @@
+ 	// If we don't have a crc, we can't save state.
+ 	allow_save_to_state &= (s_current_disc_crc != 0);
+ 	bool save_state = allow_save_to_state && default_save_to_state;
++	// Let the game keep running while the memcard is busy.
++	if (Host::InNoGUIMode() && !Host::GetBoolSettingValue("UI", "ConfirmShutdown", true))
++	{
++		Host::RunOnCPUThread([save_state]() { shutdownWhenCardIdle(save_state); });
++		return false;
++	}
+ 	VMLock lock(pauseAndLockVM());
+
+ 	// Check if memcard is busy, deny request if so.
