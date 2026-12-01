@@ -1,0 +1,22 @@
+#!/bin/sh
+PIDFILE=/var/run/batocera-health.pid
+
+case "$1" in
+    start)
+        [ "$(/usr/bin/batocera-settings-get health.enabled)" = "0" ] && exit 0
+        start-stop-daemon -S -b -q -m -p "$PIDFILE" --exec /usr/bin/python3 -- /usr/bin/batocera-health watch
+        ;;
+    stop)
+        start-stop-daemon -K -q -p "$PIDFILE"
+        rm -f "$PIDFILE"
+        ;;
+    restart)
+        "$0" stop
+        "$0" start
+        ;;
+    *)
+        echo "Usage: $0 {start|stop|restart}"
+        exit 1
+        ;;
+esac
+exit 0

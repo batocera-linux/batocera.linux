@@ -1,0 +1,7 @@
+config BR2_PACKAGE_BATOCERA_HEALTH
+	bool "batocera-health"
+	select BR2_PACKAGE_PYTHON3
+	select BR2_PACKAGE_PYTHON_GOBJECT	if BR2_PACKAGE_LIBGTK3
+	select BR2_PACKAGE_GTK_LAYER_SHELL	if BR2_PACKAGE_LIBGTK3 && BR2_PACKAGE_WAYLAND
+	help
+	  Boot diagnosis and pop-ups for storage, memory, heat and frozen games.
