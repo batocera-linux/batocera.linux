@@ -2,6 +2,7 @@
 ### Special Notes
 - SM2-Emu is now Keisho and replaces Supermodel for Model 3
   SM2-Emu and Supermodel settings, saves and NVRAM move over on the first launch; Supermodel save states can't be loaded and stay in saves/supermodel
+- Amlogic A311D2 moves from the vendor kernel to mainline Linux, with a source-built U-Boot
 - Orange Pi 5 Max and 5 Ultra move to the RK3588 mainline kernel, with Wi-Fi through the bcmdhd driver
 - Orange Pi 5 Pro, Banana Pi M7 / ArmSoM Sige7, NanoPi M6, Firefly ROC-RK3588S-PC / Station M3 and Mekotronics R58X move to the RK3588 mainline kernel, the RK3588 vendor kernel image is removed
 - Orange Pi 4A (T527) moves from the vendor 5.15 kernel to mainline Linux 7.3.5 with mainline U-Boot
@@ -12,6 +13,7 @@
 - Initial support for the Avaota A1
 - Initial support for the Radxa Cubie A5E
 ### Added
+- Amlogic A311D2 Vulkan support through PanVK
 - ArcadeDuck for the PlayStation-based arcade boards on x86_64: Sony ZN-1 and ZN-2, Namco System 11 and 12, Taito FX-1 and G-Net, Tecmo TPS, Konami GV and GQ, each a new system with MAME as the alternative, and lightguns per player
 - Azahar save and load state hotkeys
 - Battery charging mode option (fast, standard or long life, which stops at about 80%) on devices whose firmware offers it, such as the Legion Go
@@ -139,6 +141,7 @@
 - Ymir to v0.4.1
 ### System
 - Allwinner H700 device kernel updated to 7.3.5
+- Amlogic A311D2 kernel updated to 7.3.7
 - Armbian firmware to Nov 18, 2026 build
 - D7VK to v2.4
 - DXVK-NVAPI to v0.9.3
