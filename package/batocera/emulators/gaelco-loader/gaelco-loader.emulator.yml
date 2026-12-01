@@ -21,11 +21,12 @@ systems:
           On (Default): 1
       gaelco_aspect:
         prompt: ASPECT RATIO
-        description: Widen the games past their original 4:3 for a wider view of the 3D world.
+        description: Widen the 3D view to 16:9 or to the screen's own shape, or stretch the original 4:3 picture to fill the screen.
         choices:
+          Stretch: stretch
           4:3 (Default): '4:3'
           '16:9': '16:9'
-          '16:10': '16:10'
+          Fit Screen: fit
       gaelco_widescreen_hud:
         prompt: WIDESCREEN HUD
         description: With a wider aspect ratio, move the speed, time and map out to the screen's edges, or keep them in the centre as on the cabinet.
