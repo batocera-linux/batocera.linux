@@ -3092,7 +3092,8 @@ gaelco:
     You can now play Gaelco games using Odin or Mame.
     The emulators are still work in progress for Gaelco games so mileage will vary.
     Zipped roms should be stored in the appropriate gaelco directory compatible with MAME 0.284 or later.
-    Odin's Gaelco games need no BIOS.
+    Radikal Bikers, Football Power, Speed Up and Surf Planet need the tms32031.zip BIOS set in /userdata/bios.
+    Rolling Extreme needs MAME's roe.ic17 (CRC 30f51686): the older dump (CRC a52bf5a1) fails the game's own check.
 
     Performance depends on your system hardware.
     If you get audio stuttering & slow music, your system isn't performant enough to run this system.
@@ -3104,7 +3105,8 @@ gaelco:
     Hold Hotkey and press the right stick for TEST, or the left stick for SERVICE.
     With the SERVICE AND TEST BUTTONS option on, the stick alone is enough.
     On a keyboard, TEST is 0 and SERVICE is 9.
-    In Gaelco Football the right stick kicks: pull it back first to lift the ball.
+    In Gaelco Football and Football Power the right stick kicks: pull it back first to lift the ball.
+    Rolling Extreme learns its handlebar at each start: turn it to both ends.
 
     --------------------
     Odin Compatible ROMs
@@ -3118,6 +3120,26 @@ gaelco:
     smashdrv: Smashing Drive (World)
     smashdrvb: Smashing Drive (UK)
     smashdrvs: Smashing Drive (Spain, Portugal)
+    radikalb: Radikal Bikers
+    radikalba: Radikal Bikers (Atari license)
+    footbpow14: Football Power (version 1.4)
+    footbpow12: Football Power (version 1.2)
+    footbpow11: Football Power (version 1.1)
+    footbpow: Football Power (version 4.6, prototype)
+    speedup: Speed Up (version 2.20)
+    speedup21: Speed Up (version 2.10)
+    speedup20: Speed Up (version 2.00, 18 February)
+    speedup20a: Speed Up (version 2.00, 17 February)
+    speedup12: Speed Up (version 1.20)
+    speedup10: Speed Up (version 1.00)
+    surfplnt: Surf Planet (version 4.1)
+    surfplnt40: Surf Planet (version 4.0)
+    surfplnt31: Surf Planet (version 3.1)
+    surfplnt30: Surf Planet (version 3.0)
+    surfplnt20: Surf Planet (version 2.0)
+    surfplnt12: Surf Planet (version 1.2)
+    surfplnt10: Surf Planet (version 1.0)
+    rollext: Rolling Extreme
 
     With both Odin and MAME you should be able to play a good collection of games.
 

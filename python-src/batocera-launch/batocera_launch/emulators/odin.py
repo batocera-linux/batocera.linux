@@ -68,6 +68,31 @@ _WHEEL_CONTROLS: Final = {
         'brake_pedal': (_BRAKE, 'key:Down, pad:lefttrigger, joy:brake', False),
         'horn': (['start'], 'key:1, pad:start, joy:start', False),
     },
+    'speedup': {
+        'wheel': (_STEER, 'pad:leftx', True),
+        'gas_pedal': (_GAS, 'pad:righttrigger, joy:gas, key:Up', True),
+        'brake_pedal': (_BRAKE, 'key:Down, pad:lefttrigger, joy:brake', False),
+        'gear_up': (_PADDLE_RIGHT, 'key:C, pad:rightshoulder, joy:paddle_right', False),
+        'gear_down': (_PADDLE_LEFT, 'key:X, pad:leftshoulder, joy:paddle_left', False),
+        'start': (['start'], 'key:1, pad:start, joy:start', False),
+    },
+    'radikalb': {
+        'handlebar': (_STEER, 'pad:leftx', True),
+        'accelerator': (_GAS, 'key:Up, pad:righttrigger, joy:gas', False),
+        'brake': (_BRAKE, 'key:Down, pad:lefttrigger, joy:brake', False),
+        'start': (['start'], 'key:1, pad:start, joy:start', False),
+    },
+    'surfplnt': {
+        'joystick': (_STEER, 'pad:leftx', True),
+        'start': (['start'], 'key:1, pad:start, joy:start', False),
+    },
+    # the pedals brake the sit-down, the paddles the upright's handlebar
+    'rollext': {
+        'handlebar': (_STEER, 'pad:leftx', True),
+        'left_brake': (_BRAKE, 'key:Z, pad:lefttrigger, joy:paddle_left', False),
+        'right_brake': (_GAS, 'key:X, pad:righttrigger, joy:paddle_right', False),
+        'start': (['start'], 'key:1, pad:start, joy:start', False),
+    },
 }
 _COIN: Final = (['select'], 'key:5, pad:back, joy:select', False)
 
@@ -82,7 +107,12 @@ _CABINETS: Final = {
     'swracer': 'odin_swracer_cabinet',
     'atvtrack': 'odin_atvtrack_cabinet',
     'smashdrv': 'odin_smashdrv_cabinet',
+    'radikalb': 'odin_radikalb_cabinet',
+    'surfplnt': 'odin_surfplnt_cabinet',
+    'rollext': 'odin_rollext_cabinet',
 }
+# the versions built for another cabinet
+_FIRST_CABINETS: Final = {'radikalba': 'atari'}
 
 _SOUND_MODES: Final = {
     'pharrier': 'mix',
@@ -91,6 +121,11 @@ _SOUND_MODES: Final = {
     'atvtrack': 'mix',
     'gfootbal': 'mix',
     'smashdrv': 'mix',
+    'footbpow14': 'mix',
+    'radikalb': 'mix',
+    'speedup': 'mix',
+    'surfplnt': 'mix',
+    'rollext': 'mix',
 }
 
 # keys only: hotkeygen turns the pad's hotkeys into these keys, and odin's own guide combos would act twice.
@@ -119,6 +154,21 @@ _PARENTS: Final = {
     'atvtracka': 'atvtrack',
     'smashdrvb': 'smashdrv',
     'smashdrvs': 'smashdrv',
+    'radikalba': 'radikalb',
+    'footbpow': 'footbpow14',
+    'footbpow12': 'footbpow14',
+    'footbpow11': 'footbpow14',
+    'speedup21': 'speedup',
+    'speedup20': 'speedup',
+    'speedup20a': 'speedup',
+    'speedup12': 'speedup',
+    'speedup10': 'speedup',
+    'surfplnt40': 'surfplnt',
+    'surfplnt31': 'surfplnt',
+    'surfplnt30': 'surfplnt',
+    'surfplnt20': 'surfplnt',
+    'surfplnt12': 'surfplnt',
+    'surfplnt10': 'surfplnt',
 }
 
 
@@ -318,7 +368,9 @@ class Odin(Emulator):
             text = _set_ini(text, f'sound.{game}', 'mode', self.config.get_str('odin_sound_mode', mode))
 
         if (cabinet := _CABINETS.get(parent)) is not None:
-            text = _set_ini(text, players, 'cabinet', self.config.get_str(cabinet, 'standard'))
+            text = _set_ini(
+                text, players, 'cabinet', self.config.get_str(cabinet, _FIRST_CABINETS.get(game, 'standard'))
+            )
 
         if parent == 'pharrier':
             inverted = self.config.get_str('odin_pharrier_stick') == 'inverted'
@@ -341,7 +393,7 @@ class Odin(Emulator):
         else:
             text = _set_ini(text, players, 'hide_cursor', 'on')
 
-        if parent in ('braveff', 'swracer', 'sgnascar', 'atvtrack', 'smashdrv'):
+        if parent in ('braveff', 'swracer', 'sgnascar', 'atvtrack', 'smashdrv', 'speedup', 'rollext'):
             text = _set_ini(text, players, 'vibration', self.config.get_str('odin_vibration', 'on'))
             text = _set_ini(text, players, 'vibration_force', self.config.get_str('odin_vibration_force', '100'))
 
