@@ -73,6 +73,11 @@
       <gun trigger="Trigger" action="Auxiliary" start="Start"/>
     </game>
   </system>
+  <system id="rawthrills">
+    <game id="default">
+      <gun trigger="Fire" action="Reload" start="Start" select="Coins" sub1="Grenade" />
+    </game>
+  </system>
   <system id="saturn">
     <game id="default">
       <gun trigger="Trigger" start="Start" />

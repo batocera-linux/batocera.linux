@@ -1,0 +1,141 @@
+diff --git a/openraven/rio2pad.c b/openraven/rio2pad.c
+index b52c862..683e674 100644
+--- a/openraven/rio2pad.c
++++ b/openraven/rio2pad.c
+@@ -19,6 +19,7 @@
+ #include <dlfcn.h>
+ #include <errno.h>
+ #include <fcntl.h>
++#include <linux/input.h>
+ #include <linux/joystick.h>
+ #include <poll.h>
+ #include <pthread.h>
+@@ -60,6 +61,8 @@ struct pad {
+     volatile int axis[8];
+     volatile long long coin_t;   // ms timestamp of the last Y press (coin pulse start)
+     int sony;                    // PlayStation pad (hid-playstation / hid-sony): other button numbers
++    int evdev, nmap, gun;
++    struct { short type, code, inv, btn, axis; int min, max; } map[16];
+ };
+ static struct pad g_pads[MAX_PADS] = {{-1}, {-1}, {-1}, {-1}};
+ 
+@@ -520,6 +523,22 @@ static void update_aim(void)
+             continue;
+         }
+         if (g_pads_muted && g_pads[p].fd != -3) continue;
++        if (g_pads[p].gun && g_pads[p].fd >= 0) {   // light gun: screen position, mapped like the mouse
++            static int *pic; if (!pic) pic = dlsym(RTLD_DEFAULT, "ravengfx_pic");
++            float ax = (g_pads[p].axis[6] / 32767.0f + 1) / 2, ay = (g_pads[p].axis[7] / 32767.0f + 1) / 2;
++            if (pic && pic[2] > 0 && pic[3] > 0 && (pic[0] || pic[1])) {
++                ax = (ax * (pic[2] + 2 * pic[0]) - pic[0]) / pic[2];
++                ay = (ay * (pic[3] + 2 * pic[1]) - pic[1]) / pic[3];
++            }
++            if (RAVEN_VIEW == 1) ax *= 0.5f;
++            else if (RAVEN_VIEW == 4 && GFX_RES_H > 0) {
++                float band = (float)GFX_RES_W * 9.0f / 32.0f / GFX_RES_H;
++                if (band < 1) ay = (ay - (1 - band) / 2) / band;
++            }
++            g_aim[p][0] = ax < 0 ? 0 : ax > 1 ? 1 : ax;
++            g_aim[p][1] = ay < 0 ? 0 : ay > 1 ? 1 : ay;
++            continue;
++        }
+         float sx = g_pads[p].axis[3] / 32767.0f, sy = g_pads[p].axis[4] / 32767.0f;   // right stick (or left stick if larger)
+         float lx = g_pads[p].axis[0] / 32767.0f, ly = g_pads[p].axis[1] / 32767.0f;
+         if (lx * lx + ly * ly > sx * sx + sy * sy) { sx = lx; sy = ly; }
+@@ -640,8 +659,88 @@ static int pad_first(void)
+     }
+     return f;
+ }
++// RIO2PAD_EVDEV<n> = event node for player n, RIO2PAD_EVMAP<n> = "name=K<code>|A<code>|A-<code>,...";
++// names: a b x y lb rb back start lx ly lt rx ry rt gx gy, where gx/gy is a light gun's screen position.
++// When these are set, they replace the joystick scan.
++static int evdev_pads(void)
++{
++    static const char *names[] = {"a", "b", "x", "y", "lb", "rb", "back", "start", "lx", "ly", "lt", "rx", "ry", "rt", "gx", "gy"};
++    int any = 0;
++    for (int p = 0; p < MAX_PADS; p++) {
++        char key[32];
++        snprintf(key, sizeof key, "RIO2PAD_EVDEV%d", p + 1);
++        const char *path = getenv(key);
++        if (!path || !*path) continue;
++        any = 1;
++        struct pad *pd = &g_pads[p];
++        if (pd->fd != -1) continue;
++        int fd = open(path, O_RDONLY | O_NONBLOCK);
++        if (fd < 0) continue;
++        memset((void *)pd->btn, 0, sizeof pd->btn);
++        memset((void *)pd->axis, 0, sizeof pd->axis);
++        snprintf(pd->path, sizeof pd->path, "%s", path);
++        pd->sony = 0;
++        pd->evdev = 1;
++        pd->nmap = 0;
++        pd->gun = 0;
++        snprintf(key, sizeof key, "RIO2PAD_EVMAP%d", p + 1);
++        char *spec = strdup(getenv(key) ? getenv(key) : ""), *save = NULL;
++        for (char *tok = strtok_r(spec, ",", &save); tok && pd->nmap < 16; tok = strtok_r(NULL, ",", &save)) {
++            char *eq = strchr(tok, '=');
++            if (!eq || (eq[1] != 'K' && eq[1] != 'A')) continue;
++            *eq = 0;
++            int n = -1;
++            for (int i = 0; i < (int)(sizeof names / sizeof *names); i++) if (!strcmp(tok, names[i])) n = i;
++            if (n < 0) continue;
++            typeof(pd->map[0]) *m = &pd->map[pd->nmap++];
++            m->type = eq[1] == 'K' ? EV_KEY : EV_ABS;
++            m->inv = eq[2] == '-';
++            m->code = atoi(eq + 2 + m->inv);
++            m->btn = n < 8 ? n : -1;
++            m->axis = n < 8 ? -1 : n - 8;
++            if (m->axis >= 6) pd->gun = 1;
++            m->min = -32767; m->max = 32767;
++            struct input_absinfo ai;
++            if (m->type == EV_ABS && ioctl(fd, EVIOCGABS(m->code), &ai) == 0 && ai.maximum > ai.minimum) {
++                m->min = ai.minimum; m->max = ai.maximum;
++                float v = 2.0f * (ai.value - m->min) / (float)(m->max - m->min) - 1.0f;
++                if (m->axis >= 0) pd->axis[m->axis] = (int)((m->inv ? -v : v) * 32767.0f);
++            }
++        }
++        free(spec);
++        pd->fd = fd;
++        fprintf(stderr, "[rio2pad] player %d = %s (%d mappings%s)\n", p + 1, path, pd->nmap, pd->gun ? ", gun" : "");
++    }
++    return any;
++}
++
++static void read_evdev(struct pad *pd, int player)
++{
++    struct input_event ev;
++    while (read(pd->fd, &ev, sizeof ev) == sizeof ev) {
++        if (ev.type != EV_KEY && ev.type != EV_ABS) continue;
++        for (int i = 0; i < pd->nmap; i++) {
++            typeof(pd->map[0]) *m = &pd->map[i];
++            if (m->type != ev.type || m->code != ev.code) continue;
++            float v = ev.type == EV_KEY ? (ev.value ? 1.0f : -1.0f)
++                                        : 2.0f * (ev.value - m->min) / (float)(m->max - m->min) - 1.0f;
++            if (m->inv) v = -v;
++            if (m->axis >= 0) {
++                pd->axis[m->axis] = (int)(v * 32767.0f);
++            } else {
++                int down = ev.type == EV_KEY ? ev.value != 0 : v > 0.5f;
++                if (getenv("RIO2PAD_FREEPLAY") && !atoi(getenv("RIO2PAD_FREEPLAY")) && m->btn == PAD_Y && down && !pd->btn[PAD_Y])
++                    pd->coin_t = now_ms();
++                pd->btn[m->btn] = down;
++                if (g_debug) fprintf(stderr, "[rio2pad] P%d button %d = %d\n", player + 1, m->btn, down);
++            }
++        }
++    }
++}
++
+ static void scan_pads(void)
+ {
++    if (evdev_pads()) return;
+     const char *dirs[2] = {"/dev/input", getenv("RIO2PAD_JSDIR")};
+     for (int d = 0; d < 2; d++) {
+         if (!dirs[d] || !*dirs[d]) continue;
+@@ -886,6 +985,7 @@ static void *pad_thread(void *arg)
+                 close(pd->fd); pd->fd = -1;       // wireless pad slept/unplugged: slot frees, rescan
+                 continue;
+             }
++            if (pd->evdev) { read_evdev(pd, map[i]); continue; }
+             struct js_event e;
+             while (read(pd->fd, &e, sizeof e) == sizeof e) {
+                 int type = e.type & ~JS_EVENT_INIT;

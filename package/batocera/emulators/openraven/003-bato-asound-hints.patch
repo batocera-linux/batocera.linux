@@ -1,0 +1,30 @@
+diff --git a/openraven/halo_asound.conf b/openraven/halo_asound.conf
+--- a/openraven/halo_asound.conf
++++ b/openraven/halo_asound.conf
+@@ -4,8 +4,10 @@
+ # ALSA channel order: 0 FL, 1 FR, 2 RL, 3 RR, 4 FC, 5 LFE.
+ # Every stream is mixed down to 16-bit stereo here, before the sound server: 6-channel float
+ # streams jammed PipeWire (and JamesDSP) on some PCs, leaving the whole PC silent until a restart.
++# hints make FMOD list these devices: 4 players use the first 5.1 device, 2 players the first device
+ pcm.!default {
+     type plug
++    hint { show on description "Default sound server output" }
+     slave {
+         pcm { type pipewire }
+         channels 2
+@@ -30,6 +32,7 @@ pcm.halo_stereo {
+ 
+ pcm.!surround51 {
+     type route
++    hint { show on description "5.1 folded to stereo for the sound server" }
+     slave { pcm "halo_stereo" channels 2 }
+     ttable.0.0 1.0
+     ttable.1.1 1.0
+@@ -43,6 +46,7 @@ pcm.!surround51 {
+ 
+ pcm.!surround40 {
+     type route
++    hint { show on description "4.0 folded to stereo for the sound server" }
+     slave { pcm "halo_stereo" channels 2 }
+     ttable.0.0 1.0
+     ttable.1.1 1.0

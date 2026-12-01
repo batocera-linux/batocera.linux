@@ -28,6 +28,7 @@ members = [
     "batocera-launch-openjk",
     "batocera-launch-openjkdf2",
     "batocera-launch-openmohaa",
+    "batocera-launch-openraven",
     "batocera-launch-pcsx2",
     "batocera-launch-rpcs3",
     "batocera-launch-xemu-chihiro",
@@ -564,6 +565,21 @@ requires-dist = [
 name = "batocera-launch-openmohaa"
 version = "44.0"
 source = { editable = "python-src/batocera-launch-openmohaa" }
+dependencies = [
+    { name = "batocera-common" },
+    { name = "batocera-launch" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "batocera-common", editable = "python-src/python-batocera-common" },
+    { name = "batocera-launch", editable = "python-src/batocera-launch" },
+]
+
+[[package]]
+name = "batocera-launch-openraven"
+version = "44.0"
+source = { editable = "python-src/batocera-launch-openraven" }
 dependencies = [
     { name = "batocera-common" },
     { name = "batocera-launch" },
