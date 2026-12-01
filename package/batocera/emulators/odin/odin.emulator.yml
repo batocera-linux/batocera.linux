@@ -189,10 +189,31 @@ systems:
         choices:
           Standard (Default): standard
           Upright: upright
+      odin_radikalb_cabinet:
+        group: CABINET
+        prompt: RADIKAL BIKERS CABINET
+        description: Atari's cabinet has no bass speaker. The Atari license defaults to it.
+        choices:
+          Gaelco: standard
+          Atari: atari
+      odin_surfplnt_cabinet:
+        group: CABINET
+        prompt: SURF PLANET CABINET
+        description: The cabinet Gaelco built, or the kit Atari sold.
+        choices:
+          Gaelco (Default): standard
+          Atari Kit: atari
+      odin_rollext_cabinet:
+        group: CABINET
+        prompt: ROLLING EXTREME CABINET
+        description: Sit Down steers with the seat and brakes with the pedals, and has no handlebar motor, so the controller doesn't rumble.
+        choices:
+          Upright (Default): standard
+          Sit Down: sitdown
       odin_sound_mode:
         group: SOUND
         prompt: SOUND OUTPUT
-        description: The cabinet has a bass speaker. 4 Speakers plays it from the back.
+        description: The cabinet has a bass speaker, or seat speakers. 4 Speakers plays them from the back.
         choices:
           Stereo (Default): mix
           4 Speakers: quad

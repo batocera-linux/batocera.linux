@@ -9,8 +9,9 @@ config BR2_PACKAGE_ODIN
     select BR2_PACKAGE_XLIB_LIBX11
     select BR2_PACKAGE_VULKAN_HEADERS
     help
-      A low-level emulator of the SEGA Hikaru and Gaelco ATV Track
-      arcade boards, drawing with OpenGL (ES on aarch64) or Vulkan.
+      A low-level emulator of the SEGA Hikaru and Gaelco ATV Track,
+      Gaelco 3D and Rolling Extreme arcade boards, drawing with OpenGL
+      (ES on aarch64) or Vulkan.
 
       https://github.com/Tovarichtch/Odin
 
