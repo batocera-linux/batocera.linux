@@ -47,7 +47,8 @@ class Gaelco(Emulator):
 
     @cached_property
     def in_game_ratio(self) -> float:
-        return 4 / 3
+        width, _, height = self.config.get_str('gaelco_aspect', '4:3').partition(':')
+        return int(width) / int(height) if width.isdigit() and height.isdigit() else 4 / 3
 
     @property
     def execution_path(self) -> Path | None:
@@ -62,8 +63,15 @@ class Gaelco(Emulator):
         ini.write_text(
             '[display]\n'
             f'fullscreen = {1 if fullscreen else 0}\n'
-            f'keep_aspect = {1 if self.config.get_bool("gaelco_keep_aspect", True) else 0}\n'
+            f'aspect_ratio = {self.config.get_str("gaelco_aspect", "4:3")}\n'
+            f'widescreen_hud = {self.config.get_str("gaelco_widescreen_hud", "edges")}\n'
             f'integer_scale = {1 if self.config.get_bool("gaelco_integer_scale") else 0}\n'
+            f'render_scale = {self.config.get_int("gaelco_render_scale", 0)}\n'
+            f'filter = {self.config.get_str("gaelco_filter", "bilinear")}\n'
+            f'crt_scanline = {self.config.get_int("gaelco_crt_scanline", 40)}\n'
+            f'crt_mask = {self.config.get_int("gaelco_crt_mask", 30)}\n'
+            f'crt_glow = {self.config.get_int("gaelco_crt_glow", 20)}\n'
+            f'crt_curvature = {self.config.get_int("gaelco_crt_curvature", 0)}\n'
             '[controls]\n'
             f'force_feedback = {self.config.get_int("gaelco_force_feedback", 100)}\n'
         )

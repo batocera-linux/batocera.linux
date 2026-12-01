@@ -19,18 +19,83 @@ systems:
         choices:
           'Off': 0
           On (Default): 1
-      gaelco_keep_aspect:
-        prompt: KEEP ASPECT RATIO
-        description: Pillarbox to preserve the original 4:3 ratio instead of stretching to fill the screen.
+      gaelco_aspect:
+        prompt: ASPECT RATIO
+        description: Widen the games past their original 4:3 for a wider view of the 3D world.
         choices:
-          'Off': 0
-          On (Default): 1
+          4:3 (Default): '4:3'
+          '16:9': '16:9'
+          '16:10': '16:10'
+      gaelco_widescreen_hud:
+        prompt: WIDESCREEN HUD
+        description: With a wider aspect ratio, move the speed, time and map out to the screen's edges, or keep them in the centre as on the cabinet.
+        choices:
+          Edges (Default): edges
+          Centre: centre
       gaelco_integer_scale:
         prompt: INTEGER SCALING
         description: Only scale by whole-number factors for crisp pixels.
         choices:
           Off (Default): 0
           'On': 1
+      gaelco_render_scale:
+        prompt: RENDER RESOLUTION
+        description: Draw the 3D at a multiple of the game's own resolution for a sharper picture.
+        choices:
+          Native: 1
+          2x: 2
+          3x: 3
+          4x: 4
+          5x: 5
+          6x: 6
+      gaelco_filter:
+        prompt: FILTER
+        description: How the picture is scaled to the screen.
+        choices:
+          Bilinear (Default): bilinear
+          Nearest: nearest
+          Sharp: sharp
+          FSR: fsr
+          CRT: crt
+      gaelco_crt_scanline:
+        prompt: CRT SCANLINES
+        description: Strength of the CRT filter's scanlines.
+        choices:
+          'Off': 0
+          20%: 20
+          40% (Default): 40
+          60%: 60
+          80%: 80
+          100%: 100
+      gaelco_crt_mask:
+        prompt: CRT SHADOW MASK
+        description: Strength of the CRT filter's aperture grille.
+        choices:
+          'Off': 0
+          15%: 15
+          30% (Default): 30
+          50%: 50
+          75%: 75
+          100%: 100
+      gaelco_crt_glow:
+        prompt: CRT GLOW
+        description: Strength of the CRT filter's glow around bright areas.
+        choices:
+          'Off': 0
+          20% (Default): 20
+          40%: 40
+          60%: 60
+          80%: 80
+          100%: 100
+      gaelco_crt_curvature:
+        prompt: CRT CURVATURE
+        description: Curve the picture like a CRT tube.
+        choices:
+          Off (Default): 0
+          25%: 25
+          50%: 50
+          75%: 75
+          100%: 100
       gaelco_force_feedback:
         prompt: FORCE FEEDBACK
         description: Feel the cabinet's motors - the steering-wheel motor in Tokyo Cop and Championship Tuning Race, the handlebar motor and vibrator in Ring Riders - as force feedback on a wheel, or rumble on other controllers.
