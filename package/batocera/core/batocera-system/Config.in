@@ -268,19 +268,12 @@ config BR2_PACKAGE_BATOCERA_SYSTEM
 	select BR2_PACKAGE_UTIL_LINUX_SETTERM		# Set terminal attributes
 	select BR2_PACKAGE_OPENVPN			         # OpenVPN support
 	select BR2_PACKAGE_WIREGUARD_LINUX_COMPAT    if !BR2_TOOLCHAIN_HEADERS_AT_LEAST_5_6 && \
-	                                                !BR2_PACKAGE_BATOCERA_TARGET_A3GEN2 && \
 	                                                !BR2_PACKAGE_BATOCERA_TARGET_RK3326 && \
 	                                                !BR2_PACKAGE_BATOCERA_TARGET_RK3128
 													# Kernel < 5.6 backwards compatibility and not boards which already had it backported
-	select BR2_PACKAGE_WIREGUARD_TOOLS           if BR2_TOOLCHAIN_HEADERS_AT_LEAST_5_6 || ( \
-	                                                 !BR2_PACKAGE_BATOCERA_TARGET_A3GEN2 && \
-	                                                 !BR2_PACKAGE_BATOCERA_TARGET_RK3128    \
-                                                     )
+	select BR2_PACKAGE_WIREGUARD_TOOLS           if BR2_TOOLCHAIN_HEADERS_AT_LEAST_5_6 || !BR2_PACKAGE_BATOCERA_TARGET_RK3128
 													# WireGuard VPN support (match kernel compatibility)
-	select BR2_PACKAGE_WIREGUARD_SERVICE    if BR2_TOOLCHAIN_HEADERS_AT_LEAST_5_6 || ( \
-	                                                 !BR2_PACKAGE_BATOCERA_TARGET_A3GEN2 && \
-	                                                 !BR2_PACKAGE_BATOCERA_TARGET_RK3128    \
-                                                     ) # Batocera service
+	select BR2_PACKAGE_WIREGUARD_SERVICE    if BR2_TOOLCHAIN_HEADERS_AT_LEAST_5_6 || !BR2_PACKAGE_BATOCERA_TARGET_RK3128 # Batocera service
 	select BR2_PACKAGE_OPENRESOLV                # DNS resolver
 	select BR2_PACKAGE_USB_MODESWITCH		# USB modeswitch support
 	select BR2_PACKAGE_UMTOOL			# command line tool for configuring Ultimarc arcade hardware
@@ -473,15 +466,13 @@ config BR2_PACKAGE_BATOCERA_SYSTEM
 	# Use the RTW88 backport driver from Linux 5.4 to 6.12 only
 	select BR2_PACKAGE_RTW88    if BR2_TOOLCHAIN_HEADERS_AT_LEAST_5_4 && !BR2_TOOLCHAIN_HEADERS_AT_LEAST_6_13
 
-	select BR2_PACKAGE_RTL88X2BU		if BR2_PACKAGE_BATOCERA_TARGET_S922X || BR2_PACKAGE_BATOCERA_TARGET_A3GEN2 # kernels 6.12+ should now use rtw88 || BR2_PACKAGE_BATOCERA_TARGET_X86_ANY
-	select BR2_PACKAGE_RTL8723BU		if BR2_PACKAGE_BATOCERA_TARGET_S922X || BR2_PACKAGE_BATOCERA_TARGET_A3GEN2 || BR2_PACKAGE_BATOCERA_TARGET_X86_ANY
-	select BR2_PACKAGE_RTL8188EU		if BR2_PACKAGE_BATOCERA_TARGET_S922X || BR2_PACKAGE_BATOCERA_TARGET_A3GEN2 || BR2_PACKAGE_BATOCERA_TARGET_X86_ANY
-	select BR2_PACKAGE_RTL8821CU		if BR2_PACKAGE_BATOCERA_TARGET_S922X   || \
-	                                       BR2_PACKAGE_BATOCERA_TARGET_A3GEN2
+	select BR2_PACKAGE_RTL88X2BU		if BR2_PACKAGE_BATOCERA_TARGET_S922X # use in-tree rtw88 on kernels >= 6.13
+	select BR2_PACKAGE_RTL8723BU		if BR2_PACKAGE_BATOCERA_TARGET_S922X || BR2_PACKAGE_BATOCERA_TARGET_X86_ANY
+	select BR2_PACKAGE_RTL8188EU		if BR2_PACKAGE_BATOCERA_TARGET_S922X || BR2_PACKAGE_BATOCERA_TARGET_X86_ANY
+	select BR2_PACKAGE_RTL8821CU		if BR2_PACKAGE_BATOCERA_TARGET_S922X
 	select BR2_PACKAGE_RTL8189ES		if BR2_PACKAGE_BATOCERA_TARGET_S905 || BR2_PACKAGE_BATOCERA_TARGET_S905GEN2 || BR2_PACKAGE_BATOCERA_TARGET_S905GEN3
 	select BR2_PACKAGE_RTL8189FS		if BR2_PACKAGE_BATOCERA_TARGET_H3	|| \
 						   BR2_PACKAGE_BATOCERA_TARGET_S922X	|| \
-						   BR2_PACKAGE_BATOCERA_TARGET_A3GEN2	|| \
 						   BR2_PACKAGE_BATOCERA_TARGET_X86_ANY
 
 	# do NOT remove this one for OGA
@@ -489,7 +480,8 @@ config BR2_PACKAGE_BATOCERA_SYSTEM
 						                   !BR2_PACKAGE_BATOCERA_TARGET_H3      && \
 						                   !BR2_PACKAGE_BATOCERA_TARGET_RK3128  && \
 						                   !BR2_PACKAGE_BATOCERA_TARGET_RK3562  && \
-						                   !BR2_PACKAGE_BATOCERA_TARGET_RK3588_MAINLINE
+						                   !BR2_PACKAGE_BATOCERA_TARGET_RK3588_MAINLINE && \
+						                   !BR2_PACKAGE_BATOCERA_TARGET_A3GEN2
 
 	select BR2_PACKAGE_RTL8822CS    if BR2_PACKAGE_BATOCERA_TARGET_S905GEN3
 

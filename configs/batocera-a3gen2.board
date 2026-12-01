@@ -6,37 +6,30 @@ BR2_cortex_a73_a53=y
 BR2_ARM_FPU_NEON_FP_ARMV8=y
 BR2_PACKAGE_BATOCERA_TARGET_A3GEN2=y
 BR2_TARGET_OPTIMIZATION="-pipe -fsigned-char"
-BR2_TARGET_GENERIC_GETTY_PORT="ttyS0"
-BR2_TARGET_GENERIC_GETTY_BAUDRATE_KEEP=y
+# Let getty use /dev/console and keep the current serial speed so each board
+# can select its console and baud rate via console= in extlinux.conf.
+# BR2_TARGET_GENERIC_GETTY_PORT="ttyS0"
+# BR2_TARGET_GENERIC_GETTY_BAUDRATE_KEEP=y
 BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_BATOCERA_PATH)/board/batocera/patches $(BR2_EXTERNAL_BATOCERA_PATH)/board/batocera/amlogic/patches $(BR2_EXTERNAL_BATOCERA_PATH)/board/batocera/amlogic/a3gen2/patches"
 BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_BATOCERA_PATH)/board/batocera/fsoverlay $(BR2_EXTERNAL_BATOCERA_PATH)/board/batocera/amlogic/fsoverlay $(BR2_EXTERNAL_BATOCERA_PATH)/board/batocera/amlogic/a3gen2/fsoverlay"
 
-# Linux headers same as kernel, a 5.15 series
-# BR2_KERNEL_HEADERS_AS_KERNEL=y
-# BR2_PACKAGE_HOST_LINUX_HEADERS_CUSTOM_5_15=y
-# Use mainline kernel headers directly. Using vendor headers requires copying amlogic-common-drivers to the source tree,
-# but since we can't modify Buildroot core, we can't make linux-headers depend on amlogic-common-drivers to prioritize its extraction.
-BR2_KERNEL_HEADERS_5_15=y
+# Linux headers same as kernel, a 7.3 series
+BR2_KERNEL_HEADERS_AS_KERNEL=y
+BR2_PACKAGE_HOST_LINUX_HEADERS_CUSTOM_7_3=y
 
 # Kernel
 BR2_LINUX_KERNEL=y
-BR2_LINUX_KERNEL_CUSTOM_GIT=y
-# Branch: khadas-vims-5.15.y, Commit date: Aug 20, 2025 (please update when updating commit ref)
-BR2_LINUX_KERNEL_CUSTOM_REPO_URL="https://github.com/khadas/linux.git"
-BR2_LINUX_KERNEL_CUSTOM_REPO_VERSION="4e557e233b9da219f48b82bfa313f353386097ec"
+BR2_LINUX_KERNEL_CUSTOM_VERSION=y
+BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="7.3.7"
 BR2_LINUX_KERNEL_PATCH="$(BR2_EXTERNAL_BATOCERA_PATH)/board/batocera/amlogic/a3gen2/linux_patches"
 BR2_LINUX_KERNEL_USE_CUSTOM_CONFIG=y
-BR2_LINUX_KERNEL_CUSTOM_CONFIG_FILE="$(BR2_EXTERNAL_BATOCERA_PATH)/board/batocera/amlogic/a3gen2/linux-amlogic-5.15.y.config"
+BR2_LINUX_KERNEL_CUSTOM_CONFIG_FILE="$(BR2_EXTERNAL_BATOCERA_PATH)/board/batocera/amlogic/a3gen2/linux-defconfig.config"
 BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_BATOCERA_PATH)/board/batocera/linux-defconfig-fragment.config"
 BR2_LINUX_KERNEL_NEEDS_HOST_OPENSSL=y
-# Branch: khadas-vims-5.15.y, Commit date: Mar 16, 2026 (please update when updating commit ref)
-BR2_PACKAGE_AMLOGIC_COMMON_DRIVERS=y
-BR2_PACKAGE_AMLOGIC_COMMON_DRIVERS_REPOSITORY="https://github.com/khadas/common_drivers.git"
-BR2_PACKAGE_AMLOGIC_COMMON_DRIVERS_VERSION="2eef6f0d16b77777dc33634b5a99dab181fb7152"
 
 # Build the DTB from the kernel sources
 BR2_LINUX_KERNEL_DTS_SUPPORT=y
-BR2_LINUX_KERNEL_INTREE_DTS_NAME="kvim4 kvim4n"
+BR2_LINUX_KERNEL_INTREE_DTS_NAME="amlogic/amlogic-t7-a311d2-khadas-vim4"
 
 # System
 BR2_PACKAGE_BATOCERA_KODI21=y
@@ -44,15 +37,21 @@ BR2_TARGET_ROOTFS_SQUASHFS4_ZSTD=y
 
 # GPU
 BR2_PACKAGE_BATOCERA_PANFROST_MESA3D=y
+
+# Enable Wayland & XWayland
 BR2_PACKAGE_BATOCERA_WAYLAND_LABWC=y
+BR2_PACKAGE_BATOCERA_XWAYLAND=y
 
 # Filesystem tools
 BR2_PACKAGE_HOST_DOSFSTOOLS=y
 BR2_PACKAGE_HOST_GENIMAGE=y
 BR2_PACKAGE_HOST_MTOOLS=y
 
-# Firmware
-BR2_PACKAGE_FIRMWARE_KHADAS_VIM4=y
+# Wi-Fi and Bluetooth
+BR2_PACKAGE_FIRMWARE_ARMBIAN=y
+# The fsoverlay links BCM4362A2.khadas,vim4.hcd to BCM4362A2-khadas-vim4.hcd so
+# the kernel prefers it over the generic BCM4362A2.hcd.
+BR2_PACKAGE_FIRMWARE_ARMBIAN_FILES="brcm/brcmfmac43752-sdio.bin brcm/brcmfmac43752-sdio.clm_blob brcm/brcmfmac43752-sdio.txt brcm/BCM4362A2-khadas-vim4.hcd"
 
 # Bootloader
 BR2_PACKAGE_UBOOT_AMLOGIC_S4T7=y
