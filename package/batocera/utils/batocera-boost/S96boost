@@ -1,0 +1,11 @@
+#!/bin/sh
+[ "$1" = "start" ] || exit 0
+[ "$(/usr/bin/batocera-settings-get boost.enabled)" = "0" ] && exit 0
+MARKER=/userdata/system/configs/batocera-boost/.ports-entry-added
+[ -e "$MARKER" ] && exit 0
+mkdir -p /userdata/roms/ports /userdata/system/configs/batocera-boost
+for f in "Performance Boost" "Performance Boost (show FPS)" "Revert Performance Boost"; do
+    cp -n "/usr/share/batocera/boost/$f.sh" /userdata/roms/ports/
+    chmod +x "/userdata/roms/ports/$f.sh"
+done
+touch "$MARKER"

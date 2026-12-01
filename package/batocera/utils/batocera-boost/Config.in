@@ -1,0 +1,5 @@
+config BR2_PACKAGE_BATOCERA_BOOST
+	bool "batocera-boost"
+	select BR2_PACKAGE_PYTHON3
+	help
+	  One-click, reversible graphics presets matched to the GPU, in Ports.
