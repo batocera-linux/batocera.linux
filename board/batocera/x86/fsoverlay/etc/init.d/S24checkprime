@@ -39,6 +39,18 @@ find_connected_gpu() {
     return 1
 }
 
+# PCI slots of the GPUs Vulkan reports as discrete for a vendor, an APU is integrated
+find_discrete_gpus() {
+    local vendor="$1" dev
+
+    for dev in $(vulkaninfo --summary 2>/dev/null | awk -v v="0x$vendor" '
+        /vendorID/ { vid = $3 }
+        /deviceID/ { did = $3 }
+        /deviceType/ && $3 == "PHYSICAL_DEVICE_TYPE_DISCRETE_GPU" && vid == v { print substr(did, 3) }'); do
+        lspci -d "${vendor}:${dev}" | awk '{ print $1 }'
+    done
+}
+
 case "$1" in
   start)
     # Check if there are two (or more) GPUs in the system
@@ -95,9 +107,13 @@ case "$1" in
                     gpu_name="${all_amd_gpus[0]}"
                     echo "Found a single AMD/ATI GPU: $gpu_name" >> "$amd_log"
                 elif [ "$amd_count" -ge 2 ]; then
+                    mapfile -t discrete_amd_gpus < <(find_discrete_gpus 1002 | sort -u)
                     connected_pci_id=$(find_connected_gpu "${all_amd_gpus[@]}")
                     
-                    if [ -n "$connected_pci_id" ]; then
+                    if [ "${#discrete_amd_gpus[@]}" -eq 1 ]; then
+                        gpu_name=$(printf "%s\n" "${all_amd_gpus[@]}" | grep -m1 "^${discrete_amd_gpus[0]} ")
+                        echo "Found $amd_count AMD/ATI GPUs. Selecting discrete GPU: $gpu_name" >> "$amd_log"
+                    elif [ -n "$connected_pci_id" ]; then
                         gpu_entry_index=0
                         for i in "${!all_amd_gpus[@]}"; do
                             if echo "${all_amd_gpus[$i]}" | grep -q "$connected_pci_id"; then

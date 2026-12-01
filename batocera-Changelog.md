@@ -40,6 +40,7 @@
 - Trackball and spinner support in MAME and libretro MAME 2003-Plus, used for games flagged as trackball or spinner games
 - RomM support: libraries can be synced, with roms and metadata transparently downloaded to Batocera. Saves for libretro cores are supported but require at least RomM 5.5 as they're following the channels/snapshots model.
 ### Fixed
+- AMD laptops and PCs with an AMD integrated and discrete GPU used the integrated GPU for PRIME
 - AIC8800 USB Wi-Fi adapters showed up as a USB drive instead of Wi-Fi
 - Automatic partition resize failed when the share partition already filled the disk
 - AYN Odin could reboot instead of powering off
@@ -100,11 +101,13 @@
 - Handheld LED chroma mode cycles through the colours more slowly
 - KICKPI K3B boot splash video uses hardware decoding
 - KICKPI K3B thermal monitoring, memory frequency scaling, watchdog and hardware JPEG / video decoding
+- Multi-GPU PCs on Wayland render EmulationStation and games on the dedicated GPU like on X11
 - Power modes default to Balanced on the charger and Conservative on battery, and switch when the charger is plugged in or out
 - SDLPoP exits faster under gamescope
 - Steam exit hotkey closes the game through batocera-steam-exit
 - Support file gathers more information for a wider array of devices
 - The menu entry to unlock the UI is hidden when kiosk or kid mode is forced from the command line
+- There is now a Graphics Card frontend developer option to choose the GPU for rendering
 - WASM4 supports .zip roms
 ### Updated
 - Amiberry to v8.5.0

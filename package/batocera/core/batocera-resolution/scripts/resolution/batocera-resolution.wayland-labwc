@@ -34,6 +34,7 @@ f_usage() {
     echo "${0} setHdr" >&2
     echo "${0} supportVrr" >&2
     echo "${0} setVrr" >&2
+    echo "${0} listGpus" >&2
 }
 
 _reconfigure_labwc() {
@@ -119,6 +120,26 @@ _set_vrr() {
     [ "$(batocera-settings-get display.vrr)" = "0" ] && vrr="no"
     sed -i "s|<adaptiveSync>[a-z]*</adaptiveSync>|<adaptiveSync>${vrr}</adaptiveSync>|" "${rc_xml}"
     _log "labwc adaptive sync: ${vrr}"
+}
+
+# one "<pci address> <name>" line per PCI graphics card, for the ES picker
+_list_gpus() {
+    local card dev pci vendor name
+
+    for card in /sys/class/drm/card*; do
+        case "${card##*/}" in *-*) continue ;; esac
+        dev=$(readlink -f "${card}/device")
+        [ "$(basename "$(readlink -f "${dev}/subsystem")")" = "pci" ] || continue
+        pci=$(basename "${dev}")
+        case "$(cat "${dev}/vendor")" in
+            0x10de) vendor="NVIDIA" ;;
+            0x8086) vendor="Intel" ;;
+            0x1002) vendor="AMD" ;;
+            *) vendor="" ;;
+        esac
+        name=$(lspci -mm -s "${pci}" 2>/dev/null | awk -F'"' '{ n = $6; if (match(n, /\[[^]]*\]/)) n = substr(n, RSTART + 1, RLENGTH - 2); print n }')
+        echo "${pci} ${vendor:+${vendor} }${name:-${pci}}"
+    done
 }
 
 # Extract output block for a specific screen
@@ -442,6 +463,10 @@ case "${ACTION_PRECHECK}" in
         ;;
     "setVrr")
         _set_vrr
+        exit 0
+        ;;
+    "listGpus")
+        _list_gpus
         exit 0
         ;;
 esac

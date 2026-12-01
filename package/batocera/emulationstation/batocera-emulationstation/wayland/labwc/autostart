@@ -31,4 +31,5 @@ test -e "/usr/share/labwc/autostart_${BATOCERA_MODEL}" && "/usr/share/labwc/auto
 
 # Now that we know the compositor is ready, launch our applications
 /usr/bin/batocera-mouse hide > /dev/null 2>&1
+[ -f /var/run/labwc-render.env ] && . /var/run/labwc-render.env
 /usr/bin/emulationstation-standalone > /dev/null 2>&1
