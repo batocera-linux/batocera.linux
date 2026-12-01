@@ -35,8 +35,7 @@ class Gaelco(Emulator):
 
     @property
     def handles_bezels(self) -> bool:
-        # the games run fullscreen on their own window; no decoration overlay
-        return True
+        return self.config.get_str('gaelco_aspect', '4:3') != '4:3'
 
     @cached_property
     def hotkeygen_context(self) -> HotkeysContext:
