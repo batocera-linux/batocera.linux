@@ -1,0 +1,6 @@
+config BR2_TOOLCHAIN_OPTIONAL_XPACK_RISCV_NONE_EMBED
+	bool "toolchain-optional-xpack-riscv-none-embed"
+	depends on BR2_HOSTARCH = "x86_64"
+	help
+	  xPack RISC-V none-embed GCC toolchain (8.3.0) used by
+	  Amlogic 2019 u-boot BL30. Provides the riscv-none-embed- prefix.

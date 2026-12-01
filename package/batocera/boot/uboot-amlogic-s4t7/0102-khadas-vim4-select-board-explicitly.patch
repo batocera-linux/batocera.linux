@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: retro98boy <retro98boy@qq.com>
+Date: Tue, 1 Dec 2026 20:42:46 +0800
+Subject: [PATCH] arm: meson: select the Khadas VIM4 board explicitly
+
+The VIM4 defconfig does not explicitly select KHADAS_VIM4 in the T7
+board choice. If another board is added before VIM4, Kconfig selects the
+first visible option by default. This selects the other board's target
+and compiles its code while retaining the VIM4 BL30 and device tree
+settings.
+
+Select KHADAS_VIM4 explicitly so the correct board code is compiled
+regardless of the order of the T7 board choices.
+---
+ board/khadas/defconfigs/kvim4_defconfig | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/board/khadas/defconfigs/kvim4_defconfig b/board/khadas/defconfigs/kvim4_defconfig
+--- a/board/khadas/defconfigs/kvim4_defconfig
++++ b/board/khadas/defconfigs/kvim4_defconfig
+@@ -8,6 +8,7 @@ CONFIG_DDR_FULL_FW=y
+ CONFIG_DDRFW_TYPE="lpddr4"
+ CONFIG_CHIPSET_NAME="a311d2"
+ CONFIG_BL30_SELECT="kvim4"
++CONFIG_KHADAS_VIM4=y
+ CONFIG_DEBUG_UART_BASE=0xfe078000
+ CONFIG_DEBUG_UART_CLOCK=24000000
+ CONFIG_ARMV8_CRYPTO=y

@@ -1,0 +1,6 @@
+config BR2_TOOLCHAIN_OPTIONAL_LINARO_AARCH64_ELF
+	bool "toolchain-optional-linaro-aarch64-elf"
+	depends on BR2_HOSTARCH = "x86_64"
+	help
+	  Linaro AArch64 ELF bare-metal toolchain (7.3.1) used by
+	  Amlogic 2019 u-boot. Provides the aarch64-elf- prefix.
