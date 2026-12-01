@@ -222,6 +222,39 @@ else
     fi
 fi
 
+# Clients render on the card picked in ES, or the Prime GPU, while labwc keeps the card that drives the display
+_find_card() {
+    for card in /sys/class/drm/card*; do
+        case "${card##*/}" in *-*) continue ;; esac
+        if [ "$(basename "$(readlink -f "$card/device")")" = "$1" ]; then
+            echo "${card##*/}"
+            return
+        fi
+    done
+}
+
+RENDER_ENV_FILE="/var/run/labwc-render.env"
+rm -f "$RENDER_ENV_FILE"
+RENDER_CARD=$(_find_card "$(batocera-settings-get display.gpu)")
+if [ -z "$RENDER_CARD" ] && [ -n "$SYSFS_ID" ]; then
+    RENDER_CARD=$(_find_card "$SYSFS_ID")
+fi
+
+if [ -n "$RENDER_CARD" ] && [ "$RENDER_CARD" != "$PRIMARY_CARD" ]; then
+    RENDER_DRIVER=$(basename "$(readlink -f "/sys/class/drm/$RENDER_CARD/device/driver")")
+    if [ "$RENDER_DRIVER" = "nvidia" ]; then
+        cat > "$RENDER_ENV_FILE" <<EOF
+export __NV_PRIME_RENDER_OFFLOAD=1
+export __VK_LAYER_NV_optimus=NVIDIA_only
+export __GLX_VENDOR_LIBRARY_NAME=nvidia
+export VDPAU_DRIVER=nvidia
+EOF
+    else
+        echo "export DRI_PRIME=pci-$(basename "$(readlink -f "/sys/class/drm/$RENDER_CARD/device")" | tr ':.' '__')" > "$RENDER_ENV_FILE"
+    fi
+    echo "  - [CLIENT RENDERER]   /dev/dri/${RENDER_CARD} [driver: ${RENDER_DRIVER}]" >> "$LOG_FILE"
+fi
+
 # Vulkan wlroots Compatibility Check
 VULKAN_SUPPORTED=false
 
