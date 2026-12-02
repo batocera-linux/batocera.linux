@@ -3,8 +3,8 @@
 # es-theme-carbon
 #
 ################################################################################
-# Version: Commits on Dec 1, 2026
-ES_THEME_CARBON_VERSION = 58399d91a3b46ef4b70919c9fcb9c10323d5a550
+# Version: Commits on Dec 2, 2026
+ES_THEME_CARBON_VERSION = 01490373475d1622e3fe90505cf294c0ad885976
 ES_THEME_CARBON_SITE = $(call github,fabricecaruso,es-theme-carbon,$(ES_THEME_CARBON_VERSION))
 
 define ES_THEME_CARBON_INSTALL_TARGET_CMDS
