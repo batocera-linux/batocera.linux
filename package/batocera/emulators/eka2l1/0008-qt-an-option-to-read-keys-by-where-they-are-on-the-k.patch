@@ -1,0 +1,148 @@
+From 1d2237d276303de181168b8bbc19080db143a4b6 Mon Sep 17 00:00:00 2001
+From: soaresden <soaresden@gmail.com>
+Date: Wed, 18 Nov 2026 22:34:02 +0100
+Subject: [PATCH 8/8] qt: an option to read keys by where they are on the keyboard
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+A pad turned into keyboard keys (evmapy on Batocera) sends the keys of a
+US keyboard. Under another layout (AZERTY), Qt gives other keys for them:
+the digits row is & é " ' ( and so on, so no digit reached the phone.
+With keys-by-position, on Linux, a key is the one of a US keyboard at its
+place (its native scan code), whatever the layout.
+
+Upstream: https://github.com/EKA2L1/EKA2L1/pull/1071
+---
+ src/emu/config/include/config/config.h    |  4 +++
+ src/emu/config/include/config/options.inl |  1 +
+ src/emu/qt/include/qt/displaywidget.h     |  7 +++++
+ src/emu/qt/src/displaywidget.cpp          | 34 ++++++++++++++++++++---
+ src/emu/qt/src/mainwindow.cpp             |  1 +
+ 5 files changed, 43 insertions(+), 4 deletions(-)
+
+diff --git a/src/emu/config/include/config/config.h b/src/emu/config/include/config/config.h
+index d56a905d7..edaf8c291 100644
+--- a/src/emu/config/include/config/config.h
++++ b/src/emu/config/include/config/config.h
+@@ -190,6 +190,10 @@ namespace eka2l1::config {
+         bool background_image_follow_rotation{ false };
+         int screen_scale_ratio{ 100 };
+ 
++        // Keys read by where they are on the keyboard, as on a US one (Linux), whatever the layout: for a
++        // pad turned into key presses
++        bool keys_by_position{ false };
++
+         std::string current_mmc_id;
+ 
+         void serialize(const bool with_bindings = true);
+diff --git a/src/emu/config/include/config/options.inl b/src/emu/config/include/config/options.inl
+index 7a6bc94f0..bc85dca65 100644
+--- a/src/emu/config/include/config/options.inl
++++ b/src/emu/config/include/config/options.inl
+@@ -78,6 +78,7 @@ OPTION(background-image-opacity, background_image_opacity, 255)
+ OPTION(background-image-keep-aspect, background_image_keep_aspect, false)
+ OPTION(background-image-follow-rotation, background_image_follow_rotation, false)
+ OPTION(screen-scale-ratio, screen_scale_ratio, 100)
++OPTION(keys-by-position, keys_by_position, false)
+ OPTION(enable-hw-gles1, enable_hw_gles1, true)
+ OPTION(log-filter, log_filter, DEFAULT_LOG_FILTERING)
+ OPTION(hide-system-apps, hide_system_apps, true)
+diff --git a/src/emu/qt/include/qt/displaywidget.h b/src/emu/qt/include/qt/displaywidget.h
+index 09ad96d88..6ea8ea93d 100644
+--- a/src/emu/qt/include/qt/displaywidget.h
++++ b/src/emu/qt/include/qt/displaywidget.h
+@@ -35,6 +35,9 @@ private:
+     std::array<int, eka2l1::MAX_SYMBIAN_SUPPORTED_POINTERS> active_pointers_;
+     void *userdata_;
+     std::set<int> pressed_keys_;
++    bool keys_by_position_ = false;
++
++    int key_of(const QKeyEvent *event) const;
+ 
+     void reset_active_pointers();
+ 
+@@ -70,6 +73,10 @@ public:
+         return nullptr;
+     }
+ 
++    void set_keys_by_position(const bool by_position) {
++        keys_by_position_ = by_position;
++    }
++
+     void keyPressEvent(QKeyEvent *event) override;
+     void keyReleaseEvent(QKeyEvent *event) override;
+     void mousePressEvent(QMouseEvent *event) override;
+diff --git a/src/emu/qt/src/displaywidget.cpp b/src/emu/qt/src/displaywidget.cpp
+index ebd82799e..a9cc66b3a 100644
+--- a/src/emu/qt/src/displaywidget.cpp
++++ b/src/emu/qt/src/displaywidget.cpp
+@@ -174,14 +174,39 @@ bool display_widget::cursor_visiblity() {
+     return true;
+ }
+ 
++int display_widget::key_of(const QKeyEvent *event) const {
++#if !(defined(WIN32) || defined(__APPLE__) || defined(__HAIKU__))
++    if (keys_by_position_) {
++        // The key of a US keyboard at each Linux key code, for the keys a layout changes
++        static const int us_keys[] = {
++            0, 0, Qt::Key_1, Qt::Key_2, Qt::Key_3, Qt::Key_4, Qt::Key_5, Qt::Key_6, Qt::Key_7, Qt::Key_8,
++            Qt::Key_9, Qt::Key_0, Qt::Key_Minus, Qt::Key_Equal, 0, 0, Qt::Key_Q, Qt::Key_W, Qt::Key_E, Qt::Key_R,
++            Qt::Key_T, Qt::Key_Y, Qt::Key_U, Qt::Key_I, Qt::Key_O, Qt::Key_P, Qt::Key_BracketLeft, Qt::Key_BracketRight, 0, 0,
++            Qt::Key_A, Qt::Key_S, Qt::Key_D, Qt::Key_F, Qt::Key_G, Qt::Key_H, Qt::Key_J, Qt::Key_K, Qt::Key_L, Qt::Key_Semicolon,
++            Qt::Key_Apostrophe, Qt::Key_QuoteLeft, 0, Qt::Key_Backslash, Qt::Key_Z, Qt::Key_X, Qt::Key_C, Qt::Key_V, Qt::Key_B, Qt::Key_N,
++            Qt::Key_M, Qt::Key_Comma, Qt::Key_Period, Qt::Key_Slash
++        };
++
++        // X11 and Wayland key codes are the Linux ones plus 8
++        const quint32 code = event->nativeScanCode();
++        if ((code >= 8) && ((code - 8) < (sizeof(us_keys) / sizeof(us_keys[0]))) && us_keys[code - 8]) {
++            return us_keys[code - 8];
++        }
++    }
++#endif
++
++    return event->key();
++}
++
+ void display_widget::keyPressEvent(QKeyEvent *event) {
+     if (event->isAutoRepeat()) {
+         return;
+     }
+ 
++    const int key = key_of(event);
+     if (button_pressed) {
+-        pressed_keys_.insert(event->key());
+-        button_pressed(userdata_, event->key());
++        pressed_keys_.insert(key);
++        button_pressed(userdata_, key);
+     }
+ }
+ 
+@@ -190,8 +215,9 @@ void display_widget::keyReleaseEvent(QKeyEvent *event) {
+         return;
+     }
+ 
+-    if (pressed_keys_.erase(event->key()) && button_released) {
+-        button_released(userdata_, event->key());
++    const int key = key_of(event);
++    if (pressed_keys_.erase(key) && button_released) {
++        button_released(userdata_, key);
+     }
+ }
+ 
+diff --git a/src/emu/qt/src/mainwindow.cpp b/src/emu/qt/src/mainwindow.cpp
+index a9251de65..17e7b987d 100644
+--- a/src/emu/qt/src/mainwindow.cpp
++++ b/src/emu/qt/src/mainwindow.cpp
+@@ -348,6 +348,7 @@ main_window::main_window(QApplication &application, QWidget *parent, eka2l1::des
+     displayer_->setVisible(false);
+ 
+     ui_->layout_main->addWidget(displayer_);
++    displayer_->set_keys_by_position(emulator_state_.conf.keys_by_position);
+ 
+     recent_mount_folder_menu_ = new QMenu(this);
+ 
+-- 
+2.53.0
+
