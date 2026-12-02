@@ -96,6 +96,19 @@ case "$1" in
                     else
                         printf 'Section "ServerFlags"\n    Option "AutoBindGPU" "false"\nEndSection\n' > "$xorg_nvidia_conf"
                         echo "X11: no screen on NVIDIA, leaving its outputs unbound" >> "$nvidia_log"
+                        # nothing probes an unbound card, so a screen plugged into it raises no event for the screen checker
+                        nvidia_pci=$(echo "$gpu_name" | awk '{print $1}')
+                        [ -x /usr/bin/Xorg ] && (
+                            while grep -q "AutoBindGPU" "$xorg_nvidia_conf" 2>/dev/null; do
+                                for status in /sys/class/drm/card*-*/status; do
+                                    card=${status#/sys/class/drm/}
+                                    readlink -f "/sys/class/drm/${card%%-*}/device" | grep -q "$nvidia_pci" || continue
+                                    echo detect > "$status"
+                                    grep -q "^connected" "$status" && /usr/bin/batocera-switch-screen-checker
+                                done
+                                sleep 2
+                            done
+                        ) </dev/null >/dev/null 2>&1 &
                     fi
                 fi
             elif [ "$nvidia_prime" = "true" ]; then
