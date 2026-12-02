@@ -1,0 +1,20 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Subject: [PATCH] cmake: make the pk3 targets depend on revision_check
+
+The pk3 rules depend on the generated gitinfo.h file but not on the
+target that writes it, so a parallel Makefile build can fail with
+"No rule to make target gitinfo.h".
+---
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index b57379753..69e82ed07 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -184,6 +184,8 @@ function( add_pk3 PK3_NAME )
+ 		COMMAND ${CMAKE_COMMAND} -E touch ${CMAKE_SOURCE_DIR}/tools/zipdir.py
+ 		DEPENDS ${ZDOOM_OUTPUT_DIR}/${PK3_NAME}
+ 		SOURCES ${PK3_SRCS})
++	# the pk3 rule needs gitinfo.h, which revision_check generates
++	add_dependencies(${PK3_TARGET} revision_check)
+ 
+ 	# Phase 3: Assign source files to a nice folder structure in the IDE
+ 	assort_pk3_source_folder("Source Files" ${ARGN})

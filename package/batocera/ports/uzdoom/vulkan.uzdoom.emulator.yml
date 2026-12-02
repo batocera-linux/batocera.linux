@@ -1,0 +1,8 @@
+custom_features:
+  uz_api:
+    prompt: GRAPHICS API
+    description: Choose which graphics API library to use.
+    choices:
+      OpenGL ES (Default): 0
+      Vulkan: 1
+    before: uz_vsync

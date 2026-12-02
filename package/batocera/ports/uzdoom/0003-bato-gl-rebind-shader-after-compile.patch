@@ -1,0 +1,21 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Subject: [PATCH] gl: rebind the active shader after compiling one
+
+FShader::Load ends with glUseProgram(0) but FShaderManager keeps its
+mActiveShader, so a map that only uses that shader draws with no program
+and the 3D view stays black.
+---
+--- a/src/common/rendering/gl/gl_shader.cpp
++++ b/src/common/rendering/gl/gl_shader.cpp
+@@ -864,7 +864,10 @@
+ 
+ bool FShaderManager::CompileNextShader()
+ {
+-	if (mPassShaders[mCompilePass]->CompileNextShader())
++	bool done = mPassShaders[mCompilePass]->CompileNextShader();
++	// FShader::Load ends with glUseProgram(0), so the cached active shader is stale
++	mActiveShader = nullptr;
++	if (done)
+ 	{
+ 		mCompilePass++;
+ 		if (mCompilePass >= MAX_PASS_TYPES)
