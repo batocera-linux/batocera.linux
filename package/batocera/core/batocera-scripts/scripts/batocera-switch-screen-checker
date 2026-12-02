@@ -45,6 +45,23 @@ _restore_resolutions() {
     done
 }
 
+# NVIDIA cannot draw another card's outputs, labwc-launch picks its card again on a restart
+_labwc_needs_restart() {
+    local pid comp output card
+    pid=$(pidof -s labwc) || return 1
+    comp=$(tr '\0' '\n' < "/proc/${pid}/environ" | sed -n 's|^WLR_DRM_DEVICES=/dev/dri/\([^:]*\).*|\1|p')
+    [ -n "${comp}" ] || return 1
+    [ "$(basename "$(readlink -f "/sys/class/drm/${comp}/device/driver")")" = "nvidia" ] || return 1
+    for output in $1; do
+        for card in /sys/class/drm/card*-"${output}"; do
+            [ -e "${card}" ] || continue
+            card=$(basename "${card}")
+            [ "${card%%-*}" != "${comp}" ] && return 0
+        done
+    done
+    return 1
+}
+
 case "$1" in
     "--init")
         export XDG_RUNTIME_DIR=/var/run
@@ -152,6 +169,13 @@ case "$1" in
 	    if test "${NDELTAANY}" -eq 1
 	    then
 		echo "${DELTANEW}" > "${QUERY_FILE_AUTO}"
+	    fi
+
+	    if [ -n "${DELTANEW}" ] && _labwc_needs_restart "${DELTANEW}"; then
+	        echo "Checker: ${DELTANEW} is on another card than labwc's NVIDIA card, restarting labwc." >> "$LOG"
+	        # udev runs us without PATH, give the new session the one it gets at boot
+	        PATH=/sbin:/usr/sbin:/bin:/usr/bin setsid /etc/init.d/S31emulationstation restart </dev/null >/dev/null 2>&1 &
+	        exit 0
 	    fi
 
 	    echo "Checker: Sending quit command to EmulationStation for display restart." >> "$LOG"

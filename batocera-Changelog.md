@@ -61,6 +61,7 @@
 - Lenovo Legion Go S controller LEDs stayed dark after boot until the controller settings were opened
 - Libretro-Gambatte could not load older save states (e.g. from RomM / EmulatorJS)
 - Multi-GPU PCs on Wayland with screens on both an NVIDIA GPU and another card left the other card's screens black
+- Multi-GPU PCs on Wayland booted with only an NVIDIA screen left a screen plugged into the other card black
 - Namco System 246/256 fighting games such as Soul Calibur and Tekken triggered a second action button along with Guard
 - PPSSPP exit hotkey did nothing when no controller was connected
 - Qualcomm devices crashed recording 720p video with the hardware encoder
