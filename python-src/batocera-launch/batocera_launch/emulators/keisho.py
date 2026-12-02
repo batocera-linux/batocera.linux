@@ -498,6 +498,7 @@ class Keisho(Emulator):
             ],
             env={
                 'SDL_JOYSTICK_HIDAPI': '0',
+                'SDL_VIDEODRIVER': 'wayland' if self.wayland_session else 'x11',
                 'XDG_CONFIG_HOME': self.config_dir.parent,
             },
         )
