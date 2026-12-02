@@ -18,7 +18,9 @@ export HOME=/userdata/system
 if [ -z "$WAYLAND_DISPLAY" ] && which picom > /dev/null 2>&1; then
     if ! pgrep -x picom > /dev/null; then
         echo "Standalone: Starting Picom compositor for transparent overlays..." >> "$log"
-        picom -b --config /etc/xdg/picom/picom.conf >> "$log" 2>&1
+        # the compositor stays on the GPU driving the screen, PRIME offload is for ES and games
+        env -u __NV_PRIME_RENDER_OFFLOAD -u __GLX_VENDOR_LIBRARY_NAME -u __VK_LAYER_NV_optimus -u DRI_PRIME \
+            picom -b --config /etc/xdg/picom/picom.conf >> "$log" 2>&1
     else
         echo "Standalone: Picom compositor is already running." >> "$log"
     fi

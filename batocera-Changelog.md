@@ -45,6 +45,7 @@
 - Automatic partition resize failed when the share partition already filled the disk
 - AYN Odin could reboot instead of powering off
 - Azahar could not load newly created save states
+- Black screen on X11 with NVIDIA Optimus and other PRIME setups, the compositor ran on the offload GPU
 - Cemu game profiles, Wii U system fonts and UI translations were not loaded
 - Chronic Concepts Insert Coin Cube was sometimes not configured after being plugged in
 - Collective Minds PS4 Chat Boost keyboard input was ignored and the device was seen as a joystick
