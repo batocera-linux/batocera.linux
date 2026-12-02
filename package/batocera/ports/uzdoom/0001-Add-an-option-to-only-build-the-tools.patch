@@ -1,9 +1,9 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 1ba030a..1ec2a87 100644
+index b57379753..fab5d4c6b 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -58,6 +58,8 @@ list( APPEND CMAKE_MODULE_PATH ${CMAKE_SOURCE_DIR}/cmake )
- include( FindPackageHandleStandardArgs )
+@@ -97,6 +97,8 @@ include( FindPackageHandleStandardArgs )
+ include( CheckSourceCompiles )
  
  # Support cross compiling
 +option(TOOLS_ONLY "Only build the tools, not uzdoom itself (useful for cross-compiling)" OFF)
@@ -11,7 +11,7 @@ index 1ba030a..1ec2a87 100644
  option( FORCE_CROSSCOMPILE "Turn on cross compiling." NO )
  if( FORCE_CROSSCOMPILE )
  	set( CMAKE_CROSSCOMPILING TRUE )
-@@ -253,7 +255,9 @@ endmacro()
+@@ -295,7 +297,9 @@ endmacro()
  option( NO_OPENAL "Disable OpenAL sound support" OFF )
  
  find_package( BZip2 )
@@ -22,9 +22,9 @@ index 1ba030a..1ec2a87 100644
  
  include( FindPkgConfig )
  if( PkgConfig_FOUND )
-@@ -402,37 +406,39 @@ option(FORCE_INTERNAL_BZIP2 "Use internal bzip2")
- option(FORCE_INTERNAL_CPPDAP "Use internal cppdap" ON)
- option(FORCE_INTERNAL_WEBP "Use internal webp" ON)
+@@ -503,37 +507,39 @@ elseif(GIT_FOUND)
+ 	endforeach()
+ endif()
  
 -if (HAVE_VULKAN)
 -	add_subdirectory( libraries/ZVulkan )
@@ -92,7 +92,7 @@ index 1ba030a..1ec2a87 100644
  endif()
  
  if( BZIP2_FOUND AND NOT FORCE_INTERNAL_BZIP2 )
-@@ -445,31 +451,33 @@ else()
+@@ -546,31 +552,33 @@ else()
  	set( BZIP2_LIBRARY bz2 )
  endif()
  
@@ -149,7 +149,7 @@ index 1ba030a..1ec2a87 100644
  
  set( LZMA_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/libraries/lzma/C" )
  
-@@ -480,26 +488,40 @@ if( NOT CMAKE_CROSSCOMPILING )
+@@ -585,26 +593,40 @@ if( NOT CMAKE_CROSSCOMPILING )
  endif()
  
  # Install the entire docs directory in the distributed zip package

@@ -1,0 +1,18 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Subject: [PATCH] cmake: include CMakePushCheckState
+
+cmake_push_check_state is only defined when FindBZip2 found bzip2,
+so a host build without bzip2 fails to configure.
+---
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index b57379753..d33eaa6b1 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -95,6 +95,7 @@ find_package(Python3 3.6 REQUIRED)
+ list( APPEND CMAKE_MODULE_PATH ${CMAKE_SOURCE_DIR}/cmake )
+ include( FindPackageHandleStandardArgs )
+ include( CheckSourceCompiles )
++include( CMakePushCheckState )
+ 
+ # Support cross compiling
+ option( FORCE_CROSSCOMPILE "Turn on cross compiling." NO )

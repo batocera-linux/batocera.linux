@@ -83,6 +83,7 @@
 - System upgrades deleted preshare.sh, postshare.sh and network-connman.config from the boot partition
 - The boot logo was cropped on ultra-wide screens
 - The netplay password was shown in the batocera-launch debug log
+- UZDoom showed a black screen in some maps with OpenGL
 - UZDoom wrote no log file and failed to start on GLES-only GPUs (PowerVR)
 - Visual Pinball on Wayland (labwc): the playfield lost keyboard and controller focus to the backglass and needed alt-tab, and the score view was not placed on the third screen
 - Wayland (labwc): a second screen was not placed beside the first unless a display position was set
@@ -140,6 +141,7 @@
 - ShadPS4 to v.0.21.0
 - Snes9x to Sep 24, 2026 build
 - TIC-80 to v1.4.1
+- UZDoom to Nov 30, 2026 build, with OpenGL ES on x86
 - Visual Pinball to Nov 25, 2026 build
 - Vita3k to Nov 19, 2026 build
 - Xash3D-FWGS (Half-Life engine) HLSDK mobile_hacks to Nov 7, 2026 build
