@@ -240,12 +240,10 @@ class UZDoom(Emulator):
         uzdoom_api = self.config.get_str('uz_api', '0')
         arch_path = BATOCERA_SHARE_DIR / 'batocera.arch'
 
-        # "OpenGL" (0) means the native OpenGLES backend (2) on non-x86_64,
-        # where that's the only backend actually built (see HAVE_GLES2 in
-        # uzdoom.mk); real desktop OpenGL only exists on x86_64.
+        # the default (0) is OpenGL ES off x86, where only GLES drivers ship
         if uzdoom_api == '0' and arch_path.exists():
             arch = arch_path.read_text().strip()
-            if arch != 'x86_64':
+            if not arch.startswith('x86'):
                 uzdoom_api = '2'
 
         # without gl_es SDL asks for desktop GL, which GLES-only stacks (PowerVR) lack
