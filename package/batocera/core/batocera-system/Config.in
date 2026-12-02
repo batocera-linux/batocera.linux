@@ -1836,6 +1836,9 @@ config BR2_PACKAGE_BATOCERA_CONSOLE_SYSTEMS
 	# Gaelco PC-based arcade
 	select BR2_PACKAGE_GAELCO_LOADER    if BR2_PACKAGE_BATOCERA_TARGET_X86_64_ANY
 
+	# Raw Thrills PC-based arcade
+	select BR2_PACKAGE_OPENRAVEN    if BR2_PACKAGE_BATOCERA_TARGET_X86_64_ANY
+
 	# PlayStation-based arcade
 	select BR2_PACKAGE_ARCADEDUCK    if (BR2_PACKAGE_BATOCERA_TARGET_X86_64_ANY || BR2_aarch64) && \
 	                                    BR2_PACKAGE_BATOCERA_GLES3 && \

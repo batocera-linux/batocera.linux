@@ -1,0 +1,304 @@
+shared_features:
+  - powermode
+  - cpucluster
+  - tdp
+  - platformprofile
+  - videomode
+  - use_guns
+file_extensions:
+  - game
+  - squashfs
+systems:
+  - name: rawthrills
+    custom_features:
+      openraven_preset:
+        group: GRAPHICS
+        prompt: GRAPHICS PRESET
+        description: Engine quality settings. Low for integrated graphics, Handheld for 800p handhelds, Max for fast graphics cards.
+        choices:
+          Low: low
+          Handheld: deck
+          Medium (Default): medium
+          Max: max
+      openraven_upscaler:
+        group: GRAPHICS
+        prompt: UPSCALER
+        description: FSR 2 upscales and smooths edges. Automatic follows the graphics preset.
+        choices:
+          'Off': 'off'
+          FSR 2: fsr2
+      openraven_fsr_quality:
+        group: GRAPHICS
+        prompt: FSR 2 MODE
+        description: How much smaller than the screen the game is drawn before FSR 2 upscales it. Automatic follows the graphics preset.
+        choices:
+          Native (100%): native
+          Quality (67%): quality
+          Balanced (59%): balanced
+          Performance (50%): performance
+          Ultra Performance (33%): ultra
+      openraven_fsr_sharpness:
+        group: GRAPHICS
+        prompt: FSR 2 SHARPNESS
+        description: Sharpening applied after FSR 2.
+        choices:
+          'Off': 0
+          Low: 0.15
+          Medium (Default): 0.3
+          High: 0.5
+          Very High: 0.8
+      openraven_smaa:
+        group: GRAPHICS
+        prompt: SMAA
+        description: Sharp edge smoothing.
+        choices:
+          Off (Default): 0
+          'On': 1
+      openraven_frame_gen:
+        group: GRAPHICS
+        prompt: FRAME GENERATION
+        description: Adds generated frames only when the game falls below the screen's refresh rate.
+        choices:
+          Off (Default): 'off'
+          2x: 2x
+          3x: 3x
+          4x: 4x
+      openraven_fg_mode:
+        group: GRAPHICS
+        prompt: FRAME GENERATION MODE
+        description: Interpolate gives the best picture with about one frame more lag. Extrapolate adds no lag.
+        choices:
+          Interpolate (Default): interpolate
+          Extrapolate: extrapolate
+      openraven_vsync:
+        group: GRAPHICS
+        prompt: VSYNC
+        description: Sync to the screen to stop tearing. Adaptive only tears when a frame is late.
+        choices:
+          'Off': 0
+          On (Default): 1
+          Adaptive: adaptive
+      openraven_fps_cap:
+        group: GRAPHICS
+        prompt: FPS LIMIT
+        description: Caps the frame rate. Game speed is unaffected. Automatic follows the graphics preset.
+        choices:
+          'Off': 0
+          '30': 30
+          '40': 40
+          '60': 60
+          '90': 90
+          '120': 120
+          '144': 144
+      openraven_hor_plus:
+        group: GRAPHICS
+        prompt: WIDESCREEN FIX
+        description: Keeps the correct proportions on any screen shape.
+        choices:
+          'Off': 0
+          On (Default): 1
+      openraven_fov:
+        group: GRAPHICS
+        prompt: FIELD OF VIEW
+        description: Arcade is the original view. Higher values show more of the scene.
+        choices:
+          Narrower: 0.9
+          Arcade (Default): 1
+          Wide: 1.1
+          Wider: 1.2
+          Widest: 1.4
+      openraven_show_fps:
+        group: GRAPHICS
+        prompt: SHOW FPS
+        description: Frame rate counter in the corner.
+        choices:
+          Off (Default): 0
+          'On': 1
+      openraven_hdr:
+        group: HDR
+        prompt: HDR
+        description: HDR10 picture. Needs an HDR screen and HDR turned on in System Settings > Hardware, which only shows with an HDR screen and applies after a restart.
+        choices:
+          Off (Default): 0
+          'On': 1
+      openraven_hdr_peak:
+        group: HDR
+        prompt: HDR PEAK BRIGHTNESS
+        description: With HDR on, your screen's peak brightness in nits. Highlights never go above it.
+        choices:
+          '400': 400
+          '600': 600
+          '800': 800
+          1000 (Default): 1000
+          '1500': 1500
+          '2000': 2000
+          '4000': 4000
+      openraven_hdr_paperwhite:
+        group: HDR
+        prompt: HDR PAPER WHITE
+        description: With HDR on, the brightness of menus, HUD and mid-tones in nits. 203 is the HDR standard; raise it in a bright room.
+        choices:
+          '80': 80
+          '100': 100
+          '150': 150
+          203 (Default): 203
+          '250': 250
+          '300': 300
+      openraven_hdr_highlights:
+        group: HDR
+        prompt: HDR HIGHLIGHTS
+        description: With HDR on, how far fire, sun and flashes go above white. 0.5 is the game's own curve, 0 looks like SDR.
+        choices:
+          '0': 0
+          '0.25': 0.25
+          0.5 (Default): 0.5
+          '0.75': 0.75
+          '1.0': 1.0
+      openraven_volume:
+        group: AUDIO
+        prompt: VOLUME BOOST
+        description: Raises the game's sound above the cabinet's own volume settings.
+        choices:
+          100% (Default): 100%
+          125%: 125%
+          150%: 150%
+          200%: 200%
+          250%: 250%
+          300%: 300%
+      openraven_players:
+        group: CABINET
+        prompt: CABINET
+        description: The original 2-player cabinet, or the 4-player cabinet shown on one screen.
+        choices:
+          2 Players (Default): 2
+          4 Players: 4
+      openraven_wide4:
+        group: CABINET
+        prompt: 4-PLAYER PICTURE
+        description: Hybrid shows menus once, missions full screen and 16:9 cutscenes. Side by side shows both cabinet screens at 32:9.
+        choices:
+          Hybrid (Default): hybrid
+          Side by Side: 1
+          Squeezed: 0
+      openraven_freeplay:
+        group: CABINET
+        prompt: FREE PLAY
+        description: Start without coins. Off makes Select insert a coin.
+        choices:
+          'Off': 0
+          On (Default): 1
+      openraven_skip_boot:
+        group: CABINET
+        prompt: SKIP BOOT CHECKS
+        description: Skips the cabinet's file test and gun calibration at start.
+        choices:
+          'Off': 0
+          On (Default): 1
+      openraven_aim:
+        group: CONTROLS
+        prompt: STICK AIMING
+        description: Move the crosshair with the stick like a cursor, or point it straight at the stick's position on screen.
+        choices:
+          Cursor (Default): cursor
+          Absolute: abs
+      openraven_stick_speed:
+        group: CONTROLS
+        prompt: STICK AIM SPEED
+        description: How fast the crosshair moves at full stick tilt with cursor aiming.
+        choices:
+          Slow: 0.15
+          Normal (Default): 0.25
+          Fast: 0.4
+          Very Fast: 0.6
+      openraven_mouse:
+        group: CONTROLS
+        prompt: MOUSE AIM
+        description: Player 1 mouse. Pointer aims where the mouse points, relative moves the aim like a camera. Off with light guns.
+        choices:
+          'Off': 0
+          Pointer (Default): screen
+          Relative: relative
+      openraven_coop:
+        group: ONLINE CO-OP
+        prompt: ONLINE CO-OP
+        description: Play together over the network, up to 4 machines each with the game. Host opens a session, Join connects to a host. The F1 menu's Coop tab shows the address to give your friends.
+        choices:
+          Off (Default): 'off'
+          Host: host
+          Join: join
+      openraven_coop_address:
+        group: ONLINE CO-OP
+        prompt: HOST ADDRESS
+        description: Join only. The host's home network or internet address, e.g. 192.168.1.20 or 203.0.113.5:27501.
+        preset: input
+      openraven_coop_players:
+        group: ONLINE CO-OP
+        prompt: MACHINES
+        description: Host only. Number of machines in the session, this one included. The game starts when all are in.
+        choices:
+          2 (Default): 2
+          '3': 3
+          '4': 4
+      openraven_coop_port:
+        group: ONLINE CO-OP
+        prompt: PORT
+        description: UDP port. The host's router must pass it to the host; joiners use the same number.
+        choices:
+          27500 (Default): 27500
+          '27501': 27501
+          '27502': 27502
+          '27503': 27503
+          '27504': 27504
+          '27505': 27505
+      openraven_coop_delay:
+        group: ONLINE CO-OP
+        prompt: INPUT DELAY
+        description: Host only. Frames from a button press to the game reacting, so every machine has it in time. 1-2 at home, 3-4 over the internet.
+        choices:
+          '1': 1
+          '2': 2
+          3 (Default): 3
+          '4': 4
+          '5': 5
+          '6': 6
+      openraven_coop_upnp:
+        group: ONLINE CO-OP
+        prompt: AUTO PORT FORWARDING
+        description: Host only. Asks the router to open the port by itself (UPnP).
+        choices:
+          'Off': 0
+          On (Default): 1
+      openraven_stream:
+        group: BROWSER STREAM
+        prompt: BROWSER STREAM
+        description: Friends open a link in a web browser to watch, hear and play as players 2-4 with their mouse, keyboard or pad. Only this machine needs the game. Not together with online co-op. The F1 menu's Coop tab shows the links.
+        choices:
+          Off (Default): 0
+          'On': 1
+      openraven_stream_port:
+        group: BROWSER STREAM
+        prompt: STREAM PORT
+        description: TCP port of the stream page. Over the internet the router must pass it to this machine.
+        choices:
+          27600 (Default): 27600
+          '27601': 27601
+          '27602': 27602
+          '27603': 27603
+      openraven_stream_kbps:
+        group: BROWSER STREAM
+        prompt: STREAM QUALITY
+        description: Video bit rate. Lower it if friends' picture stutters on a slow connection.
+        choices:
+          3 Mbit/s: 3000
+          5 Mbit/s: 5000
+          8 Mbit/s (Default): 8000
+          12 Mbit/s: 12000
+      openraven_stream_encoder:
+        group: BROWSER STREAM
+        prompt: VIDEO ENCODER
+        description: Automatic uses the graphics card's own encoder, then software.
+        choices:
+          NVIDIA: nvidia
+          AMD: amd
+          Intel: intel
+          Software: software

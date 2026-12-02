@@ -54,6 +54,7 @@ _ARCADE_SYSTEMS: Final = {
     'namco2x6',
     'namco22',
     'chihiro',
+    'rawthrills',
     'zn1',
     'zn2',
     'namco11',
