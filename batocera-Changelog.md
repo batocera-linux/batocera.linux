@@ -85,6 +85,7 @@
 - Wayland (labwc): the resolution limit was lost when a screen dropped and came back
 - Wayland (labwc): with several screens, EmulationStation and the Visual Pinball windows were offset or shrunk on their screen when the mouse pointer was on another smaller screen
 - Windows: .NET 5+ games (such as Celeste64) closed at start with WINE Proton and WINE TKG
+- X11: EmulationStation did not start on NVIDIA PRIME setups with a screen on each GPU
 - Windows: 32-bit games did not start on Wayland builds with the virtual desktop off
 - Windows: new WINE Proton prefixes asked to download WINE Mono
 - Windows: the FPS limiter option had no effect on DXVK games
