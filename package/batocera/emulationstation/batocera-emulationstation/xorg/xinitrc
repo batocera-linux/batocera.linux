@@ -84,4 +84,13 @@ if [ -f "/var/tmp/intel.prime" ]; then
     fi
 fi
 
+# the NVIDIA X driver bypasses DRM, so its screens raise no hotplug event for the screen checker until probed
+if grep -q "PrimaryGPU" /etc/X11/xorg.conf.d/30-nvidia-prime.conf 2>/dev/null; then
+    nvidia_probe='for s in /sys/class/drm/card*-*/status; do c=${s#/sys/class/drm/}; [ "$(basename "$(readlink -f /sys/class/drm/${c%%-*}/device/driver)")" = nvidia ] && echo detect > "$s"; done'
+    stdbuf -oL xev -root -event randr | awk -v init="$(xrandr | awk '/ (dis)?connected/ { print $1 " " $2 }')" -v probe="$nvidia_probe" '
+        BEGIN { n = split(init, l, "\n"); for (i = 1; i <= n; i++) { split(l[i], f, " "); s[f[1]] = (f[2] == "connected") ? "RR_Connected," : "RR_Disconnected," } }
+        /^    output / { o = $2; sub(",$", "", o) }
+        /^    connection RR_/ { if (s[o] != $2) { s[o] = $2; system(probe) } }' &
+fi
+
 openbox --config-file /etc/openbox/rc.xml --startup "emulationstation-standalone"

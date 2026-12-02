@@ -19,6 +19,7 @@ export DISPLAY=$(getLocalXDisplay)
 STATUS_FILE="/var/run/batocera-switch-screen-checker-status"
 QUERY_FILE_AUTO="/var/run/batocera-switch-screen-checker-query-auto"
 QUERY_FILE_FORCE="/var/run/batocera-switch-screen-checker-query-force"
+XORG_RESTART="/var/run/batocera-switch-screen-xorg-restart"
 
 _wait_for_emulationstation() {
     local timeout=3; local waited=0
@@ -58,6 +59,20 @@ _labwc_needs_restart() {
             card=$(basename "${card}")
             [ "${card%%-*}" != "${comp}" ] && return 0
         done
+    done
+    return 1
+}
+
+# with no screen on NVIDIA at boot X leaves it unbound, so a screen plugged into it never shows up
+_xorg_needs_restart() {
+    local status card
+    [ "$(batocera-resolution getDisplayComp)" = "labwc" ] && return 1
+    grep -q "AutoBindGPU" /etc/X11/xorg.conf.d/30-nvidia-prime.conf 2>/dev/null || return 1
+    for status in /sys/class/drm/card*-*/status; do
+        grep -q "^connected" "${status}" 2>/dev/null || continue
+        card=${status#/sys/class/drm/}
+        card=${card%%-*}
+        [ "$(basename "$(readlink -f "/sys/class/drm/${card}/device/driver")")" = "nvidia" ] && return 0
     done
     return 1
 }
@@ -135,6 +150,9 @@ case "$1" in
             exit 0
         fi
 
+        # X is already being restarted for a screen on NVIDIA
+        [ -e "${XORG_RESTART}" ] && exit 0
+
         # Debounce lock to avoid multiple udev triggers
         if ! mkdir "${DEBOUNCE_LOCK}"; then
             touch "${DEBOUNCE_PENDING}"
@@ -147,6 +165,23 @@ case "$1" in
             rmdir "${DEBOUNCE_LOCK}"
             exit 1
         fi
+
+	if _xorg_needs_restart; then
+	    echo "Checker: a screen was plugged into the unbound NVIDIA GPU, restarting X with NVIDIA as the primary GPU." >> "$LOG"
+	    touch "${XORG_RESTART}"
+	    # udev runs us without PATH, give the new session the one it gets at boot
+	    (
+	        export PATH=/sbin:/usr/sbin:/bin:/usr/bin
+	        unset DISPLAY
+	        /etc/init.d/S31emulationstation stop
+	        timeout 10 sh -c 'while pidof X >/dev/null; do sleep 0.2; done'
+	        echo "Checker: X stopped after ${SECONDS}s" >> "$LOG"
+	        /etc/init.d/S24checkprime start
+	        /etc/init.d/S31emulationstation start
+	        rm -f "${XORG_RESTART}"
+	    ) </dev/null >/dev/null 2>&1 &
+	    exit 0
+	fi
 
 	# a screen in standby drops out for a while, keep the last list so that its return is no change
 	test -z "$(batocera-resolution listOutputs)" && exit 0
