@@ -1,0 +1,6 @@
+config BR2_PACKAGE_UBOOT_AMLOGIC_S4T7
+	bool "uboot-amlogic-s4t7"
+	help
+	  Build U-Boot for Khadas VIM4 and other Amlogic S4/T7 boards
+	  configured in the package makefile. Uses the Amlogic 2019
+	  vendor U-Boot tree and the meson-s4t7 FIP scripts.

@@ -1,0 +1,154 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: retro98boy <retro98boy@qq.com>
+Subject: [PATCH] drm/meson: support high OSD addresses on Amlogic T7
+
+Amlogic T7 can scan out linear OSD buffers above 4 GiB. The default
+32-bit DMA mask sends these imports through SWIOTLB, which rejects
+segments above its 256 KiB limit. The kernel reports:
+
+  meson-drm ff000000.vpu: swiotlb buffer is full (sz: 2097152 bytes),
+  total 32768 (slots), used 0 (slots)
+
+The import failure prevents direct scanout of the affected buffers.
+Compositors can fall back to an extra GPU composition pass. Repeated
+import attempts and kernel logging also add CPU overhead.
+
+Address holes can place RAM above the 8 GiB physical address boundary.
+Use a 34-bit streaming DMA mask and preserve the full OSD address
+before encoding it in 16-byte units.
+
+Keep the coherent DMA mask at 32 bits for RDMA. Reject VD1 buffers
+outside the 32-bit address range because VD1 stores 32-bit addresses.
+
+---
+ drivers/gpu/drm/meson/meson_crtc.c    | 17 ++++++++---------
+ drivers/gpu/drm/meson/meson_drv.c     | 13 +++++++++++++
+ drivers/gpu/drm/meson/meson_drv.h     |  2 +-
+ drivers/gpu/drm/meson/meson_overlay.c | 15 +++++++++++++++
+ drivers/gpu/drm/meson/meson_plane.c   |  1 -
+ 5 files changed, 37 insertions(+), 11 deletions(-)
+
+diff --git a/drivers/gpu/drm/meson/meson_crtc.c b/drivers/gpu/drm/meson/meson_crtc.c
+index 2fac58e..c54e986 100644
+--- a/drivers/gpu/drm/meson/meson_crtc.c
++++ b/drivers/gpu/drm/meson/meson_crtc.c
+@@ -394,17 +394,9 @@ void meson_crtc_irq(struct meson_drm *priv)
+ 		writel_relaxed(priv->viu.osd_sc_v_ctrl0,
+ 				priv->io_base + _REG(meson_osd_sc_reg(priv, VPP_OSD_VSC_CTRL0)));
+ 
+-		if (!priv->viu.osd1_afbcd)
+-			meson_canvas_config(priv->canvas, priv->canvas_id_osd1,
+-					    priv->viu.osd1_addr,
+-					    priv->viu.osd1_stride,
+-					    priv->viu.osd1_height,
+-					    MESON_CANVAS_WRAP_NONE,
+-					    MESON_CANVAS_BLKMODE_LINEAR, 0);
+-
+-		/* T7: the OSD1 MIF reads by linear address, not by canvas */
+ 		if (meson_vpu_is_compatible(priv, VPU_COMPATIBLE_T7) &&
+ 		    !priv->viu.osd1_afbcd) {
++			/* Amlogic T7 encodes the OSD1 address in 16-byte units. */
+ 			writel_relaxed(priv->viu.osd1_addr >> 4,
+ 				       priv->io_base + _REG(VIU_OSD1_BLK1_CFG_W4));
+ 			writel_bits_relaxed(GENMASK(11, 0),
+@@ -412,6 +404,13 @@ void meson_crtc_irq(struct meson_drm *priv)
+ 					    priv->io_base + _REG(VIU_OSD1_BLK2_CFG_W4));
+ 			writel_bits_relaxed(OSD_MEM_LINEAR_ADDR, OSD_MEM_LINEAR_ADDR,
+ 					    priv->io_base + _REG(VIU_OSD1_CTRL_STAT));
++		} else if (!priv->viu.osd1_afbcd) {
++			meson_canvas_config(priv->canvas, priv->canvas_id_osd1,
++					    priv->viu.osd1_addr,
++					    priv->viu.osd1_stride,
++					    priv->viu.osd1_height,
++					    MESON_CANVAS_WRAP_NONE,
++					    MESON_CANVAS_BLKMODE_LINEAR, 0);
+ 		}
+ 
+ 		/* Enable OSD1 */
+diff --git a/drivers/gpu/drm/meson/meson_drv.c b/drivers/gpu/drm/meson/meson_drv.c
+index cc023d5..2b17e77 100644
+--- a/drivers/gpu/drm/meson/meson_drv.c
++++ b/drivers/gpu/drm/meson/meson_drv.c
+@@ -10,6 +10,7 @@
+ 
+ #include <linux/aperture.h>
+ #include <linux/component.h>
++#include <linux/dma-mapping.h>
+ #include <linux/module.h>
+ #include <linux/clk.h>
+ #include <linux/of_graph.h>
+@@ -227,6 +228,18 @@ static int meson_drv_bind_master(struct device *dev, bool has_components)
+ 	if (!match)
+ 		return -ENODEV;
+ 
++	if (match->compat == VPU_COMPATIBLE_T7) {
++		/* OF can use the same storage for both DMA masks. */
++		if (dev->dma_mask == &dev->coherent_dma_mask) {
++			pdev->platform_dma_mask = dev->coherent_dma_mask;
++			dev->dma_mask = &pdev->platform_dma_mask;
++		}
++
++		ret = dma_set_mask(dev, DMA_BIT_MASK(34));
++		if (ret)
++			return dev_err_probe(dev, ret, "Failed to set Amlogic T7 DMA mask\n");
++	}
++
+ 	drm = drm_dev_alloc(&meson_driver, dev);
+ 	if (IS_ERR(drm))
+ 		return PTR_ERR(drm);
+diff --git a/drivers/gpu/drm/meson/meson_drv.h b/drivers/gpu/drm/meson/meson_drv.h
+index 49b4e7a..1823001 100644
+--- a/drivers/gpu/drm/meson/meson_drv.h
++++ b/drivers/gpu/drm/meson/meson_drv.h
+@@ -81,7 +81,7 @@ struct meson_drm {
+ 		uint32_t osd1_blk0_cfg[5];
+ 		uint32_t osd1_blk1_cfg4;
+ 		uint32_t osd1_blk2_cfg4;
+-		uint32_t osd1_addr;
++		dma_addr_t osd1_addr;
+ 		uint32_t osd1_bld_h_scope;
+ 		uint32_t osd1_bld_v_scope;
+ 		uint32_t osd1_stride;
+diff --git a/drivers/gpu/drm/meson/meson_overlay.c b/drivers/gpu/drm/meson/meson_overlay.c
+index 2ed6ebc..39fab1c 100644
+--- a/drivers/gpu/drm/meson/meson_overlay.c
++++ b/drivers/gpu/drm/meson/meson_overlay.c
+@@ -174,11 +174,26 @@ static int meson_overlay_atomic_check(struct drm_plane *plane,
+ {
+ 	struct drm_plane_state *new_plane_state = drm_atomic_get_new_plane_state(state,
+ 										 plane);
++	struct meson_drm *priv = to_meson_overlay(plane)->priv;
+ 	struct drm_crtc_state *crtc_state;
+ 
+ 	if (!new_plane_state->crtc)
+ 		return 0;
+ 
++	if (meson_vpu_is_compatible(priv, VPU_COMPATIBLE_T7)) {
++		struct drm_framebuffer *fb = new_plane_state->fb;
++		unsigned int i;
++
++		/* VD1 stores byte addresses in 32-bit fields. */
++		for (i = 0; i < fb->format->num_planes; i++) {
++			struct drm_gem_dma_object *gem = drm_fb_dma_get_gem_obj(fb, i);
++			u64 last = (u64)gem->dma_addr + gem->base.size - 1;
++
++			if (upper_32_bits(last))
++				return -EINVAL;
++		}
++	}
++
+ 	crtc_state = drm_atomic_get_crtc_state(state,
+ 					       new_plane_state->crtc);
+ 	if (IS_ERR(crtc_state))
+diff --git a/drivers/gpu/drm/meson/meson_plane.c b/drivers/gpu/drm/meson/meson_plane.c
+index fc3abdc..1f3595f 100644
+--- a/drivers/gpu/drm/meson/meson_plane.c
++++ b/drivers/gpu/drm/meson/meson_plane.c
+@@ -362,7 +362,6 @@ static void meson_plane_atomic_update(struct drm_plane *plane,
+ 		priv->viu.osb_blend1_size = dst_h << 16 | dst_w;
+ 	}
+ 
+-	/* Update Canvas with buffer address */
+ 	gem = drm_fb_dma_get_gem_obj(fb, 0);
+ 
+ 	priv->viu.osd1_addr = gem->dma_addr;

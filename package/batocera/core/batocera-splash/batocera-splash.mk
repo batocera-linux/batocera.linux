@@ -67,10 +67,6 @@ ifeq ($(BR2_PACKAGE_BATOCERA_SPLASH_MPV),y)
     ifeq ($(BR2_PACKAGE_BATOCERA_SPLASH_MPV_INTERNAL_DEFAULTS),y)
         BATOCERA_SPLASH_PLAYER_OPTIONS =
     endif
-    # Specific override for Amlogic vendor kernel with Panfrost enabled
-    ifeq ($(BR2_PACKAGE_BATOCERA_SPLASH_MPV_A3GEN2),y)
-        BATOCERA_SPLASH_PLAYER_OPTIONS = --vo=sdl
-    endif
 endif
 
 BATOCERA_SPLASH_POST_INSTALL_TARGET_HOOKS += BATOCERA_SPLASH_INSTALL_SCRIPT
