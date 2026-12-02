@@ -4,6 +4,7 @@ mkdir -p "/var/log"
 mkdir -p "/userdata/system/logs"
 
 display_log="/userdata/system/logs/display.log"
+xorg_nvidia_conf="/etc/X11/xorg.conf.d/30-nvidia-prime.conf"
 nvidia_log="/var/log/nvidia.log"
 amd_log="/var/log/amd.log"
 intel_log="/var/log/intel.log"
@@ -53,6 +54,8 @@ find_discrete_gpus() {
 
 case "$1" in
   start)
+    rm -f "$xorg_nvidia_conf"
+
     # Check if there are two (or more) GPUs in the system
     gpu_count=$(lspci -nn | grep -E "(VGA|3D|Display controller)" | wc -l)
     
@@ -85,6 +88,16 @@ case "$1" in
                 echo "Using $gpu_name as the primary GPU" >> "$nvidia_log"
                 echo "$gpu_name is the primary GPU" >> "$display_log"
                 nvidia_conditions_met=true
+                # X dies with NVIDIA unless we make it the X primary GPU when it drives a screen, else leave it unbound
+                if [ -d /sys/module/nvidia_drm ]; then
+                    if [ -n "$(find_connected_gpu "$gpu_name")" ]; then
+                        printf 'Section "OutputClass"\n    Identifier "nvidia-prime"\n    MatchDriver "nvidia-drm"\n    Driver "nvidia"\n    Option "PrimaryGPU" "yes"\n    Option "AllowEmptyInitialConfiguration" "yes"\nEndSection\n' > "$xorg_nvidia_conf"
+                        echo "X11: NVIDIA drives a screen, using it as the primary GPU" >> "$nvidia_log"
+                    else
+                        printf 'Section "ServerFlags"\n    Option "AutoBindGPU" "false"\nEndSection\n' > "$xorg_nvidia_conf"
+                        echo "X11: no screen on NVIDIA, leaving its outputs unbound" >> "$nvidia_log"
+                    fi
+                fi
             elif [ "$nvidia_prime" = "true" ]; then
                 # Warning fallback if the setting was forced but no hardware was matched
                 echo "Warning: 'nvidia-prime=true' is set, but no NVIDIA GPU was found." >> "$nvidia_log"
@@ -198,6 +211,7 @@ case "$1" in
     rm -f /var/tmp/nvidia.prime
     rm -f /var/tmp/amd.prime
     rm -f /var/tmp/intel.prime
+    rm -f "$xorg_nvidia_conf"
     ;;
   *)
     echo "Usage: $0 {start|stop}"
