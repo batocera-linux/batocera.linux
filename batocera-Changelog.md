@@ -85,6 +85,7 @@
 - System upgrades deleted preshare.sh, postshare.sh and network-connman.config from the boot partition
 - The boot logo was cropped on ultra-wide screens
 - The netplay password was shown in the batocera-launch debug log
+- UZDoom failed with "Unsupported OpenGL version" on the x86-64-v3 image
 - UZDoom showed a black screen in some maps with OpenGL
 - UZDoom wrote no log file and failed to start on GLES-only GPUs (PowerVR)
 - Visual Pinball on Wayland (labwc): the playfield lost keyboard and controller focus to the backglass and needed alt-tab, and the score view was not placed on the third screen
