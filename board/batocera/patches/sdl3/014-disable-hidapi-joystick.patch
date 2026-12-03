@@ -1,0 +1,14 @@
+diff --git a/src/joystick/SDL_joystick.c b/src/joystick/SDL_joystick.c
+index 82d50cf..0efc09d 100644
+--- a/src/joystick/SDL_joystick.c
++++ b/src/joystick/SDL_joystick.c
+@@ -49,9 +49,6 @@
+ #endif
+ 
+ static SDL_JoystickDriver *SDL_joystick_drivers[] = {
+-#ifdef SDL_JOYSTICK_HIDAPI // Highest priority driver for supported devices
+-    &SDL_HIDAPI_JoystickDriver,
+-#endif
+ #ifdef SDL_JOYSTICK_PRIVATE
+     &SDL_PRIVATE_JoystickDriver,
+ #endif
