@@ -250,10 +250,17 @@ class ArcadeDuck(Emulator):
                 if button in gun.buttons:
                     _add_binding(settings, section, key, f'{device}/Button{_GUN_BUTTON_INDEX[button]}')
 
+    @property
+    def _set_name(self) -> str:
+        # a G-Net CHD is named after its disk, not the set; MAME keeps it in a folder named after the set
+        if self.rom.suffix.lower() == '.chd' and self.rom.parent != self.roms_dir:
+            return self.rom.parent.name
+        return self.rom.stem
+
     def _release_game_controls(self) -> None:
         # ArcadeDuck copies the controls into a game's own settings on its first launch and prefers
         # them from then on; turn that off so the controls written above always apply
-        game_path = self.config_dir / 'gamesettings' / f'{self.rom.stem}.ini'
+        game_path = self.config_dir / 'gamesettings' / f'{self._set_name}.ini'
         game = CaseSensitiveConfigParser(interpolation=None, strict=False)
         if game_path.exists():
             game.read(game_path)

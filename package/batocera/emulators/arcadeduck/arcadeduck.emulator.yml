@@ -91,7 +91,10 @@ systems:
   - namco11
   - namco12
   - taitofx1
-  - taitognet
+  # G-Net sets are only a PC card CHD, booted directly
+  - name: taitognet
+    file_extensions:
+      add: [chd]
   - tecmotps
   - zn1
   - zn2
