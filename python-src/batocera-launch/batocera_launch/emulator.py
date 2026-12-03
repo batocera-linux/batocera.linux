@@ -77,6 +77,10 @@ if TYPE_CHECKING:
 _logger: Final = logging.getLogger(__name__)
 
 
+def game_fills_screen_width(in_game_ratio: float, screen_ratio: float, /) -> bool:
+    return in_game_ratio >= screen_ratio - 0.01
+
+
 @asynccontextmanager
 async def _exit_together[T](
     first: AbstractAsyncContextManager[T], second: AbstractAsyncContextManager[object], /
@@ -502,6 +506,20 @@ class Emulator(AbstractAsyncContextManager['Emulator', bool | None], ABC):
         bezel_qrcode = self.config.get_str('bezel.qrcode', '0')
         gun_borders_dimensions = self.gun_border_dimensions
 
+        in_game_ratio = self.in_game_ratio
+        if self.uses_gamescope:
+            # gamescope fits the game window to the output, so the image is never wider than that window
+            in_game_ratio = min(in_game_ratio, self.resolution.width / self.resolution.height)
+        screen_ratio = self.output_resolution.width / self.output_resolution.height
+
+        if (
+            bezel is not None
+            and gun_borders_dimensions is not None
+            and game_fills_screen_width(in_game_ratio, screen_ratio)
+        ):
+            _logger.debug('the game image fills the screen width: gun borders without a bezel')
+            bezel = None
+
         if (
             bezel is None
             and (not bezel_tattoo or bezel_tattoo == '0')
@@ -547,7 +565,6 @@ class Emulator(AbstractAsyncContextManager['Emulator', bool | None], ABC):
         max_cover = 0.05  # 5%
         max_ratio_delta = 0.01
 
-        screen_ratio = self.output_resolution.width / self.output_resolution.height
         bezel_ratio = bezel_width / bezel_height
 
         if self.guns_borders_size is None:
@@ -579,10 +596,6 @@ class Emulator(AbstractAsyncContextManager['Emulator', bool | None], ABC):
         # if there is no information about top/bottom, assume default is 0
 
         ## the bezel left and right cover must be maximum
-        in_game_ratio = self.in_game_ratio
-        if self.uses_gamescope:
-            # gamescope fits the game window to the output, so the image is never wider than that window
-            in_game_ratio = min(in_game_ratio, self.resolution.width / self.resolution.height)
         img_height = bezel_height
         img_width = img_height * in_game_ratio
 
