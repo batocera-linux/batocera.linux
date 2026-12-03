@@ -1,0 +1,9 @@
+config BR2_PACKAGE_LIBRETRO_COLORTVGAME
+	bool "libretro-colortvgame"
+	depends on BR2_INSTALL_LIBSTDCPP
+	help
+	  Color TV-Game Simulator, an independent libretro core
+	  inspired by the Nintendo Color TV-Game consoles. The games
+	  are built in, .ctg files only select which one to play.
+
+	  https://github.com/d-cglt/color-tv-game-simulator
