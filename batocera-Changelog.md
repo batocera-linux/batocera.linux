@@ -54,6 +54,7 @@
 - Collective Minds PS4 Chat Boost keyboard input was ignored and the device was seen as a joystick
 - Descent 1 shareware crashed at start while loading its sounds
 - Dolphin pad profiles were not matched to the right controller when several of the same controller model were connected
+- Dolphin stayed on the launch screen behind the bezel on NVIDIA GPUs
 - EmulationStation froze at the screensaver with "stop music on screensaver" on
 - EmulationStation message box buttons ran off the screen when they did not fit
 - evmapy stopped at startup if an input device disappeared during its scan, leaving the game without hotkeys
@@ -163,6 +164,7 @@
 - Mesa3D to 26.3.1
 - Nvidia 580 Legacy driver to 580.196.07
 - Nvidia Open Production driver to 620.73.04
+- Picom to v13
 - Qualcomm QCS6490 device kernel updated to 7.3.5
 - Qualcomm SM4450 device kernel updated to 7.3.5
 - Qualcomm SM6115 device kernel updated to 7.3.5
