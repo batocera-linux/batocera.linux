@@ -21,6 +21,7 @@ readonly SYSTEMS_LIST="${PWD}/tbp_systems.txt" # absolute path for file /upgrade
 readonly INDEX_DIR="${PWD}/thebezelproject" # absolute path for directory /upgrades/thebezelproject
 # Those should not change (unless we change domain name again)
 readonly TMP_DOWNLOAD_DIR=`mktemp -d`
+pending_index=""
 
 ###############################
 #
@@ -54,6 +55,8 @@ function record() {
 ###############################
 # Cleanup process for exiting
 function do_clean() {
+		if [ -n "$pending_index" ]; then rm -f "$pending_index"; fi
+
 		record "* Cleanup and exiting"
 
 		# remove temporary directory
@@ -119,7 +122,6 @@ function gen_index {
 		local git_name
 		local file_name
 
-		local index_bezel_name
 		local index_bezel_md5
 
 		# check if running on a Mac or on Web Server
@@ -140,7 +142,7 @@ function gen_index {
 		record "Git bezels path : $git_path"
 		record "Git default bezel file : $file"
 		record "Download dir : $TMP_DOWNLOAD_DIR"
-		cd "$TMP_DOWNLOAD_DIR"
+		cd "$TMP_DOWNLOAD_DIR" || return 1
 		record "Installing system for $system_to_install" "1"
 
 		file_zip="${url}/archive/master.zip"
@@ -157,8 +159,8 @@ function gen_index {
 				if [ -d "$git_name" ]; then
 						rm -rf "$git_name"
 				fi
-				unzip "$git_name.zip" >/dev/null
-				mv "$git_name-master" "$git_name"
+				unzip -q "$git_name.zip" || return 1
+				mv "$git_name-master" "$git_name" || return 1
 				rm "$git_name.zip"
 
 				# loop for generate the MD5 and store filename of bezels
@@ -172,26 +174,25 @@ function gen_index {
 						record "Directory $INDEX_DIR already exist"
 				fi
 
-				# erase old index file for this system
-				if [ -f "$INDEX_DIR"/tbp_"$system_to_install".txt ]; then
-						rm "$INDEX_DIR"/tbp_"$system_to_install".txt
+				# Publish only after all PNGs have been indexed successfully.
+				find "$git_name$git_path" -maxdepth 1 -type f -iname "*.png" > found.txt || return 1
+				if [ ! -s found.txt ]; then
+						record "Error : no PNG files found in $git_name$git_path" "1"
+						return 1
 				fi
-
-				# parse all png files in the target directory
-                                find "$git_name$git_path" -maxdepth 1 -type f -iname "*.png" > found.txt
-				while read file_name; do
-						let bezels_installed+=1
-						# Check MD5
-						if [ $OS = "Darwin" ]; then
-								# MacOS X Version
-								index_bezel_md5=$(md5 -q "$file_name");
+				pending_index=$(mktemp "$INDEX_DIR/.tbp_${system_to_install}.XXXXXX") || return 1
+				while IFS= read -r file_name; do
+						if [ "$OS" = "Darwin" ]; then
+								index_bezel_md5=$(md5 -q "$file_name") || return 1
 						else
-								# Linux version
-								index_bezel_md5=$(md5sum "$file_name" | cut -d ' ' -f 1)
+								index_bezel_md5=$(md5sum < "$file_name") || return 1
+								index_bezel_md5=${index_bezel_md5%% *}
 						fi
-						index_bezel_name=$(basename "$file_name");
-						echo "$index_bezel_md5 $index_bezel_name" >> "$INDEX_DIR/tbp_$system_to_install.txt"
+						printf '%s %s\n' "$index_bezel_md5" "${file_name##*/}" >> "$pending_index" || return 1
+						let bezels_installed+=1
 				done < found.txt
+				chmod 644 "$pending_index" && mv -f "$pending_index" "$INDEX_DIR/tbp_$system_to_install.txt" || return 1
+				pending_index=""
 
 				record "$bezels_installed bezels for system $system_to_install were generated" "1"
 
