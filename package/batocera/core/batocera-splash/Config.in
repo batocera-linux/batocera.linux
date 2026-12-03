@@ -93,7 +93,7 @@ endif
 # Mainline Rockchip Profile:
 # Modern Rockchip devices running mainline Linux kernels which utilize the 
 # stateless V4L2 request API (using '--hwdec=v4l2request').
-if BR2_PACKAGE_BATOCERA_TARGET_RK3588_MAINLINE || \
+if BR2_PACKAGE_BATOCERA_TARGET_RK3588 || \
    BR2_PACKAGE_BATOCERA_TARGET_RK3562          || \
    BR2_PACKAGE_BATOCERA_TARGET_RK3568          || \
    BR2_PACKAGE_BATOCERA_TARGET_RK3576
