@@ -52,6 +52,22 @@ class XSetWindowAttributes(ctypes.Structure):
     ]
 
 
+class XRRMonitorInfo(ctypes.Structure):
+    _fields_ = [
+        ('name', ctypes.c_ulong),
+        ('primary', ctypes.c_int),
+        ('automatic', ctypes.c_int),
+        ('noutput', ctypes.c_int),
+        ('x', ctypes.c_int),
+        ('y', ctypes.c_int),
+        ('width', ctypes.c_int),
+        ('height', ctypes.c_int),
+        ('mwidth', ctypes.c_int),
+        ('mheight', ctypes.c_int),
+        ('outputs', ctypes.c_void_p),
+    ]
+
+
 _libX11 = ctypes.cdll.LoadLibrary(cast('str', ctypes.util.find_library('X11')))
 _libXfixes = ctypes.cdll.LoadLibrary(cast('str', ctypes.util.find_library('Xfixes')))
 
@@ -89,11 +105,34 @@ _libX11.XCreateWindow.argtypes = [
 _libX11.XMapRaised.argtypes = [_void_p, _ulong]
 _libX11.XFlush.argtypes = [_void_p]
 _libX11.XCloseDisplay.argtypes = [_void_p]
+_libX11.XGetAtomName.restype = _void_p
+_libX11.XGetAtomName.argtypes = [_void_p, _ulong]
+_libX11.XFree.argtypes = [_void_p]
 
 _libXfixes.XFixesCreateRegion.restype = _ulong
 _libXfixes.XFixesCreateRegion.argtypes = [_void_p, _void_p, _int_t]
 _libXfixes.XFixesSetWindowShapeRegion.argtypes = [_void_p, _ulong, _int_t, _int_t, _int_t, _ulong]
 _libXfixes.XFixesDestroyRegion.argtypes = [_void_p, _ulong]
+
+
+def _load_xrandr() -> ctypes.CDLL | None:
+    if (path := ctypes.util.find_library('Xrandr')) is None:
+        return None
+
+    lib = ctypes.cdll.LoadLibrary(path)
+    lib.XRRGetMonitors.restype = ctypes.POINTER(XRRMonitorInfo)
+    lib.XRRGetMonitors.argtypes = [_void_p, _ulong, _int_t, ctypes.POINTER(_int_t)]
+    lib.XRRFreeMonitors.argtypes = [ctypes.POINTER(XRRMonitorInfo)]
+    return lib
+
+
+@dataclass(slots=True, frozen=True)
+class Monitor:
+    name: str
+    x: int
+    y: int
+    width: int
+    height: int
 
 
 class WindowAttributes(IntFlag):
@@ -139,6 +178,28 @@ class Display:
     @cached_property
     def screen_height(self) -> int:
         return _libX11.XDisplayHeight(self.display, self.screen)  # type: ignore[no-any-return]
+
+    def monitors(self) -> list[Monitor]:
+        if (xrandr := _load_xrandr()) is None:
+            return []
+
+        count = _int_t()
+        infos = xrandr.XRRGetMonitors(self.display, self.root_window, 1, ctypes.byref(count))
+        if not infos:
+            return []
+
+        monitors: list[Monitor] = []
+        try:
+            for info in infos[: count.value]:
+                name = ''
+                if atom_name := _libX11.XGetAtomName(self.display, info.name):
+                    name = ctypes.string_at(atom_name).decode(errors='replace')
+                    _libX11.XFree(atom_name)
+                monitors.append(Monitor(name, info.x, info.y, info.width, info.height))
+        finally:
+            xrandr.XRRFreeMonitors(infos)
+
+        return monitors
 
     def create_window(
         self,
