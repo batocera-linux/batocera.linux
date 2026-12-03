@@ -4,7 +4,7 @@
 #
 ################################################################################
 
-STEAMDECK_DSP_VERSION = 1.03-1
+STEAMDECK_DSP_VERSION = 1.04-1
 STEAMDECK_DSP_SOURCE = steamdeck-dsp-$(STEAMDECK_DSP_VERSION)-any.pkg.tar.zst
 STEAMDECK_DSP_SITE = https://steamdeck-packages.steamos.cloud/archlinux-mirror/jupiter-main/os/x86_64
 STEAMDECK_DSP_LICENSE = Proprietary
