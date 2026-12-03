@@ -79,6 +79,7 @@ if TYPE_CHECKING:
 
 
 _DEFAULT_CONTEXT_FILE: Final = CONFIG_DEFAULTDIR / 'default_context.conf'
+_HOLD_DELAY: Final = 3.0
 
 
 # default context is for ES
@@ -469,9 +470,37 @@ class Daemon:
                 self.background_tasks.add(command_task)
                 command_task.add_done_callback(self.background_tasks.discard)
 
-            # A command runs only after a real keyup. Cancelling the
-            # activation because its device disappeared does nothing.
-            return HotkeyActivation(finish_command, do_nothing)
+            hold = self.context['keys'].get(f'{hotkey}-hold')
+
+            if not isinstance(hold, str):
+                # A command runs only after a real keyup. Cancelling the
+                # activation because its device disappeared does nothing.
+                return HotkeyActivation(finish_command, do_nothing)
+
+            hold_started = False
+
+            async def run_hold() -> bool:
+                nonlocal hold_started
+                await asyncio.sleep(_HOLD_DELAY)
+                hold_started = True
+                proc = await asyncio.create_subprocess_shell(hold)
+                return await proc.wait() == 0
+
+            hold_task = asyncio.create_task(run_hold(), name=f'hold:{hold}')
+
+            # A hold command that fails leaves the key to its normal command.
+            async def finish_hold() -> None:
+                if not hold_started:
+                    hold_task.cancel()
+                elif await hold_task:
+                    return
+
+                await finish_command()
+
+            async def cancel_hold() -> None:
+                hold_task.cancel()
+
+            return HotkeyActivation(finish_hold, cancel_hold)
 
         if hotkey == 'exit':
             await self.__reset_mouse_position()

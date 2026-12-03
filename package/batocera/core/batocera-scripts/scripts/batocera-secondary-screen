@@ -1,0 +1,104 @@
+#!/bin/sh
+
+# Turns the second built-in screen of a dual-screen handheld off and on.
+# Exits 1 when there is no such screen so the caller can fall back.
+
+export LC_ALL=C
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/var/run}"
+export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-$(getLocalWaylandDisplay)}"
+
+BACKGLASS_FLAG="/var/run/batocera-secondary-screen.backglass"
+
+is_internal() {
+    case "${1}" in
+        *DSI*|*LVDS*|*eDP*) return 0 ;;
+    esac
+    return 1
+}
+
+is_enabled() {
+    wlr-randr | awk -v o="${1}" '/^[^ ]/ {name=$1} name == o && /Enabled:/ {print $2}' | grep -q yes
+}
+
+# the touchscreen tied to an output by udev WL_OUTPUT, else by a unique display.touchscreen name
+touch_inputs() {
+    NAME=$(batocera-settings-get-master "display.touchscreen.${1}")
+    NAMED=
+    COUNT=0
+    for DEV in /sys/class/input/input*; do
+        test -e "${DEV}/inhibited" || continue
+        for EV in "${DEV}"/event*; do
+            test -e "${EV}" || continue
+            if udevadm info -q property -p "${EV}" | grep -qx "WL_OUTPUT=${1}"; then
+                echo "${DEV}"
+                return
+            fi
+        done
+        if test -n "${NAME}" && test "$(cat "${DEV}/name")" = "${NAME}"; then
+            NAMED="${DEV}"
+            COUNT=$((COUNT + 1))
+        fi
+    done
+    test "${COUNT}" = 1 && echo "${NAMED}"
+}
+
+set_touch() {
+    for DEV in $(touch_inputs "${SECONDARY}"); do
+        echo "${1}" > "${DEV}/inhibited"
+    done
+}
+
+test "$(batocera-resolution getDisplayComp)" = "labwc" || exit 1
+
+PRIMARY=$(batocera-resolution currentOutput)
+is_internal "${PRIMARY}" || exit 1
+
+SECONDARY=
+for OUTPUT in $(batocera-resolution listOutputs); do
+    if test "${OUTPUT}" != "${PRIMARY}" && is_internal "${OUTPUT}"; then
+        SECONDARY="${OUTPUT}"
+        break
+    fi
+done
+test -n "${SECONDARY}" || exit 1
+
+off() {
+    is_enabled "${SECONDARY}" || return 0
+    rm -f "${BACKGLASS_FLAG}"
+    # its window would otherwise move onto the primary screen
+    if batocera-backglass disable 2>/dev/null; then
+        touch "${BACKGLASS_FLAG}"
+    fi
+    wlr-randr --output "${SECONDARY}" --off
+    set_touch 1
+}
+
+on() {
+    is_enabled "${SECONDARY}" && return 0
+    wlr-randr --output "${SECONDARY}" --on || return 1
+    set_touch 0
+    batocera-resolution repositionOutputs "$(batocera-settings-get-master display.position)" "${PRIMARY}" "${SECONDARY}"
+    if test -e "${BACKGLASS_FLAG}"; then
+        rm -f "${BACKGLASS_FLAG}"
+        batocera-backglass enable
+    fi
+}
+
+case "${1}" in
+    "off")
+        off
+        ;;
+    "on")
+        on
+        ;;
+    "toggle")
+        if is_enabled "${SECONDARY}"; then
+            off
+        else
+            on
+        fi
+        ;;
+    *)
+        echo "${0} <on|off|toggle>" >&2
+        exit 1
+esac
