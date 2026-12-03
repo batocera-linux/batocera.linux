@@ -198,33 +198,39 @@ def _draw_border(
     )
 
 
-def draw_gun_borders(border_dimensions: tuple[int, int], border_color: str, border_ratio: str | None, /) -> None:
+def draw_gun_borders(
+    border_dimensions: tuple[int, int], border_color: str, border_ratio: str | None, output: str | None = None, /
+) -> None:
     from ..devices.x11 import open_display
 
     inner_percent, outer_percent = border_dimensions
 
     with open_display() as display:
-        screen_width = display.screen_width
-        screen_height = display.screen_height
+        # the X screen spans every output, so frame only the game's one
+        monitor = next((m for m in display.monitors() if m.name == output), None) if output else None
+        if monitor is not None:
+            screen_x, screen_y, screen_width, screen_height = monitor.x, monitor.y, monitor.width, monitor.height
+        else:
+            screen_x, screen_y, screen_width, screen_height = 0, 0, display.screen_width, display.screen_height
 
         region_width = screen_width
-        region_offset_x = 0
+        region_offset_x = screen_x
 
         if border_ratio == '4:3':
             region_width = min(int(screen_height / 3 * 4), screen_width)
-            region_offset_x = (screen_width - region_width) // 2
+            region_offset_x = screen_x + (screen_width - region_width) // 2
 
         outer_thickness = math.ceil(screen_width * outer_percent / 100)
         inner_thickness = max(math.ceil(screen_width * inner_percent / 100), 1)
 
         # outer
-        _draw_border(display, region_offset_x, 0, region_width, screen_height, outer_thickness, 0x000000)
+        _draw_border(display, region_offset_x, screen_y, region_width, screen_height, outer_thickness, 0x000000)
 
         # inner
         _draw_border(
             display,
             region_offset_x + outer_thickness,
-            outer_thickness,
+            screen_y + outer_thickness,
             region_width - 2 * outer_thickness,
             screen_height - 2 * outer_thickness,
             inner_thickness,
