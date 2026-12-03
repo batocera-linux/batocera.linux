@@ -1,5 +1,6 @@
 config BR2_PACKAGE_STEAMDECK_DSP
 	bool "steamdeck-dsp"
+	depends on BR2_x86_64 # valve's lv2 plugin is x86_64
 	depends on BR2_PACKAGE_PIPEWIRE
 	depends on BR2_PACKAGE_WIREPLUMBER
 	select BR2_PACKAGE_ALSA_UCM_CONF
