@@ -4,13 +4,13 @@
 #
 ################################################################################
 
-GAELCO_LOADER_VERSION = 538038f4c754bffc00789de6421c50917a6308d4
+GAELCO_LOADER_VERSION = d6d8bc4ae9fb6bcea0d1af45102a2243b509d9b3
 GAELCO_LOADER_SITE = $(call github,bobbydilley,gaelco-loader,$(GAELCO_LOADER_VERSION))
 GAELCO_LOADER_LICENSE = CC-BY-NC-SA-4.0
 GAELCO_LOADER_LICENSE_FILES = LICENSE
 GAELCO_LOADER_EMULATOR_INFO = gaelco-loader.emulator.yml
 
-ifeq ($(BR2_x86_64),y)
+ifeq ($(BR2_x86_64)$(BR2_aarch64),y)
 # The 32-bit binaries are built by the wow64 (i386) pass and shipped in the wine-x86 bundle
 GAELCO_LOADER_DEPENDENCIES = wine-x86
 
@@ -23,6 +23,10 @@ endef
 define GAELCO_LOADER_INSTALL_TARGET_CMDS
 	:
 endef
+endif
+
+ifeq ($(BR2_aarch64),y)
+GAELCO_LOADER_DEPENDENCIES += box64
 endif
 
 ifeq ($(BR2_i386),y)

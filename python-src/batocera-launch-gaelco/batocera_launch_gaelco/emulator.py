@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+import platform
 from pathlib import Path
 from typing import Final
 
@@ -87,16 +88,24 @@ class Gaelco(Emulator):
 
         ini = self._write_config()
 
-        # the gaelco launcher sets LD_PRELOAD to its own gaelco-preload.so and runs the game;
-        # the 32-bit loader and game resolve their libraries from /lib32
+        # the gaelco launcher sets LD_PRELOAD to its own gaelco-preload.so and runs the game
         environment: dict[str, str | Path] = {
             'GAELCO_INI': ini,
+            'SDL_JOYSTICK_HIDAPI': '0',
+            'GAELCO_SAVE_DIR': self.saves_dir / self.config.rom.stem,
+        }
+
+        if platform.machine() == 'aarch64':
+            # box64 runs the 32-bit loader and game, with the libraries it does not run natively
+            environment['BOX64_LD_LIBRARY_PATH'] = f'/lib32:{_LOADER_DIR}'
+            return Command(['box64', _LOADER_DIR / 'gaelco', game], env=environment)
+
+        # the 32-bit loader and game resolve their libraries from /lib32
+        environment |= {
             'LD_LIBRARY_PATH': f'/lib32:/lib:/usr/lib:{_LOADER_DIR}',
             'LIBGL_DRIVERS_PATH': '/lib32/dri:/usr/lib/dri',
             'SPA_PLUGIN_DIR': '/lib32/spa-0.2:/usr/lib/spa-0.2',
             'PIPEWIRE_MODULE_DIR': '/lib32/pipewire-0.3:/usr/lib/pipewire-0.3',
-            'SDL_JOYSTICK_HIDAPI': '0',
-            'GAELCO_SAVE_DIR': self.saves_dir / self.config.rom.stem,
         }
 
         return Command([_LOADER_DIR / 'gaelco', game], env=environment)

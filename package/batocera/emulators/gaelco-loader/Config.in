@@ -1,10 +1,11 @@
 config BR2_PACKAGE_GAELCO_LOADER
     bool "gaelco-loader"
-    depends on BR2_x86_64 || BR2_i386
+    depends on BR2_x86_64 || BR2_i386 || BR2_aarch64
     depends on BR2_PACKAGE_XORG7
     depends on BR2_PACKAGE_HAS_LIBGL
     select BR2_PACKAGE_BATOCERA_LAUNCH_GAELCO    if BR2_PACKAGE_BATOCERA_LAUNCH
     select BR2_PACKAGE_LIBCHDR
+    select BR2_PACKAGE_BOX64      if BR2_aarch64
     select BR2_PACKAGE_SDL2
     select BR2_PACKAGE_XLIB_LIBX11
     select BR2_PACKAGE_XLIB_LIBXXF86VM
@@ -16,5 +17,5 @@ config BR2_PACKAGE_GAELCO_LOADER
       https://github.com/bobbydilley/gaelco-loader
 
 comment "gaelco-loader depends on X.org and needs an OpenGL backend"
-	depends on BR2_x86_64 || BR2_i386
+	depends on BR2_x86_64 || BR2_i386 || BR2_aarch64
 	depends on !BR2_PACKAGE_XORG7 || !BR2_PACKAGE_HAS_LIBGL
