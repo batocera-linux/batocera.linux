@@ -156,6 +156,7 @@
 - Ymir to v0.4.1
 ### System
 - Allwinner H700 device kernel updated to 7.3.5
+- ALSA library to 1.2.16.1
 - Amlogic A311D2 kernel updated to 7.3.7
 - Armbian firmware to Nov 18, 2026 build
 - D7VK to v2.4
