@@ -39,7 +39,6 @@ readonly TMP_PROGRESS_COUNT=`mktemp`
 readonly MAX_NB_WARNING=10
 readonly _BADEXT=(jpg jpeg png bmp psd tga gif hdr pic ppm pgm mkv pdf mp4 avi cbz)
 readonly BADEXT="$( IFS="|" ; echo "${_BADEXT[*]}" | sed 's/|/\\|/g' )"
-NB_WARNING=0
 
 # tbp_systems.txt must be a plain text file with the format
 # 'system github_repository bezels_path system_bezel_file' (spaces or tabs)
@@ -82,7 +81,8 @@ function do_clean() {
 		# kill job process
 		if [ -n "$PID" ]; then
 			record "Killing process: $PID"
-			kill -9 "$PID"
+			kill "$PID" 2>/dev/null
+				wait "$PID" 2>/dev/null
 		fi
 
 		# remove temporary files
@@ -162,21 +162,91 @@ function files_count() {
 
 ###############################
 #
-function load_catalog() {
-		local local_file="$1"
-		local url="$2"
-		local output="$3"
-
-		if [ -f "$local_file" ]; then
-				record "Using local catalog $local_file"
-				if cp "$local_file" "$output" && [ -s "$output" ]; then return 0; fi
-				record "Error : could not read a nonempty catalog from $local_file" "1"
+# Keep curl's reason in the installer output and the persistent log.
+function fetch_file() {
+		local label="$1" url="$2" output="$3" reason status
+		shift 3
+		if reason=$(curl -fsSL "$@" -o "$output" -- "$url" 2>&1); then
+				if [ -s "$output" ]; then return 0; fi
+				record "$label: empty response from $url" "1"
 		else
-				record "Downloading catalog $url"
-				if curl -fsSL --retry 2 --connect-timeout 10 --max-time 60 "$url" -o "$output" && [ -s "$output" ]; then return 0; fi
-				record "Error : could not download a nonempty catalog from $url" "1"
+				status=$?
+				record "$label: $url: ${reason:-curl exited with status $status}" "1"
 		fi
 		return 1
+}
+
+function load_catalog() {
+		local local_file="$1" url="$2" output="$3" label="$4" reason source="$2"
+		local format=systems
+		[ "$output" = "$TMP_INDEX_LIST" ] && format=index
+		if [ -f "$local_file" ]; then
+				source="$local_file"
+				record "Using local catalog $local_file"
+				if ! reason=$(cp "$local_file" "$output" 2>&1); then
+						record "$label: could not read local override $local_file: $reason" "1"
+						return 1
+				elif [ ! -s "$output" ]; then
+						record "$label: local override $local_file is empty" "1"
+						return 1
+				fi
+		else
+				record "Downloading catalog $url"
+				fetch_file "$label" "$url" "$output" --retry 2 --connect-timeout 10 --max-time 60 || return 1
+		fi
+		if ! reason=$(awk -v format="$format" '
+				/^[[:space:]]*(#|$)/ { next }
+				format == "systems" && NF >= 4 && $1 ~ /^[[:alnum:]_.+-]+$/ { found=1; next }
+				format == "index" && NF >= 2 && length($1) == 32 && $1 ~ /^[[:xdigit:]]+$/ { found=1; next }
+				{ print "malformed entry on line " NR; bad=1; exit 1 }
+				END { if (!bad && !found) { print "no entries"; exit 1 } }
+		' "$output"); then
+				record "$label: invalid catalog at $source ($reason)" "1"
+				return 1
+		fi
+}
+
+function bezel_md5sum() {
+		if [[ "$OSTYPE" = darwin* ]]; then
+				md5 -q "$1"
+		else
+				md5sum < "$1" | cut -d ' ' -f 1
+		fi
+}
+
+function install_artwork() {
+		local label="$1" url="$2" output="$3" expected_md5="${4:-}"
+		local staging actual_md5 reason target result=1
+
+		if [ -L "$output" ]; then
+				if ! target=$(readlink -f "$output"); then
+						record "$label: could not resolve destination link $output" "1"
+						return 1
+				fi
+				output="$target"
+		fi
+
+		if ! staging=$(mktemp -d "${output%/*}/.tbp.XXXXXX"); then
+				record "$label: could not create a temporary directory beside $output" "1"
+				return 1
+		fi
+		if fetch_file "$label" "$url" "$staging/artwork" --connect-timeout 10 --max-time 60; then
+				if [ -n "$expected_md5" ]; then
+						actual_md5=$(bezel_md5sum "$staging/artwork")
+				fi
+				if [ -n "$expected_md5" ] && [ "$actual_md5" != "$expected_md5" ]; then
+						record "$label: checksum mismatch for $url (expected $expected_md5, received $actual_md5)" "1"
+				elif [ -d "$output" ]; then
+						record "$label: destination $output is a directory" "1"
+				elif reason=$(mv -f "$staging/artwork" "$output" 2>&1); then
+						result=0
+				else
+						record "$label: could not install $output: $reason" "1"
+				fi
+		fi
+		rm -f "$staging/artwork"
+		rmdir "$staging"
+		return "$result"
 }
 
 function list() {
@@ -229,13 +299,13 @@ function install() {
 		local matching_rom
 		local system_to_install="$1"
 		local daphne=""
-		local OS
+		local failures=0
 		local TERMINAL
 
 		local git_name
 		local file_name
 		local rom_name
-		local bezel_md5
+		local game_bezel
 
 		local rom_no_ext
 		local rom_no_brkts
@@ -250,7 +320,6 @@ function install() {
 
 		local system_name
 		local url
-		local url2
 		local path
 		local git_path
 		local file
@@ -277,7 +346,7 @@ function install() {
 				# check if url is valid and return [A] else [?]
 				ia=$(check_url "$url")
 				if [ "$ia" != "[A]" ]; then
-						record "Error : invalid bezels URL $url" "1"
+						record "[$system_to_install] Invalid artwork repository URL in the systems catalog: $url" "1"
 						return 1
 				else
 						record "Found system #$systems_count $system_name"
@@ -288,7 +357,9 @@ function install() {
 
 		# In case TheBezelProject doesn't provide the system we want to install
 		if [ "$system_found" -eq 0 ]; then
-				record  "Error : system $system_to_install could not be found" "1"
+				local source="$SYSTEMS_LIST"
+				[ -f "$LOCAL_SYSTEMS_LIST" ] && source="$LOCAL_SYSTEMS_LIST"
+				record "System '$system_to_install' has no entry in the systems catalog $source" "1"
 				return 1
 		fi
 
@@ -307,12 +378,15 @@ function install() {
 				return 1
 		fi
 
-		load_catalog "$LOCAL_INDEX_LIST$system_to_install.txt" "$INDEX_LIST$system_to_install.txt" "$TMP_INDEX_LIST" || return 1
+		load_catalog "$LOCAL_INDEX_LIST$system_to_install.txt" "$INDEX_LIST$system_to_install.txt" "$TMP_INDEX_LIST" "[$system_to_install] Game bezel index" || return 1
 
 		# if it doesn't already exist, create the games bezels directory
 		if [ ! -d "$DECORATION_DIR/$BEZELPROJECT_GAMES_DIR/$system_to_install" ]; then
 				record "Creating $DECORATION_DIR/$BEZELPROJECT_GAMES_DIR/$system_to_install"
-				mkdir -p "$DECORATION_DIR/$BEZELPROJECT_GAMES_DIR/$system_to_install"
+				mkdir -p "$DECORATION_DIR/$BEZELPROJECT_GAMES_DIR/$system_to_install" || {
+						record "[$system_to_install] Could not create decorations directory $DECORATION_DIR/$BEZELPROJECT_GAMES_DIR/$system_to_install" "1"
+						return 1
+				}
 		else
 				record "Directory $DECORATION_DIR/$BEZELPROJECT_GAMES_DIR/$system_to_install already exist"
 		fi
@@ -320,7 +394,10 @@ function install() {
 		# if it doesn't already exist, create the systems bezels directory
 		if [ ! -d "$DECORATION_DIR/$BEZELPROJECT_SYSTEMS_DIR" ]; then
 				record "Creating $DECORATION_DIR/$BEZELPROJECT_SYSTEMS_DIR"
-				mkdir -p "$DECORATION_DIR/$BEZELPROJECT_SYSTEMS_DIR"
+				mkdir -p "$DECORATION_DIR/$BEZELPROJECT_SYSTEMS_DIR" || {
+						record "[$system_to_install] Could not create decorations directory $DECORATION_DIR/$BEZELPROJECT_SYSTEMS_DIR" "1"
+						return 1
+				}
 		else
 				record "Directory $DECORATION_DIR/$BEZELPROJECT_SYSTEMS_DIR already exist"
 		fi
@@ -354,10 +431,6 @@ function install() {
 				PID=$!
 		fi
 
-		# check if running on a Mac or on Busybox
-		# (Mac for debug purposes, Batocera runs on Linux)
-		OS=`uname`
-
 		# *******************************************
 		# parse ROMs files in system_to_install
 		while read file_name; do
@@ -385,47 +458,17 @@ function install() {
 						if [ "$rom_no_brkts" = "$index_no_brkts" ]; then
 								matching_rom=1
 
-								# *************************************************
-								# does the bezel for this game already exist ?
-								if [ -f "$DECORATION_DIR/$BEZELPROJECT_GAMES_DIR/$system_to_install/$rom_no_ext.$index_ext" ]; then
-
-										# ********************************************************************
-										# Check MD5, in case the bezel has been modified/updated ?
-										if [ $OS = "Darwin" ]; then
-												# MacOS X version
-												bezel_md5=$(md5 -q "$DECORATION_DIR/$BEZELPROJECT_GAMES_DIR/$system_to_install/$rom_no_ext.$index_ext")
-										else
-												# Busybox version
-												bezel_md5=$(md5sum "$DECORATION_DIR/$BEZELPROJECT_GAMES_DIR/$system_to_install/$rom_no_ext.$index_ext" | cut -d ' ' -f 1)
-										fi
-
-										if [ "$bezel_md5" != "$index_bezel_md5" ]; then
-												# MODIFIED (updated)
-												record "MODIFIED : $index_bezel_name"
-												# Clean up the URL for the bezel name
-												formated_index_bezel_name=$(url_encode "$index_bezel_name")
-												let bezels_installed+=1
-												curl -sfL "$url$git_path$formated_index_bezel_name" -o "$DECORATION_DIR/$BEZELPROJECT_GAMES_DIR/$system_to_install/$rom_no_ext.$index_ext"
-												if [ "$?" -ne 0 ]; then
-														record "Warning : file $index_bezel_name could not be downloaded from $url"
-														let NB_WARNING+=1
-												fi
-										else
-												# SKIPPED
-												record "SKIPPED : $index_bezel_name"
-										fi
-
+								game_bezel="$DECORATION_DIR/$BEZELPROJECT_GAMES_DIR/$system_to_install/$rom_no_ext.$index_ext"
+								if [ -f "$game_bezel" ] && [ "$(bezel_md5sum "$game_bezel")" = "$index_bezel_md5" ]; then
+										record "SKIPPED : $index_bezel_name"
 								else
-											# COPIED
-											record "COPIED : $index_bezel_name"
-											# Clean up the URL for the bezel name
-											formated_index_bezel_name=$(url_encode "$index_bezel_name")
-											let bezels_installed+=1
-											curl -sfL "$url$git_path$formated_index_bezel_name" -o "$DECORATION_DIR/$BEZELPROJECT_GAMES_DIR/$system_to_install/$rom_no_ext.$index_ext"
-											if [ "$?" -ne 0 ]; then
-													record "Warning : file $index_bezel_name could not be downloaded from $url"
-													let NB_WARNING+=1
-											fi
+										formated_index_bezel_name=$(url_encode "$index_bezel_name")
+										if install_artwork "[$system_to_install] Game bezel '$rom_no_ext'" "$url$git_path$formated_index_bezel_name" "$game_bezel" "$index_bezel_md5"; then
+												record "Installed $game_bezel"
+												let bezels_installed+=1
+										else
+												let failures+=1
+										fi
 								fi
 
 								# break loop from index (we found a match, go to next ROM)
@@ -442,8 +485,8 @@ function install() {
 				fi
 
 				# is there too many warning ?
-				if [ "$NB_WARNING" -gt "$MAX_NB_WARNING" ]; then
-						record "Error : too many warning ("$MAX_NB_WARNING") while downloading files, exiting..." "1"
+				if [ "$failures" -ge "$MAX_NB_WARNING" ]; then
+						record "[$system_to_install] Stopping after $failures failed downloads ($roms_count of $roms_filescount ROMs checked, $bezels_installed installed or updated). See $LOGS_DIR/thebezelproject.log" "1"
 						break
 				fi
 
@@ -457,47 +500,27 @@ function install() {
 
 		if [  "$TERMINAL" -eq 0 ]; then
 				# kill job process
-				kill -9 "$PID"
+				kill "$PID" 2>/dev/null
+				wait "$PID" 2>/dev/null
 				PID=
 		fi
 
-		if [ "$NB_WARNING" -gt "$MAX_NB_WARNING" ]; then
+		if [ "$failures" -ge "$MAX_NB_WARNING" ]; then
 				# sync disk
 				sync
 				return 1
 		fi
 
-		# summary (only show on stdout if started from Terminal/SSH)
-		record "[$system_to_install] $bezels_installed bezels ($roms_count ROMs) were installed/modified" "$TERMINAL"
-
-		# install system bezel (i.e. system bezel from TheBezelProject)
 		record "[$system_to_install] Installing system bezel" "1"
-		if [ -d "$DECORATION_DIR/$BEZELPROJECT_SYSTEMS_DIR" ]; then
-				git_path="/raw/master/retroarch/overlay/"
-				curl -sfL "$url$git_path$file" -o "$DECORATION_DIR/$BEZELPROJECT_SYSTEMS_DIR/$system_to_install.png"
-				if [ "$?" -ne 0 ]; then
-						record "Warning : file $file could not be downloaded from $url"
-				fi
-		fi
+		install_artwork "[$system_to_install] System bezel '$file'" "$url/raw/master/retroarch/overlay/$(url_encode "$file")" \
+				"$DECORATION_DIR/$BEZELPROJECT_SYSTEMS_DIR/$system_to_install.png" || let failures+=1
 
-		# install default bezel (i.e default bezel from BATOCERA website)
 		record "[$system_to_install] Installing default bezel" "1"
-		if [ -d "$DECORATION_DIR/$BEZELPROJECT_DIR" ]; then
-				url2="$DEFAULT_BEZEL_URL/default.png"
-				# check header only for HTTP 200 (OK)
-				if [[ $(curl -sIL "$url2" | head -n 1 | grep "200") ]]; then
-						curl -sfL "$url2" -o "$DECORATION_DIR/$BEZELPROJECT_DIR/default.png"
-				else
-						record "Warning : file $(basename $url2) could not be downloaded from $(dirname $url2)"
-				fi
-				url2="$DEFAULT_BEZEL_URL/default.info"
-				# check header only for HTTP 200 (OK)
-				if [[ $(curl -sIL "$url2" | head -n 1 | grep "200") ]]; then
-						curl -sfL "$url2" -o "$DECORATION_DIR/$BEZELPROJECT_DIR/default.info"
-				else
-						record "Warning : file $(basename $url2) could not be downloaded from $(dirname $url2)"
-				fi
-		fi
+		local default_file
+		for default_file in default.png default.info; do
+				install_artwork "[$system_to_install] Default bezel '$default_file'" "$DEFAULT_BEZEL_URL/$default_file" \
+						"$DECORATION_DIR/$BEZELPROJECT_DIR/$default_file" || let failures+=1
+		done
 
 		# If requested (and any roms couldn't be matched), the output the list for easy lookup (only show on stdout if started from Terminal/SSH)
 		unmatched_count=${#unmatched[@]} 
@@ -513,6 +536,11 @@ function install() {
 		# sync disk
 		sync
 
+		if [ "$failures" -gt 0 ]; then
+				record "[$system_to_install] Installed or updated $bezels_installed game bezel(s); $failures artwork file(s) failed. See $LOGS_DIR/thebezelproject.log" "1"
+				return 1
+		fi
+		record "[$system_to_install] $bezels_installed bezels ($roms_count ROMs) were installed/modified" "$TERMINAL"
 		return 0
 }
 
@@ -521,7 +549,7 @@ function install() {
 function install_all() {
         local show_unmatched="$1"
         local system status rest system_status
-        local result=0
+        local failed=()
         local systems=()
 
         # List returns the status of each local system one per line
@@ -531,9 +559,13 @@ function install_all() {
 
         for system_status in "${systems[@]}"; do
                 read -r status system rest <<< "$system_status"
-                install "$system" "$show_unmatched" || result=1
+                install "$system" "$show_unmatched" || failed+=("$system")
         done
-        return "$result"
+        if (( ${#failed[@]} )); then
+                record "Bezel installation failed for: ${failed[*]}. See $LOGS_DIR/thebezelproject.log" "1"
+                return 1
+        fi
+        return 0
 }
 
 ###############################
@@ -594,7 +626,7 @@ if [ ! -d "$DECORATION_DIR" ]; then
 fi
 
 if [[ "$command" = "list" ]]; then
-		load_catalog "$LOCAL_SYSTEMS_LIST" "$SYSTEMS_LIST" "$TMP_SYSTEMS_LIST" || exit 1
+		load_catalog "$LOCAL_SYSTEMS_LIST" "$SYSTEMS_LIST" "$TMP_SYSTEMS_LIST" "Systems catalog" || exit 1
 		list
 elif [[ "$command" = "install" && -n "$system" ]]; then
         if [[ -n "$3" && "$3" != "--show-unmatched" ]]; then
@@ -602,7 +634,7 @@ elif [[ "$command" = "install" && -n "$system" ]]; then
             record "" "1"
             usage
         else
-            load_catalog "$LOCAL_SYSTEMS_LIST" "$SYSTEMS_LIST" "$TMP_SYSTEMS_LIST" || exit 1
+            load_catalog "$LOCAL_SYSTEMS_LIST" "$SYSTEMS_LIST" "$TMP_SYSTEMS_LIST" "Systems catalog" || exit 1
             if [[ "$system" = "all" ]]; then
                 install_all "$3"
             else
