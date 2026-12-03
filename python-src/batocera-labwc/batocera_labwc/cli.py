@@ -103,6 +103,9 @@ def main() -> None:
         help='map the touchscreens to these outputs, primary first (give the rule set before this option)',
     )
     parser.add_argument(
+        '--controlcenter', type=str, metavar='OUTPUT', help='output for the control center (it picks its own screen)'
+    )
+    parser.add_argument(
         'rule_set',
         type=str,
         nargs='?',
@@ -118,6 +121,7 @@ def main() -> None:
         and args.primary is None
         and args.secondary is None
         and args.touchscreen_outputs is None
+        and args.controlcenter is None
     ):
         LabWCConfig.reconfigure()
         return
@@ -127,6 +131,9 @@ def main() -> None:
     if args.primary is not None and args.secondary is not None:
         rules = _load_rules('_global' if args.rule_set is None else args.rule_set)
         _apply_rules(config, rules, args.primary, args.secondary, args.tertiary)
+
+    if args.controlcenter:
+        config.window_rule(identifier='es-controlcenter').move_to_output(args.controlcenter)
 
     if args.touchscreen_outputs is not None:
         outputs = [output for output in args.touchscreen_outputs if output]

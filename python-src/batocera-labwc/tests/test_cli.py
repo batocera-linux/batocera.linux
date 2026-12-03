@@ -702,6 +702,25 @@ class TestMain:
         assert _output_name(_find_rule(saved, identifier='azahar')) == 'HDMI-A-1'
         reconfigure.assert_called_once_with()
 
+    def test_controlcenter_output_only(
+        self,
+        rc_path: Path,
+        rules_dir: Path,
+        run_main: Callable[..., None],
+        mocker: MockerFixture,
+    ) -> None:
+        reconfigure = mocker.patch('batocera_labwc.cli.LabWCConfig.reconfigure')
+
+        run_main('--config-path', str(rc_path), '--primary', 'HDMI-A-1', '--secondary', 'HDMI-A-2')
+        run_main('--config-path', str(rc_path), '--reconfigure', '--controlcenter', 'HDMI-A-1')
+
+        saved = ET.parse(rc_path).getroot()
+
+        assert _output_name(_find_rule(saved, identifier='es-controlcenter')) == 'HDMI-A-1'
+        assert _output_name(_find_rule(saved, identifier='emulationstation')) == 'HDMI-A-1'
+        assert _output_name(_find_rule(saved, identifier='batocera-backglass-window')) == 'HDMI-A-2'
+        reconfigure.assert_called_once_with()
+
     def test_save_only_when_no_outputs_or_touchscreen(
         self,
         rc_path: Path,
