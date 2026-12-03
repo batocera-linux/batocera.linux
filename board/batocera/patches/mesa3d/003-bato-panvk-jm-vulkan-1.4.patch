@@ -1,0 +1,208 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Subject: [PATCH] panvk/jm: timestamp queries and Vulkan 1.4 on Bifrost v7
+
+Implement vkCmdWriteTimestamp2 on JM with a system timestamp write job,
+running the batch with PANFROST_JD_REQ_CYCLE_COUNT so the counter ticks.
+Multiview occlusion queries make all views available, with the count in
+the first query. With timestampComputeAndGraphics in place v7 meets the
+1.4 requirements, so report 1.4.
+---
+diff --git a/src/panfrost/libpan/query_pool.cl b/src/panfrost/libpan/query_pool.cl
+index 5edc483..69200e3 100644
+--- a/src/panfrost/libpan/query_pool.cl
++++ b/src/panfrost/libpan/query_pool.cl
+@@ -130,6 +130,9 @@ panlib_copy_query_result(uint64_t pool_addr, global uint32_t *available_addr,
+       case VK_QUERY_TYPE_OCCLUSION:
+          write_occlusion_query_result(dst, 0, flags, report_addr, report_count);
+          break;
++      case VK_QUERY_TYPE_TIMESTAMP:
++         vk_write_query(dst, 0, flags, report_addr[0]);
++         break;
+       default:
+          UNREACHABLE("Unsupported query type");
+          break;
+diff --git a/src/panfrost/vulkan/jm/panvk_cmd_buffer.h b/src/panfrost/vulkan/jm/panvk_cmd_buffer.h
+index eb88401..f13c9e2 100644
+--- a/src/panfrost/vulkan/jm/panvk_cmd_buffer.h
++++ b/src/panfrost/vulkan/jm/panvk_cmd_buffer.h
+@@ -60,6 +60,7 @@ struct panvk_batch {
+    struct pan_tls_info tlsinfo;
+    unsigned wls_total_size;
+    bool issued;
++   bool needs_cycle_count;
+ };
+ 
+ enum panvk_cmd_event_op_type {
+diff --git a/src/panfrost/vulkan/jm/panvk_vX_cmd_query.c b/src/panfrost/vulkan/jm/panvk_vX_cmd_query.c
+index e2d79e3..aef0747 100644
+--- a/src/panfrost/vulkan/jm/panvk_vX_cmd_query.c
++++ b/src/panfrost/vulkan/jm/panvk_vX_cmd_query.c
+@@ -121,10 +121,30 @@ panvk_per_arch(CmdWriteTimestamp2)(VkCommandBuffer commandBuffer,
+                                    VkPipelineStageFlags2 stage,
+                                    VkQueryPool queryPool, uint32_t query)
+ {
+-   UNUSED VK_FROM_HANDLE(panvk_cmd_buffer, cmd, commandBuffer);
+-   UNUSED VK_FROM_HANDLE(panvk_query_pool, pool, queryPool);
++   VK_FROM_HANDLE(panvk_cmd_buffer, cmd, commandBuffer);
++   VK_FROM_HANDLE(panvk_query_pool, pool, queryPool);
++   const uint32_t n_views =
++      MAX2(1, util_bitcount(cmd->state.gfx.render.view_mask));
++
++   /* Close to ensure previous work is done before the timestamp is taken */
++   bool end_sync = cmd->cur_batch != NULL;
++   if (end_sync)
++      panvk_per_arch(cmd_close_batch)(cmd);
+ 
+-   panvk_stub();
++   bool had_batch;
++   struct panvk_batch *batch = open_batch(cmd, &had_batch);
++   had_batch |= end_sync;
++
++   for (uint32_t q = query; q < query + n_views; q++) {
++      panvk_emit_write_job(cmd, batch, MALI_WRITE_VALUE_TYPE_SYSTEM_TIMESTAMP,
++                           panvk_query_report_dev_addr(pool, q), 0);
++      panvk_emit_write_job(cmd, batch, MALI_WRITE_VALUE_TYPE_IMMEDIATE_32,
++                           panvk_query_available_dev_addr(pool, q), 1);
++   }
++
++   batch->needs_cycle_count = true;
++
++   close_batch(cmd, had_batch);
+ }
+ 
+ VKAPI_ATTR void VKAPI_CALL
+@@ -135,6 +155,8 @@ panvk_per_arch(CmdBeginQueryIndexedEXT)(VkCommandBuffer commandBuffer,
+ {
+    VK_FROM_HANDLE(panvk_cmd_buffer, cmd, commandBuffer);
+    VK_FROM_HANDLE(panvk_query_pool, pool, queryPool);
++   const uint32_t n_views =
++      MAX2(1, util_bitcount(cmd->state.gfx.render.view_mask));
+ 
+    /* TODO: transform feedback */
+    assert(index == 0);
+@@ -157,10 +179,14 @@ panvk_per_arch(CmdBeginQueryIndexedEXT)(VkCommandBuffer commandBuffer,
+        *    always starts at zero."
+        *
+        */
+-      for (unsigned i = 0; i < pool->reports_per_query; i++) {
+-         panvk_emit_write_job(
+-            cmd, batch, MALI_WRITE_VALUE_TYPE_IMMEDIATE_64,
+-            report_addr + i * sizeof(struct panvk_query_report), 0);
++      for (uint32_t q = query; q < query + n_views; q++) {
++         uint64_t addr = panvk_query_report_dev_addr(pool, q);
++
++         for (unsigned i = 0; i < pool->reports_per_query; i++) {
++            panvk_emit_write_job(
++               cmd, batch, MALI_WRITE_VALUE_TYPE_IMMEDIATE_64,
++               addr + i * sizeof(struct panvk_query_report), 0);
++         }
+       }
+       break;
+    }
+@@ -178,6 +204,8 @@ panvk_per_arch(CmdEndQueryIndexedEXT)(VkCommandBuffer commandBuffer,
+ {
+    VK_FROM_HANDLE(panvk_cmd_buffer, cmd, commandBuffer);
+    VK_FROM_HANDLE(panvk_query_pool, pool, queryPool);
++   const uint32_t n_views =
++      MAX2(1, util_bitcount(cmd->state.gfx.render.view_mask));
+ 
+    /* TODO: transform feedback */
+    assert(index == 0);
+@@ -203,9 +231,11 @@ panvk_per_arch(CmdEndQueryIndexedEXT)(VkCommandBuffer commandBuffer,
+       UNREACHABLE("Unsupported query type");
+    }
+ 
+-   uint64_t available_addr = panvk_query_available_dev_addr(pool, query);
+-   panvk_emit_write_job(cmd, batch, MALI_WRITE_VALUE_TYPE_IMMEDIATE_32,
+-                        available_addr, 1);
++   /* Multiview: all views count into the first query, the others read 0 */
++   for (uint32_t q = query; q < query + n_views; q++) {
++      panvk_emit_write_job(cmd, batch, MALI_WRITE_VALUE_TYPE_IMMEDIATE_32,
++                           panvk_query_available_dev_addr(pool, q), 1);
++   }
+ 
+    close_batch(cmd, had_batch);
+ }
+diff --git a/src/panfrost/vulkan/jm/panvk_vX_gpu_queue.c b/src/panfrost/vulkan/jm/panvk_vX_gpu_queue.c
+index 09763e0..31d2a11 100644
+--- a/src/panfrost/vulkan/jm/panvk_vX_gpu_queue.c
++++ b/src/panfrost/vulkan/jm/panvk_vX_gpu_queue.c
+@@ -153,6 +153,8 @@ panvk_queue_submit_batch(struct panvk_gpu_queue *queue,
+          .in_sync_count = nr_in_fences,
+          .out_sync = queue->sync,
+          .jc = batch->vtc_jc.first_job,
++         .requirements =
++            batch->needs_cycle_count ? PANFROST_JD_REQ_CYCLE_COUNT : 0,
+          .jm_ctx_handle = queue->jm_ctx,
+       };
+ 
+diff --git a/src/panfrost/vulkan/panvk_physical_device.c b/src/panfrost/vulkan/panvk_physical_device.c
+index 32d8714..42e4193 100644
+--- a/src/panfrost/vulkan/panvk_physical_device.c
++++ b/src/panfrost/vulkan/panvk_physical_device.c
+@@ -612,7 +612,7 @@ panvk_GetPhysicalDeviceQueueFamilyProperties2(
+             some CTS tests */
+          .queueCount = arch >= 10 ? 2 : 1,
+          .timestampValidBits =
+-            arch >= 10 &&
++            (arch == 7 || arch >= 10) &&
+                   physical_device->kmod.dev->props.gpu_can_query_timestamp
+                ? 64
+                : 0,
+diff --git a/src/panfrost/vulkan/panvk_vX_physical_device.c b/src/panfrost/vulkan/panvk_vX_physical_device.c
+index 3203156..acea172 100644
+--- a/src/panfrost/vulkan/panvk_vX_physical_device.c
++++ b/src/panfrost/vulkan/panvk_vX_physical_device.c
+@@ -803,7 +803,7 @@ get_api_version()
+    if (version_override)
+       return version_override;
+ 
+-   if (PAN_ARCH >= 10)
++   if (PAN_ARCH == 7 || PAN_ARCH >= 10)
+       return VK_MAKE_API_VERSION(0, 1, 4, VK_HEADER_VERSION);
+ 
+    return VK_MAKE_API_VERSION(0, 1, 3, VK_HEADER_VERSION);
+@@ -1015,9 +1015,11 @@ panvk_per_arch(get_physical_device_properties)(
+       .storageImageSampleCounts = VK_SAMPLE_COUNT_1_BIT,
+       .maxSampleMaskWords = 1,
+       .timestampComputeAndGraphics =
+-         PAN_ARCH >= 10 && device->kmod.dev->props.gpu_can_query_timestamp,
+-      .timestampPeriod =
+-         PAN_ARCH >= 10 ? panvk_get_gpu_system_timestamp_period(device) : 0,
++         (PAN_ARCH == 7 || PAN_ARCH >= 10) &&
++         device->kmod.dev->props.gpu_can_query_timestamp,
++      .timestampPeriod = PAN_ARCH == 7 || PAN_ARCH >= 10
++                            ? panvk_get_gpu_system_timestamp_period(device)
++                            : 0,
+       .maxClipDistances = 0,
+       .maxCullDistances = 0,
+       .maxCombinedClipAndCullDistances = 0,
+diff --git a/src/panfrost/vulkan/panvk_vX_query_pool.c b/src/panfrost/vulkan/panvk_vX_query_pool.c
+index 65db1d4..8a199d1 100644
+--- a/src/panfrost/vulkan/panvk_vX_query_pool.c
++++ b/src/panfrost/vulkan/panvk_vX_query_pool.c
+@@ -70,6 +70,11 @@ panvk_per_arch(CreateQueryPool)(VkDevice _device,
+       reports_per_query = 1;
+       break;
+    }
++#else
++   case VK_QUERY_TYPE_TIMESTAMP: {
++      reports_per_query = 1;
++      break;
++   }
+ #endif
+    default:
+       UNREACHABLE("Unsupported query type");
+@@ -283,6 +288,12 @@ panvk_per_arch(GetQueryPoolResults)(VkDevice _device, VkQueryPool queryPool,
+                cpu_write_query_result(dst, 0, flags, src[0].value);
+             break;
+          }
++#else
++         case VK_QUERY_TYPE_TIMESTAMP: {
++            if (write_results)
++               cpu_write_query_result(dst, 0, flags, src[0].value);
++            break;
++         }
+ #endif
+          default:
+             UNREACHABLE("Unsupported query type");

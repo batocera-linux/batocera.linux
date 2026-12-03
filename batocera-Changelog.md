@@ -14,6 +14,7 @@
 - Initial support for the Radxa Cubie A5E
 ### Added
 - Amlogic A311D2 Vulkan support through PanVK
+- Vulkan 1.4 on Mali-G52 and G31 (Bifrost) devices through PanVK
 - ArcadeDuck for the PlayStation-based arcade boards on x86_64: Sony ZN-1 and ZN-2, Namco System 11 and 12, Taito FX-1 and G-Net, Tecmo TPS, Konami GV and GQ, each a new system with MAME as the alternative, and lightguns per player
 - Azahar save and load state hotkeys
 - Battery charging mode option (fast, standard or long life, which stops at about 80%) on devices whose firmware offers it, such as the Legion Go
@@ -180,6 +181,7 @@
 - Qualcomm SM8650 device kernel updated to 7.3.7
 - Qualcomm SM8750 device kernel updated to 7.3.7
 - Rockchip RK3562 device kernel updated to 7.3.5
+- Rockchip RK3568 device kernel updated to 7.3.7
 - Rockchip RK3588 mainline kernel updated to 7.3.5
 - Sound Open Firmware to 2026.09.2
 - U-Boot updated to 2026.10 on Allwinner H3, H5, H6, H616 and T527 and Rockchip RK3288 and RK3399 devices
