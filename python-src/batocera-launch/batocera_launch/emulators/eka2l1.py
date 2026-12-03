@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+import ctypes.util
 import json
 import logging
 import re
@@ -144,6 +145,12 @@ _PHONE_KEYS: Final = {
     'KEY_LEFTSHIFT': (18, 0x01000020),  # pencil
     **{f'KEY_{digit}': (0x30 + digit, 0x30 + digit) for digit in range(10)},
 }
+# those whose character depends on the keyboard layout, with their evdev code
+_LAYOUT_KEYS: Final = {'KEY_SLASH': 53, 'KEY_0': 11, **{f'KEY_{digit}': digit + 1 for digit in range(1, 10)}}
+
+
+class _XkbRuleNames(ctypes.Structure):
+    _fields_ = [(name, ctypes.c_char_p) for name in ('rules', 'model', 'layout', 'variant', 'options')]
 
 
 def _u32(data: bytes, offset: int, /) -> int:
@@ -569,11 +576,54 @@ def _write_config(storage: Path, portable_root: Path | None, /, **values: object
         _sync_compat(portable_root / 'compat', _HOME / 'compat')
 
 
-def _write_keybind_profile() -> None:
-    # the keyboard keys evmapy sends, and nothing for the pads: evmapy reads them
+def _layout_qt_keys(layout: str, variant: str, /) -> dict[str, int]:
+    # Qt key of each key of _LAYOUT_KEYS under the keyboard layout, as Qt makes it from xkbcommon:
+    # the character of the key, in upper case
+    library = ctypes.util.find_library('xkbcommon')
+    if library is None:
+        return {}
+    xkb = ctypes.cdll.LoadLibrary(library)
+    xkb.xkb_context_new.restype = ctypes.c_void_p
+    xkb.xkb_keymap_new_from_names.restype = ctypes.c_void_p
+    xkb.xkb_keymap_new_from_names.argtypes = [ctypes.c_void_p, ctypes.POINTER(_XkbRuleNames), ctypes.c_int]
+    xkb.xkb_state_new.restype = ctypes.c_void_p
+    xkb.xkb_state_new.argtypes = [ctypes.c_void_p]
+    xkb.xkb_state_key_get_one_sym.restype = ctypes.c_uint32
+    xkb.xkb_state_key_get_one_sym.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    xkb.xkb_keysym_to_utf32.restype = ctypes.c_uint32
+    xkb.xkb_keysym_to_utf32.argtypes = [ctypes.c_uint32]
+    xkb.xkb_context_set_log_level.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    for unref in ('xkb_state_unref', 'xkb_keymap_unref', 'xkb_context_unref'):
+        getattr(xkb, unref).argtypes = [ctypes.c_void_p]
+
+    keys: dict[str, int] = {}
+    if not (context := xkb.xkb_context_new(0)):
+        return keys
+    xkb.xkb_context_set_log_level(context, 10)  # critical only: a layout xkb does not know is handled here
+    names = _XkbRuleNames(layout=layout.encode(), variant=variant.encode())
+    if keymap := xkb.xkb_keymap_new_from_names(context, ctypes.byref(names), 0):
+        state = xkb.xkb_state_new(keymap)
+        for name, code in _LAYOUT_KEYS.items():
+            # xkb key codes are the evdev ones plus 8; a dead key has no character
+            if (char := xkb.xkb_keysym_to_utf32(xkb.xkb_state_key_get_one_sym(state, code + 8))) >= 0x20:
+                upper = chr(char).upper()
+                keys[name] = ord(upper) if len(upper) == 1 else char
+        xkb.xkb_state_unref(state)
+        xkb.xkb_keymap_unref(keymap)
+    xkb.xkb_context_unref(context)
+    return keys
+
+
+def _write_keybind_profile(layout: str, variant: str, /) -> None:
+    # The keyboard keys evmapy sends, and nothing for the pads: evmapy reads them.
+    # evmapy sends key codes, which Qt turns into the characters of the keyboard layout: the digits of an
+    # AZERTY keyboard come as & é " ' and so on, so these are bound too. The US ones stay, for a layout set wrong.
+    qt_keys = {qt_key: scan_code for scan_code, qt_key in _PHONE_KEYS.values()}
+    for name, qt_key in _layout_qt_keys(layout, variant).items():
+        qt_keys[qt_key] = _PHONE_KEYS[name][0]
     binds = [
         {'source': {'type': 'key', 'data': {'keycode': qt_key}}, 'target': scan_code}
-        for scan_code, qt_key in _PHONE_KEYS.values()
+        for qt_key, scan_code in qt_keys.items()
     ]
     (_HOME / 'bindings').mkdir(parents=True, exist_ok=True)
     with (_HOME / 'bindings' / f'{_KEYBIND_PROFILE}.yml').open('w') as fp:
@@ -753,8 +803,6 @@ class Eka2l1(Emulator):
             'enable_nearest_neighbor_filter': self.config.get_bool('eka2l1_nearest_filter', True),
             'rtos_level': self.config.get_str('eka2l1_rtos_level', 'mid'),
             'current_keybind_profile': _KEYBIND_PROFILE,
-            # evmapy sends the keys of a US keyboard: read them by position, whatever the layout (patch 8)
-            'keys_by_position': True,
             **self._skin('eka2l1_ngage2_skin' if ngage2 else 'eka2l1_skin'),
             # N-Gage 2.0 phones are drawn lying for landscape games: they stand up when the game turns to portrait.
             # N-Gage games are in portrait on the console held sideways.
@@ -767,7 +815,13 @@ class Eka2l1(Emulator):
         values['language'] = language
 
         _write_config(self.data_storage, self.portable_root, **values)
-        _write_keybind_profile()
+        # the keyboard layout of Batocera, as /etc/profile.d/25-language.sh sets it
+        system_language = self.config.get_str('system.language', 'en_US')
+        variant = self.config.get_str('system.kbvariant', '')
+        _write_keybind_profile(
+            self.config.get_str('system.kblayout', '') or system_language[:2].lower() or 'us',
+            '' if variant == 'none' else variant,
+        )
         _localise_ngage_app(self.data_storage, device, language)
         if ngage2:
             _show_ngage_app_video(self.data_storage, device, self.config.get_bool('eka2l1_ngage2_video', True))
