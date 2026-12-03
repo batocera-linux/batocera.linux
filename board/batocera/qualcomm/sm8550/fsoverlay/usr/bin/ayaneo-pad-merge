@@ -19,9 +19,12 @@ done
 [ -n "$PAD" ] && [ -n "$KEYS" ] || exit 0
 
 # BTN_5 goes above the pad's own buttons so their SDL indexes, and so the GUID's mapping, stay the same
+# BTN_6 is the BCC button, kept off the pad on its own device
 setsid evsieve --input "$PAD" grab persist=exit \
     --input "$KEYS" domain=keys grab persist=exit \
-    --map btn:5@keys btn:trigger_happy1@pad --block @keys \
+    --map btn:5@keys btn:trigger_happy1@pad \
+    --map btn:6@keys key:f24@bcc --block @keys \
+    --output @bcc name="AYANEO Keys" device-id=1c4f:0002 bus=3 \
     --output name="AYANEO Controller" device-id=4001:0428 bus=3 version=0111 \
     >/dev/null 2>/var/log/ayaneo-pad-merge.log </dev/null 9>&- &
 echo $! > "$PIDFILE"
