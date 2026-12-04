@@ -20,8 +20,17 @@
 
 from __future__ import annotations
 
-from batocera_launch.devices.video import find_screen, parse_wayland_outputs
+import subprocess
+from typing import TYPE_CHECKING
+
+import pytest
+
+from batocera_launch.devices import video
+from batocera_launch.devices.video import GLInfo, find_screen, gl_info, parse_wayland_outputs
 from batocera_launch.types import Resolution, ScreenInfo
+
+if TYPE_CHECKING:
+    from pytest_mock import MockerFixture
 
 # wayland-info -i wl_output on a dual panel device
 _WAYLAND_INFO = """\
@@ -50,3 +59,23 @@ def test_find_screen_tertiary() -> None:
 
     assert find_screen(screens, 'tertiary') == screens[2]
     assert find_screen(screens[:2], 'tertiary') is None
+
+
+@pytest.mark.parametrize(
+    ('gl_vendor', 'vendor'),
+    [('NVIDIA Corporation', 'nvidia'), ('AMD', 'amd'), ('Intel', 'intel'), ('Mesa', 'mesa')],
+)
+def test_gl_info_short_vendor(
+    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, gl_vendor: str, vendor: str
+) -> None:
+    monkeypatch.delenv('WAYLAND_DISPLAY', raising=False)
+    mocker.patch.object(video, '_GLXINFO_BIN', mocker.Mock(exists=mocker.Mock(return_value=True)))
+    mocker.patch.object(video, '_pci_gpu_vendor', return_value='unknown')
+    mocker.patch(
+        'subprocess.run',
+        return_value=subprocess.CompletedProcess(
+            [], 0, f'OpenGL vendor string: {gl_vendor}\nOpenGL version string: 4.6.0 NVIDIA 620.73.04\n'
+        ),
+    )
+
+    assert gl_info() == GLInfo(vendor=vendor, version=4.6)

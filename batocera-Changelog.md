@@ -69,10 +69,14 @@
 - Multi-GPU PCs on Wayland booted with only an NVIDIA screen left a screen plugged into the other card black
 - Multi-GPU PCs on X11 ignored a screen plugged into or unplugged from the NVIDIA GPU after boot
 - Namco System 246/256 fighting games such as Soul Calibur and Tekken triggered a second action button along with Guard
+- Parallel N64 crashed on exit with the glN64 graphics plugin
+- Parallel N64 Rice and glN64 graphics plugins froze or showed a black screen in Castlevania
+- Parallel N64 showed a black screen with its default gliden64 graphics plugin on NVIDIA GPUs
 - PPSSPP exit hotkey did nothing when no controller was connected
 - Qualcomm devices crashed recording 720p video with the hardware encoder
 - Restarting EmulationStation from its init script failed on Wayland (labwc)
 - RetroArch 2xScaleHQ shader failed to load
+- RetroArch cores that switch to Vulkan by themselves, like the Parallel graphics plugins of Parallel N64 and Mupen64Plus-Next, ran on the integrated GPU instead of the discrete one
 - RetroArch held the left stick up on Bluetooth Xbox controllers (xpadneo)
 - Retroid Pocket Classic speaker only played one audio channel
 - RPCS3 data move copied symlinked dev_hdd0 folders (e.g. games on another drive) in full, and failed when dev_hdd0 itself was a link

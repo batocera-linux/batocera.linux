@@ -35,15 +35,28 @@ if TYPE_CHECKING:
 class ParallelN64(N64ControllerRemapMixin, RACore):
     n64_controller_option: ClassVar = 'parallel-n64'
 
+    @property
+    def gfx_plugin(self) -> str:
+        return self.config.get_str('parallel-n64-gfxplugin') or (
+            'parallel' if self.config.get('gfxbackend') == 'vulkan' else 'gliden64'
+        )
+
+    def force_gfx_backend(self, default_gfx_backend: str, /) -> str | None:
+        # GLideN64 makes RetroArch switch to glcore, which draws black with a glslp shader
+        if default_gfx_backend == 'gl' and self.gfx_plugin == 'gliden64':
+            return 'glcore'
+        # the core switches RetroArch to vulkan for this plugin
+        if self.gfx_plugin == 'parallel':
+            return 'vulkan'
+
+        return super().force_gfx_backend(default_gfx_backend)
+
     def set_core_options(self, core_options: LibretroConfig, /) -> None:
         core_options.set('parallel-n64-64dd-hardware', 'disabled')
         core_options.set('parallel-n64-boot-device', 'Default')
 
         # Graphics Plugin
-        core_options.set_from_config(
-            'parallel-n64-gfxplugin',
-            default='parallel' if self.config.get('gfxbackend') == 'vulkan' else 'gliden64',
-        )
+        core_options.set('parallel-n64-gfxplugin', self.gfx_plugin)
 
         # Video Resolution
         core_options.set_from_config('parallel-n64-screensize', default='320x240')
