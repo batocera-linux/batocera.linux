@@ -12,12 +12,12 @@ Signed-off-by: Teguh Sobirin <teguh@sobir.in>
  create mode 100644 drivers/gpu/drm/panel/panel-innolux-td4328.c
 
 diff --git a/drivers/gpu/drm/panel/Kconfig b/drivers/gpu/drm/panel/Kconfig
-index fc5105003b24..d5176f75248f 100644
+index 67fc671..16dccb9 100644
 --- a/drivers/gpu/drm/panel/Kconfig
 +++ b/drivers/gpu/drm/panel/Kconfig
-@@ -202,6 +202,15 @@ config DRM_PANEL_INNOLUX_P079ZCA
- 	  24 bit RGB per pixel. It provides a MIPI DSI interface to
- 	  the host and has a built-in LED backlight.
+@@ -424,6 +424,15 @@ config DRM_PANEL_JDI_LPM102A188A
+ 	  The panel has a 2560×1800 resolution. It provides a MIPI DSI interface
+ 	  to the host.
  
 +config DRM_PANEL_INNOLUX_TD4328
 +	tristate "Innolux TD4328 DSI panel"
@@ -32,10 +32,10 @@ index fc5105003b24..d5176f75248f 100644
  	tristate "JDI LT070ME05000 WUXGA DSI panel"
  	depends on OF
 diff --git a/drivers/gpu/drm/panel/Makefile b/drivers/gpu/drm/panel/Makefile
-index 35b89c2806b7..ef89dada021d 100644
+index 3b523cf..9513864 100644
 --- a/drivers/gpu/drm/panel/Makefile
 +++ b/drivers/gpu/drm/panel/Makefile
-@@ -31,6 +31,7 @@ obj-$(CONFIG_DRM_PANEL_ILITEK_ILI9881C) += panel-ilitek-ili9881c.o
+@@ -40,6 +40,7 @@ obj-$(CONFIG_DRM_PANEL_ILITEK_ILI9881C) += panel-ilitek-ili9881c.o
  obj-$(CONFIG_DRM_PANEL_ILITEK_ILI9882T) += panel-ilitek-ili9882t.o
  obj-$(CONFIG_DRM_PANEL_INNOLUX_EJ030NA) += panel-innolux-ej030na.o
  obj-$(CONFIG_DRM_PANEL_INNOLUX_P079ZCA) += panel-innolux-p079zca.o
@@ -45,10 +45,10 @@ index 35b89c2806b7..ef89dada021d 100644
  obj-$(CONFIG_DRM_PANEL_JDI_LPM102A188A) += panel-jdi-lpm102a188a.o
 diff --git a/drivers/gpu/drm/panel/panel-innolux-td4328.c b/drivers/gpu/drm/panel/panel-innolux-td4328.c
 new file mode 100644
-index 0000000..6173871
+index 0000000..85787bd
 --- /dev/null
 +++ b/drivers/gpu/drm/panel/panel-innolux-td4328.c
-@@ -0,0 +1,251 @@
+@@ -0,0 +1,252 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * Copyright (C) 2022 Teguh Sobirin
@@ -66,6 +66,7 @@ index 0000000..6173871
 +#include <linux/regulator/consumer.h>
 +
 +#include <drm/drm_mipi_dsi.h>
++#include <drm/drm_of.h>
 +#include <drm/drm_modes.h>
 +#include <drm/drm_panel.h>
 +#include <drm/drm_probe_helper.h>
@@ -238,7 +239,7 @@ index 0000000..6173871
 +		return dev_err_probe(dev, PTR_ERR(ctx->enable_gpio),
 +				     "Failed to get enable-gpios\n");
 +
-+	ret = of_drm_get_panel_orientation(dev->of_node, &ctx->orientation);
++	ret = drm_of_get_panel_orientation(dev->of_node, &ctx->orientation);
 +	if (ret < 0) {
 +		dev_err(dev, "Failed to get orientation %d\n", ret);
 +		return ret;
@@ -300,6 +301,3 @@ index 0000000..6173871
 +MODULE_AUTHOR("linux-mdss-dsi-panel-driver-generator <fix@me>"); // FIXME
 +MODULE_DESCRIPTION("DRM driver for TD4328 cmd mode dsi panel without DSC");
 +MODULE_LICENSE("GPL");
--- 
-GitLab
-
