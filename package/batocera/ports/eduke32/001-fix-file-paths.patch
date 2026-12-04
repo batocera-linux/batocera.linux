@@ -6,7 +6,7 @@ Subsystem: com.intellij.openapi.diff.impl.patch.CharsetEP
 diff --git a/source/duke3d/src/game.cpp b/source/duke3d/src/game.cpp
 --- a/source/duke3d/src/game.cpp	(revision 54177821c32a0ba601da9b43f02647fb7d1aa291)
 +++ b/source/duke3d/src/game.cpp	(date 1657236230400)
-@@ -6596,7 +6596,7 @@ int app_main(int argc, char const* const* argv)
+@@ -6599,7 +6599,7 @@
  
      G_ExtPreInit(argc, argv);
  
@@ -15,15 +15,15 @@ diff --git a/source/duke3d/src/game.cpp b/source/duke3d/src/game.cpp
      engineSetLogVerbosityCallback(dukeVerbosityCallback);
  
  #ifdef __APPLE__
-@@ -6893,7 +6893,7 @@
-
+@@ -6910,7 +6910,7 @@
+ 
      CONFIG_ReadSettings();
-
+ 
 -    OSD_Exec("autoexec.cfg");
 +    OSD_Exec("/userdata/system/configs/" APPBASENAME "/autoexec.cfg");
-
+ 
      CONFIG_SetDefaultKeys(keydefaults, true);
-
+ 
 Index: source/duke3d/src/common.cpp
 IDEA additional info:
 Subsystem: com.intellij.openapi.diff.impl.patch.CharsetEP
@@ -32,7 +32,7 @@ Subsystem: com.intellij.openapi.diff.impl.patch.CharsetEP
 diff --git a/source/duke3d/src/common.cpp b/source/duke3d/src/common.cpp
 --- a/source/duke3d/src/common.cpp	(revision 54177821c32a0ba601da9b43f02647fb7d1aa291)
 +++ b/source/duke3d/src/common.cpp	(date 1657270049493)
-@@ -271,15 +271,7 @@ void G_ExtPreInit(int32_t argc,char const * const * argv)
+@@ -271,15 +271,7 @@
  
          if ((homedir = Bgethomedir()))
          {
@@ -57,7 +57,7 @@ Subsystem: com.intellij.openapi.diff.impl.patch.CharsetEP
 diff --git a/source/duke3d/src/startgtk.game.cpp b/source/duke3d/src/startgtk.game.cpp
 --- a/source/duke3d/src/startgtk.game.cpp	(revision 54177821c32a0ba601da9b43f02647fb7d1aa291)
 +++ b/source/duke3d/src/startgtk.game.cpp	(date 1657270555456)
-@@ -286,7 +286,7 @@ static unsigned char GetModsDirNames(GtkListStore *list)
+@@ -287,7 +287,7 @@
          if (buildvfs_exists("user_profiles_disabled"))
              buildvfs_getcwd(pdir, sizeof(pdir));
          else
@@ -74,10 +74,10 @@ Subsystem: com.intellij.openapi.diff.impl.patch.CharsetEP
 diff --git a/source/build/src/vfs.cpp b/source/build/src/vfs.cpp
 --- a/source/build/src/vfs.cpp	(revision 54177821c32a0ba601da9b43f02647fb7d1aa291)
 +++ b/source/build/src/vfs.cpp	(date 1656392416714)
-@@ -282,7 +282,7 @@
-     // pathsearchmode == 0: tests current dir and then the dirs of the path stack
-     // pathsearchmode == 1: tests fn without modification, then like for pathsearchmode == 0
-
+@@ -286,7 +286,7 @@
+     if (!fn || !fn[0])
+         return -1;
+ 
 -    if (pathsearchmode)
 +    if (1)
      {

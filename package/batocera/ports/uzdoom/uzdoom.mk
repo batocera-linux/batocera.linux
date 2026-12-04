@@ -4,7 +4,7 @@
 #
 ################################################################################
 
-UZDOOM_VERSION = 4b3f20bdabc4842c390ca2f9f43ddd0aae5b45e2
+UZDOOM_VERSION = 26b4a21eda6fd1b5c6c844903657654934f3fbf2
 UZDOOM_SITE = https://github.com/UZDoom/UZDoom.git
 UZDOOM_SITE_METHOD = git
 UZDOOM_LICENSE = GPLv3
@@ -33,7 +33,7 @@ UZDOOM_CONF_OPTS += -DBUILD_SHARED_LIBS=OFF
 UZDOOM_CONF_OPTS += -DNO_SDL_JOYSTICK=OFF
 UZDOOM_CONF_OPTS += -DIMPORT_EXECUTABLES="$(HOST_UZDOOM_BUILDDIR)/ImportExecutables.cmake"
 
-UZDOOM_BUILD_ENV += GIT_DESCRIBE=5.1.0-pre-366-g$(shell echo $(UZDOOM_VERSION) | cut -c1-9)
+UZDOOM_BUILD_ENV += GIT_DESCRIBE=5.1.0-pre-368-g$(shell echo $(UZDOOM_VERSION) | cut -c1-9)
 
 ifeq ($(BR2_PACKAGE_BATOCERA_VULKAN),y)
     ifeq ($(BR2_PACKAGE_XSERVER_XORG_SERVER),y)
