@@ -1,9 +1,10 @@
-diff -rupbN linux.orig/drivers/bluetooth/btqca.c linux/drivers/bluetooth/btqca.c
---- linux.orig/drivers/bluetooth/btqca.c	2022-06-13 16:08:51.000000000 +0000
-+++ linux/drivers/bluetooth/btqca.c	2025-07-07 21:33:35.757583282 +0000
-@@ -15,6 +15,79 @@
+diff --git a/drivers/bluetooth/btqca.c b/drivers/bluetooth/btqca.c
+index 60735b7..0365659 100644
+--- a/drivers/bluetooth/btqca.c
++++ b/drivers/bluetooth/btqca.c
+@@ -13,6 +13,79 @@
  
- #define VERSION "0.1"
+ #include "btqca.h"
  
 +extern const char *qcom_serial_number;
 +
@@ -81,7 +82,7 @@ diff -rupbN linux.orig/drivers/bluetooth/btqca.c linux/drivers/bluetooth/btqca.c
  int qca_read_soc_version(struct hci_dev *hdev, struct qca_btsoc_version *ver,
  			 enum qca_btsoc_type soc_type)
  {
-@@ -863,6 +863,7 @@ int qca_uart_setup(struct hci_dev *hdev, uint8_t baudrate,
+@@ -757,6 +830,7 @@ int qca_uart_setup(struct hci_dev *hdev, uint8_t baudrate,
  	u8 rom_ver = 0;
  	u32 soc_ver;
  	u16 boardid = 0;
@@ -89,9 +90,9 @@ diff -rupbN linux.orig/drivers/bluetooth/btqca.c linux/drivers/bluetooth/btqca.c
  
  	bt_dev_dbg(hdev, "QCA setup on UART");
  
-@@ -692,6 +766,24 @@ int qca_uart_setup(struct hci_dev *hdev,
- 			return err;
- 	}
+@@ -998,6 +1072,24 @@ int qca_uart_setup(struct hci_dev *hdev, uint8_t baudrate,
+ 	if (err)
+ 		return err;
  
 +	/* Generate BD_ADDR from qcom_serial_number */
 +	err = generate_bdaddr_from_serial(hdev, &generated_bdaddr);
@@ -114,10 +115,11 @@ diff -rupbN linux.orig/drivers/bluetooth/btqca.c linux/drivers/bluetooth/btqca.c
  	bt_dev_info(hdev, "QCA setup on UART is completed");
  
  	return 0;
-diff -rupbN linux.orig/drivers/net/wireless/ath/ath10k/mac.c linux/drivers/net/wireless/ath/ath10k/mac.c
---- linux.orig/drivers/net/wireless/ath/ath10k/mac.c	2022-06-13 16:08:51.000000000 +0000
-+++ linux/drivers/net/wireless/ath/ath10k/mac.c	2025-07-07 21:33:17.565169120 +0000
-@@ -92,6 +92,70 @@ static const struct cfg80211_sar_capa at
+diff --git a/drivers/net/wireless/ath/ath10k/mac.c b/drivers/net/wireless/ath/ath10k/mac.c
+index 8e60469..25b3ab3 100644
+--- a/drivers/net/wireless/ath/ath10k/mac.c
++++ b/drivers/net/wireless/ath/ath10k/mac.c
+@@ -96,6 +96,70 @@ static const struct cfg80211_sar_capa ath10k_sar_capa = {
  	.freq_ranges = &ath10k_sar_freq_ranges[0],
  };
  
@@ -188,7 +190,7 @@ diff -rupbN linux.orig/drivers/net/wireless/ath/ath10k/mac.c linux/drivers/net/w
  #define ATH10K_MAC_FIRST_OFDM_RATE_IDX 4
  
  #define ath10k_a_rates (ath10k_rates + ATH10K_MAC_FIRST_OFDM_RATE_IDX)
-@@ -9889,9 +9953,19 @@ int ath10k_mac_register(struct ath10k *a
+@@ -9997,9 +10061,19 @@ int ath10k_mac_register(struct ath10k *ar)
  	int ret;
  
  	if (!is_valid_ether_addr(ar->mac_addr)) {
@@ -209,10 +211,11 @@ diff -rupbN linux.orig/drivers/net/wireless/ath/ath10k/mac.c linux/drivers/net/w
  	SET_IEEE80211_PERM_ADDR(ar->hw, ar->mac_addr);
  
  	SET_IEEE80211_DEV(ar->hw, ar->dev);
-diff -rupbN linux.orig/drivers/soc/qcom/socinfo.c linux/drivers/soc/qcom/socinfo.c
---- linux.orig/drivers/soc/qcom/socinfo.c	2022-06-13 16:08:51.000000000 +0000
-+++ linux/drivers/soc/qcom/socinfo.c	2025-07-07 20:21:51.660754943 +0000
-@@ -171,6 +171,10 @@ struct smem_image_version {
+diff --git a/drivers/soc/qcom/socinfo.c b/drivers/soc/qcom/socinfo.c
+index 1836e22..24a75ba 100644
+--- a/drivers/soc/qcom/socinfo.c
++++ b/drivers/soc/qcom/socinfo.c
+@@ -237,6 +237,10 @@ struct smem_image_version {
  };
  #endif /* CONFIG_DEBUG_FS */
  
@@ -223,9 +226,9 @@ diff -rupbN linux.orig/drivers/soc/qcom/socinfo.c linux/drivers/soc/qcom/socinfo
  struct qcom_socinfo {
  	struct soc_device *soc_dev;
  	struct soc_device_attribute attr;
-@@ -648,6 +652,9 @@ static int qcom_socinfo_probe(struct pla
- 							"%u",
- 							le32_to_cpu(info->serial_num));
+@@ -928,6 +932,9 @@ static int qcom_socinfo_probe(struct platform_device *pdev)
+ 			return -ENOMEM;
+ 	}
  
 +	/* Assign the serial number to the global variable */
 +	qcom_serial_number = qs->attr.serial_number;
