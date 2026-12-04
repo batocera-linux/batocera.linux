@@ -6,6 +6,11 @@ import time
 import sys
 import math
 import os
+import select
+
+
+class DeviceGone(Exception):
+    pass
 
 
 class Calibration:
@@ -147,8 +152,14 @@ class Gun:
         self.time1 = 0
         self.event_list = []
 
-    def read_input(self):
-        #print("Reading gun input")
+    def read_input(self, timeout=0):
+        try:
+            ready, _, _ = select.select([self.device.fd], [], [], timeout)
+        except (OSError, ValueError) as e:
+            raise DeviceGone(str(e))
+        if not ready:
+            self.check_calibration_hold()
+            return
         try:
             # Leer todos los eventos presentes en la cola
             for event in self.device.read():
@@ -182,31 +193,21 @@ class Gun:
                         #    print("BTN_LEFT =0")
                     if event.code == ecodes.BTN_1:
                         self.btn_1 = event.value
-                        
-            if self.btn_cal_pressed and time.time() - self.time1 > 3:
-                #print("CALIBRAR")
-                self.calibrate = 1
-                self.btn_cal_pressed = 0
         except BlockingIOError:
             pass  # Ignorar la excepción y continuar
+        except OSError as e:
+            raise DeviceGone(str(e))
+        self.check_calibration_hold()
 
-        except (OSError, evdev.InputEventError) as e:
-            print(f"Error reading joystick: {e}")
-            print("Reconnecting...")
-            print(f"Error reading joystick: {e}")
-            print("Reconnecting...")
-            # Intentar reconectar el dispositivo
-            try:
-                self.device = evdev.InputDevice(self.device.path)
-                with open("/tmp/reconnect_error.log", "a") as log_file:
-                    log_file.write(f"Reconectando\n")
-            except Exception as reconnect_error:
-                # Capturar el error de reconexión y guardarlo en un archivo
-                print(f"Error reconnecting: {reconnect_error}")
-                with open("/tmp/reconnect_error.log", "a") as log_file:
-                    log_file.write(f"Error reconnecting: {reconnect_error}\n")
-                    
-    
+    def check_calibration_hold(self):
+        if self.btn_cal_pressed and time.time() - self.time1 > 3:
+            #print("CALIBRAR")
+            self.calibrate = 1
+            self.btn_cal_pressed = 0
+
+    def clear_events(self):
+        self.event_list = []
+
     def stop_reading(self):
         pass
 
@@ -267,7 +268,7 @@ def main():
                 if egun.calibrated == 1:
                     # reset values
                     cal.minX_dev = cal.minY_dev = -32766
-                    cal.maxX_dev = cal.maxY_dev = 36767
+                    cal.maxX_dev = cal.maxY_dev = 32767
                     cal.set_Calibration(egun.path)
                     egun.calibrated = 0
                 if cal.calibration_step == 0:
@@ -278,7 +279,7 @@ def main():
                     points = cal.get_calibration_points()
                     egun.moveTargetTo(points,gun)
                     cal.increment_calibration_step()
-                gun.read_input()
+                gun.read_input(0.05)
                 g_state = gun.get_state()
                 if g_state["btn_trigger"] == 1:
                     #enter to calibration loop
@@ -295,7 +296,7 @@ def main():
                         egun.moveTargetTo(points,gun)
                     cal.increment_calibration_step()
                     while g_state["btn_trigger"] == 1:
-                        gun.read_input()
+                        gun.read_input(0.1)
                         g_state = gun.get_state()
                     print("btn_trigger = 0")
                 if cal.calibration_step > 5:
@@ -307,14 +308,20 @@ def main():
                     cal.calculate()
                     cal.set_Calibration(egun.path)
                     egun.calibrated = 1
+                    gun.clear_events()
             else:
-                gun.read_input()
+                gun.read_input(0.25)
                 event = gun.get_event()
-                if event is not None:
+                while event is not None:
                     egun.set_event(event[0], event[1], event[2])
+                    event = gun.get_event()
 
     except KeyboardInterrupt:
         gun.stop_reading()
+    except DeviceGone as e:
+        print(f"Gun device gone ({e}), exiting")
+    finally:
+        egun.close()
 
 
 if __name__ == "__main__":
