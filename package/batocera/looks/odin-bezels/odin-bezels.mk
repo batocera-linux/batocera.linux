@@ -4,7 +4,7 @@
 #
 ################################################################################
 
-ODIN_BEZELS_VERSION = v0.1.1
+ODIN_BEZELS_VERSION = v0.1.2
 ODIN_BEZELS_SITE = https://github.com/Tovarichtch/Odin/releases/download/$(ODIN_BEZELS_VERSION)
 ODIN_BEZELS_SOURCE = Odin-Artwork.zip
 ODIN_BEZELS_LICENSE = Proprietary

@@ -309,6 +309,7 @@ class Odin(Emulator):
             'upscale_mode': self.config.get_str('odin_upscale_mode', 'raw'),
             'bezel': self.config.get_str('odin_bezel', 'image'),
             'filter': self.config.get_str('odin_filter', 'none'),
+            'aspect': self.config.get_str('odin_aspect', '4:3'),
             'show_speed': 'off',  # the title only; batocera's hud shows the fps
         }
         for key, value in display.items():

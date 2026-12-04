@@ -137,7 +137,7 @@
 - Keisho (formerly SM2-Emu) to v0.9.63
 - Lightspark to 0.10.0
 - LinuxLoader to v3.0.15
-- Odin to Dec 01, 2026 build, adding the Gaelco 3D games (Radikal Bikers, Football Power, Speed Up, Surf Planet) and Rolling Extreme
+- Odin to v0.1.2, adding the Gaelco 3D games (Radikal Bikers, Football Power, Speed Up, Surf Planet), Rolling Extreme with their bezels, and a widescreen hack
 - OpenMSX to Release 22
 - PCSX2 to 2.9.185
 - Python Pyxel to v3.0.3

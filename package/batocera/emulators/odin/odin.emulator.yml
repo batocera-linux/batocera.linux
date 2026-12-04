@@ -63,6 +63,14 @@ custom_features:
       On (Default): image
       Blurred Sides: blur
       Off: "off"
+  odin_aspect:
+    group: GRAPHICS
+    prompt: WIDESCREEN
+    description: Show more of the game to the sides without stretching it. Turns off bezels and CRT filters.
+    choices:
+      4:3 (Default): "4:3"
+      16:9: "16:9"
+      Screen Shape: screen
   odin_filter:
     group: GRAPHICS
     prompt: CRT FILTER
