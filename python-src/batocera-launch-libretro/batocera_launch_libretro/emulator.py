@@ -711,7 +711,7 @@ class Libretro(SpecialDecorationsMixin, Emulator):
         custom_config.set('video_driver', gfx_backend)
 
         # Set Vulkan
-        if self.config.get('gfxbackend') == 'vulkan' and (vulkan_info := await get_vulkan_info()):
+        if gfx_backend == 'vulkan' and (vulkan_info := await get_vulkan_info()):
             _logger.debug('Vulkan driver is available on the system.')
             if vulkan_info.active_discrete_gpu:
                 _logger.debug('A discrete GPU is available on the system. We will use that for performance')

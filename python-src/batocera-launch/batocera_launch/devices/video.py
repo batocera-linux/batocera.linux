@@ -278,7 +278,9 @@ def gl_info() -> GLInfo:
 
             for line in output.splitlines():
                 if match := _OPENGL_VENDOR_RE.match(line):
-                    vendor = match.group('vendor').strip().casefold()
+                    gl_vendor = match.group('vendor').strip().casefold()
+                    # 'NVIDIA Corporation', 'AMD', 'Intel': keep the short names callers compare against
+                    vendor = next((name for name in _PCI_GPU_VENDORS.values() if name in gl_vendor), gl_vendor)
                 if match := _OPENGL_VERSION_RE.match(line):
                     version = float(match.group('version').strip())
         except Exception:

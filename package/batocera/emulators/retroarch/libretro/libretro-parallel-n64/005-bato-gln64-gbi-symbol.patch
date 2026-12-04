@@ -1,0 +1,13 @@
+diff --git a/gles2n64/src/GBI.h b/gles2n64/src/GBI.h
+index 342744d..6a7972b 100644
+--- a/gles2n64/src/GBI.h
++++ b/gles2n64/src/GBI.h
+@@ -734,6 +734,8 @@ typedef struct
+     MicrocodeInfo *current, *top, *bottom;
+ } GBIInfo;
+ 
++/* GLideN64 has its own global GBI in the same core */
++#define GBI gln64GBI
+ extern GBIInfo GBI;
+ 
+ uint32_t GBI_GetCurrentMicrocodeType(void);

@@ -36,6 +36,13 @@ class Mupen64PlusNext(GLCoreOverrideMixin, N64ControllerRemapMixin, RACore):
     force_slang_shaders: ClassVar = True
     n64_controller_option: ClassVar = 'mupen64plus'
 
+    def force_gfx_backend(self, default_gfx_backend: str, /) -> str | None:
+        # the core switches RetroArch to vulkan for this plugin
+        if self.config.get('mupen64plus-rdpPlugin') == 'parallel':
+            return 'vulkan'
+
+        return super().force_gfx_backend(default_gfx_backend)
+
     def set_core_options(self, core_options: LibretroConfig, /) -> None:
         # Threaded Rendering
         core_options.set('mupen64plus-ThreadedRenderer', 'True')
