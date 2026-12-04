@@ -1,0 +1,169 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Subject: [PATCH] panvk: copy long runs of constant stores in a loop
+
+vtn turns an SPV_KHR_constant_data copy into one store per element. With
+the 256 KiB CTS payloads that is 65k stores in one block, which takes the
+Bifrost compiler over an hour on a Cortex-A55. Move runs of 1024 or more
+into the shader's constant data and copy them with a loop.
+---
+diff --git a/src/panfrost/vulkan/panvk_vX_shader.c b/src/panfrost/vulkan/panvk_vX_shader.c
+index f43bcb9..16055b0 100644
+--- a/src/panfrost/vulkan/panvk_vX_shader.c
++++ b/src/panfrost/vulkan/panvk_vX_shader.c
+@@ -428,6 +428,147 @@ panvk_get_spirv_options(UNUSED struct vk_physical_device *vk_pdev,
+    };
+ }
+ 
++#define CONST_STORE_RUN_MIN 1024
++
++struct const_store_run {
++   nir_deref_instr *parent;
++   uint64_t first_index;
++   unsigned bit_size;
++   enum gl_access_qualifier access;
++   struct util_dynarray stores;
++};
++
++static bool
++const_store_run_extends(const struct const_store_run *run,
++                        nir_intrinsic_instr *store, nir_deref_instr *dst)
++{
++   unsigned count =
++      util_dynarray_num_elements(&run->stores, nir_intrinsic_instr *);
++
++   return count && nir_deref_instr_parent(dst) == run->parent &&
++          nir_src_as_uint(dst->arr.index) == run->first_index + count &&
++          store->src[1].ssa->bit_size == run->bit_size &&
++          nir_intrinsic_access(store) == run->access;
++}
++
++static bool
++lower_const_store_run(nir_function_impl *impl, struct const_store_run *run)
++{
++   unsigned count =
++      util_dynarray_num_elements(&run->stores, nir_intrinsic_instr *);
++   if (count < CONST_STORE_RUN_MIN)
++      return false;
++
++   nir_shader *nir = impl->function->shader;
++   unsigned elem_size = run->bit_size / 8;
++   unsigned base = ALIGN_POT(nir->constant_data_size, 16);
++   unsigned size = base + count * elem_size;
++
++   nir->constant_data = rerzalloc_size(nir, nir->constant_data,
++                                       nir->constant_data_size, size);
++   nir->constant_data_size = size;
++
++   uint8_t *data = (uint8_t *)nir->constant_data + base;
++   util_dynarray_foreach(&run->stores, nir_intrinsic_instr *, store) {
++      uint64_t val = nir_src_as_uint((*store)->src[1]);
++      memcpy(data, &val, elem_size);
++      data += elem_size;
++   }
++
++   nir_intrinsic_instr *last =
++      *util_dynarray_top_ptr(&run->stores, nir_intrinsic_instr *);
++   nir_builder b = nir_builder_at(nir_after_instr(&last->instr));
++
++   nir_variable *i = nir_local_variable_create(impl, glsl_uint_type(), NULL);
++   nir_store_var(&b, i, nir_imm_int(&b, 0), 1);
++   nir_push_loop(&b);
++   {
++      nir_def *index = nir_load_var(&b, i);
++      nir_break_if(&b, nir_uge_imm(&b, index, count));
++
++      nir_def *val = nir_load_constant(
++         &b, 1, run->bit_size, nir_imul_imm(&b, index, elem_size),
++         .base = base, .range = count * elem_size, .align_mul = elem_size);
++      nir_deref_instr *dst = nir_build_deref_array(
++         &b, run->parent, nir_iadd_imm(&b, index, run->first_index));
++      nir_store_deref_with_access(&b, dst, val, 1, run->access);
++      nir_store_var(&b, i, nir_iadd_imm(&b, index, 1), 1);
++   }
++   nir_pop_loop(&b, NULL);
++
++   util_dynarray_foreach(&run->stores, nir_intrinsic_instr *, store)
++      nir_instr_remove(&(*store)->instr);
++
++   return true;
++}
++
++/* vtn turns an SPV_KHR_constant_data copy into one store per element, and
++ * long runs of those blow up the Bifrost scheduler. Copy from constant data
++ * in a loop instead.
++ */
++static bool
++panvk_lower_const_store_runs(nir_shader *nir)
++{
++   nir_function_impl *impl = nir_shader_get_entrypoint(nir);
++   struct util_dynarray runs = UTIL_DYNARRAY_INIT;
++   struct const_store_run run = {.stores = UTIL_DYNARRAY_INIT};
++
++   nir_foreach_block(block, impl) {
++      nir_foreach_instr(instr, block) {
++         if (instr->type == nir_instr_type_load_const ||
++             instr->type == nir_instr_type_deref)
++            continue;
++
++         nir_intrinsic_instr *store = NULL;
++         nir_deref_instr *dst = NULL;
++         if (instr->type == nir_instr_type_intrinsic) {
++            store = nir_instr_as_intrinsic(instr);
++            if (store->intrinsic == nir_intrinsic_store_deref &&
++                store->num_components == 1 &&
++                nir_src_is_const(store->src[1]))
++               dst = nir_src_as_deref(store->src[0]);
++         }
++
++         if (dst && dst->deref_type == nir_deref_type_array &&
++             nir_src_is_const(dst->arr.index)) {
++            if (const_store_run_extends(&run, store, dst)) {
++               util_dynarray_append(&run.stores, store);
++               continue;
++            }
++
++            if (util_dynarray_num_elements(&run.stores,
++                                           nir_intrinsic_instr *))
++               util_dynarray_append(&runs, run);
++
++            run = (struct const_store_run){
++               .parent = nir_deref_instr_parent(dst),
++               .first_index = nir_src_as_uint(dst->arr.index),
++               .bit_size = store->src[1].ssa->bit_size,
++               .access = nir_intrinsic_access(store),
++               .stores = UTIL_DYNARRAY_INIT,
++            };
++            util_dynarray_append(&run.stores, store);
++            continue;
++         }
++
++         if (util_dynarray_num_elements(&run.stores, nir_intrinsic_instr *))
++            util_dynarray_append(&runs, run);
++         run = (struct const_store_run){.stores = UTIL_DYNARRAY_INIT};
++      }
++   }
++   if (util_dynarray_num_elements(&run.stores, nir_intrinsic_instr *))
++      util_dynarray_append(&runs, run);
++
++   bool progress = false;
++   util_dynarray_foreach(&runs, struct const_store_run, r) {
++      progress |= lower_const_store_run(impl, r);
++      util_dynarray_fini(&r->stores);
++   }
++   util_dynarray_fini(&runs);
++
++   return nir_progress(progress, impl, nir_metadata_none);
++}
++
+ static void
+ panvk_preprocess_nir(struct vk_physical_device *vk_pdev,
+                      nir_shader *nir,
+@@ -435,6 +576,8 @@ panvk_preprocess_nir(struct vk_physical_device *vk_pdev,
+ {
+    struct panvk_physical_device *pdev = to_panvk_physical_device(vk_pdev);
+ 
++   NIR_PASS(_, nir, panvk_lower_const_store_runs);
++
+    /* Lower mediump temporary vars before NIR has the chance to screw it up
+     * and delete the mediump information.  On the old back-end, this might be
+     * a performance regression because of all the extra f2f it may insert but
