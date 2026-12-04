@@ -24,6 +24,8 @@
   - Save states tab
   - Achievements tab with RetroAchievements progress for the running game, save states are hidden in hardcore mode
   - Monitor tab for performance analysis
+  - Capture tab with a recording timer
+  - Hold the BCC button to turn off the bottom screen on dual-screen devices
   - Gamescope option for games on Wayland images with Vulkan:
     - Game resolution, scaling, upscale filter (FSR, NIS, SGSR), sharpness and frame rate limit options
     - Visible in-game with the Output tab
@@ -32,6 +34,7 @@
 - Gaelco Loader for the PC-based Gaelco arcade games (Tokyo Cop, Ring Riders and Championship Tuning Race) on x86_64 and Qualcomm boards, run straight from their MAME CHD images
 - Half-Life 1: Counter-Strike 1.6 support
 - Handheld LED battery mode: the joystick LEDs show the battery level, with levels, colours and effects set in EmulationStation, and LED colour presets
+- Install Batocera to the internal Android storage from the install menu
 - Keisho Model 3 emulation, with surround sound and cabinet outputs options
 - KICKPI K3B Wi-Fi and Bluetooth
 - Libretro-ColorTVGame for the new Nintendo Color TV-Game system, games built in so no ROMs are needed
@@ -47,6 +50,8 @@
 ### Fixed
 - AMD laptops and PCs with an AMD integrated and discrete GPU used the integrated GPU for PRIME
 - AIC8800 USB Wi-Fi adapters showed up as a USB drive instead of Wi-Fi
+- ArcadeDB scraping reported an error for unknown games
+- Automatic audio output picked a dead onboard output over a detected one
 - Automatic partition resize failed when the share partition already filled the disk
 - AYN Odin could reboot instead of powering off
 - Azahar could not load newly created save states
@@ -58,13 +63,21 @@
 - Dolphin pad profiles were not matched to the right controller when several of the same controller model were connected
 - Dolphin stayed on the launch screen behind the bezel on NVIDIA GPUs
 - EmulationStation froze at the screensaver with "stop music on screensaver" on
+- EmulationStation image grids had the wrong width with groups and bands
 - EmulationStation message box buttons ran off the screen when they did not fit
-- evmapy stopped at startup if an input device disappeared during its scan, leaving the game without hotkeys
+- Evmapy held an axis direction when the stick jumped across both thresholds
+- Evmapy stopped at startup if an input device disappeared during its scan, leaving the game without hotkeys
+- Games could take the wheel or light gun setup of another game whose name contained theirs
 - Ghost Squad Evolution and other OSS audio games left a stuck audio process after exiting, which blocked cleanup for later games
+- Gun borders were drawn on every screen, and a bezel was drawn over games filling the screen width
+- GunCon 3 calibrator used a full CPU core, and the RetroShooter calibrator held up udev for 180 s
 - Half-Life 1: Blue Shift ran as Half-Life
+- House of the Dead 4 reloaded on every shot with evdev pads, and the Special edition could not restart after game over
 - Intel Arc and Meteor Lake graphics failed to initialise the GSC proxy
+- Keisho lost keyboard and hotkey input on Wayland when SDL_VIDEODRIVER=x11 was forced
 - Kodi black screen on 10-bit videos, with hardware decoding now used on Raspberry Pi, Allwinner H700, Rockchip mainline and Amlogic devices
 - Lenovo Legion Go S controller LEDs stayed dark after boot until the controller settings were opened
+- Libretro players 3 and up got no input after a core changed their device type
 - Libretro-Gambatte could not load older save states (e.g. from RomM / EmulatorJS)
 - Multi-GPU PCs on Wayland with screens on both an NVIDIA GPU and another card left the other card's screens black
 - Multi-GPU PCs on Wayland booted with only an NVIDIA screen left a screen plugged into the other card black
@@ -73,8 +86,10 @@
 - Parallel N64 crashed on exit with the glN64 graphics plugin
 - Parallel N64 Rice and glN64 graphics plugins froze or showed a black screen in Castlevania
 - Parallel N64 showed a black screen with its default gliden64 graphics plugin on NVIDIA GPUs
+- PCSX2 could lose memory card saves when closed during a write
 - PPSSPP exit hotkey did nothing when no controller was connected
 - Qualcomm devices crashed recording 720p video with the hardware encoder
+- Recordings were lost when the x86 hardware HEVC encoder crashed
 - Restarting EmulationStation from its init script failed on Wayland (labwc)
 - RetroArch 2xScaleHQ shader failed to load
 - RetroArch cores that switch to Vulkan by themselves, like the Parallel graphics plugins of Parallel N64 and Mupen64Plus-Next, ran on the integrated GPU instead of the discrete one
@@ -98,6 +113,7 @@
 - Visual Pinball on Wayland (labwc): the playfield lost keyboard and controller focus to the backglass and needed alt-tab, and the score view was not placed on the third screen
 - Wayland (labwc): a second screen was not placed beside the first unless a display position was set
 - Wayland (labwc): the resolution limit was lost when a screen dropped and came back
+- Wayland (labwc): the screen layout was lost when a screen came up late
 - Wayland (labwc): with several screens, EmulationStation and the Visual Pinball windows were offset or shrunk on their screen when the mouse pointer was on another smaller screen
 - Windows: .NET 5+ games (such as Celeste64) closed at start with WINE Proton and WINE TKG
 - X11: EmulationStation did not start on NVIDIA PRIME setups with a screen on each GPU
@@ -127,6 +143,7 @@
 - The menu entry to unlock the UI is hidden when kiosk or kid mode is forced from the command line
 - There is now a Graphics Card frontend developer option to choose the GPU for rendering
 - WASM4 supports .zip roms
+- Xemu menu only opens with the hotkey
 ### Updated
 - Amiberry to v8.5.0
 - AnyBOR to v0.3.0 with 34 more engine profiles and automatic vertical CRT orientation
@@ -142,7 +159,7 @@
 - Keisho (formerly SM2-Emu) to v0.9.63
 - Lightspark to 0.10.0
 - LinuxLoader to v3.0.15
-- Odin to v0.1.2, adding the Gaelco 3D games (Radikal Bikers, Football Power, Speed Up, Surf Planet), Rolling Extreme with their bezels, and a widescreen hack
+- Odin to v0.1.2, adding the Gaelco 3D games
 - OpenMSX to Release 22
 - PCSX2 to 2.9.185
 - Python Pyxel to v3.0.3
@@ -161,11 +178,13 @@
 - Ymir to v0.4.1
 ### System
 - Allwinner H700 device kernel updated to 7.3.5
-- ALSA library to 1.2.16.1
+- ALSA library to 1.2.16.1 and utilities to 1.2.16
 - Amlogic A311D2 kernel updated to 7.3.7
 - Armbian firmware to Nov 18, 2026 build
+- Chromebook UCM configuration updated
 - D7VK to v2.4
 - DXVK-NVAPI to v0.9.3
+- liblc3 to v1.1.3
 - Linux Firmware to 20261124
 - libchdr (Nov 28, 2026), for reading CHD disk images
 - Mesa3D to 26.3.1
@@ -184,6 +203,7 @@
 - Rockchip RK3568 device kernel updated to 7.3.7
 - Rockchip RK3588 mainline kernel updated to 7.3.5
 - Sound Open Firmware to 2026.09.2
+- Steam Deck DSP to 1.04-1
 - U-Boot updated to 2026.10 on Allwinner H3, H5, H6, H616 and T527 and Rockchip RK3288 and RK3399 devices
 - VKD3D Proton to 3.1
 - WINE Proton to proton-11.0-2
