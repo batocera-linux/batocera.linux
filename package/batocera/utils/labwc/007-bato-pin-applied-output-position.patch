@@ -1,0 +1,18 @@
+output: pin an applied position that matches the automatic one
+
+An auto-placed output asked to stay where it is was left auto-placed,
+so pinning another output moved it to the right of the layout.
+
+--- a/src/output.c
++++ b/src/output.c
+@@ -1005,7 +1005,9 @@
+ 
+ 			struct wlr_box pos = {0};
+ 			wlr_output_layout_get_box(server.output_layout, o, &pos);
+-			if (pos.x != head->state.x || pos.y != head->state.y) {
++			/* an auto-placed output keeps moving on later layout changes */
++			bool auto_placed = wlr_output_layout_get(server.output_layout, o)->auto_configured;
++			if (auto_placed || pos.x != head->state.x || pos.y != head->state.y) {
+ 				/*
+ 				 * This overrides the automatic layout
+ 				 *
