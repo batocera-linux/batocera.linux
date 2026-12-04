@@ -1,0 +1,25 @@
+Fill wlr_touch.output_name from the udev WL_OUTPUT property so
+compositors map a touchscreen to its own output.
+
+--- a/backend/libinput/touch.c
++++ b/backend/libinput/touch.c
+@@ -1,5 +1,7 @@
+ #include <assert.h>
+ #include <libinput.h>
++#include <stdlib.h>
++#include <string.h>
+ #include <wlr/interfaces/wlr_touch.h>
+ #include "backend/libinput.h"
+ 
+@@ -14,6 +16,11 @@
+ 
+ 	libinput_device_get_size(dev->handle, &wlr_touch->width_mm,
+ 		&wlr_touch->height_mm);
++
++	const char *output_name = libinput_device_get_output_name(dev->handle);
++	if (output_name != NULL) {
++		wlr_touch->output_name = strdup(output_name);
++	}
+ }
+ 
+ struct wlr_libinput_input_device *device_from_touch(
