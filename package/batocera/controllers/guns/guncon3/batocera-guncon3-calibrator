@@ -153,10 +153,6 @@ class Gun:
         self.event_list = []
 
     def read_input(self, timeout=0):
-        # Wait (without burning CPU) until the device has data or the
-        # timeout expires. timeout=None blocks, timeout=0 just polls.
-        # The old code called the non-blocking device.read() in a tight
-        # loop, which kept one CPU core at 100% all the time.
         try:
             ready, _, _ = select.select([self.device.fd], [], [], timeout)
         except (OSError, ValueError) as e:
@@ -200,11 +196,6 @@ class Gun:
         except BlockingIOError:
             pass  # Ignorar la excepción y continuar
         except OSError as e:
-            # The device was unplugged (or evsieve exited). The old code
-            # tried to reopen the same path in a tight loop and appended to
-            # /tmp/reconnect_error.log on every pass: 100% CPU and a log
-            # file growing in RAM forever. udev starts a new calibrator
-            # when the gun is plugged in again, so just exit.
             raise DeviceGone(str(e))
         self.check_calibration_hold()
 
@@ -317,14 +308,9 @@ def main():
                     cal.calculate()
                     cal.set_Calibration(egun.path)
                     egun.calibrated = 1
-                    # drop events queued during calibration
                     gun.clear_events()
             else:
-                # Sleep in select() until the gun sends something. The
-                # timeout only lets the 3 s calibration-button hold fire
-                # while the gun is idle.
                 gun.read_input(0.25)
-                # forward every queued event, not one per loop pass
                 event = gun.get_event()
                 while event is not None:
                     egun.set_event(event[0], event[1], event[2])
