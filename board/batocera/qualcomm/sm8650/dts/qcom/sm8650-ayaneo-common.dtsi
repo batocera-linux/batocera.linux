@@ -33,6 +33,11 @@
 /delete-node/ &oem_vm_mem;
 /delete-node/ &trust_ui_vm_mem;
 
+/* v7.3 gives &ipa a memory-region on ipa_fw_mem, deleted above; IPA stays disabled here. */
+&ipa {
+	/delete-property/ memory-region;
+};
+
 / {
 	chassis-type = "handset";
 
@@ -845,6 +850,10 @@
 
 };
 
+&crypto {
+	status = "disabled";
+};
+
 &gpi_dma1 {
 	status = "okay";
 };
@@ -1106,7 +1115,7 @@
 };
 
 &pcieport0 {
-	wake-gpios = <&tlmm 96 GPIO_ACTIVE_HIGH>;
+	wake-gpios = <&tlmm 96 GPIO_ACTIVE_LOW>;
 	reset-gpios = <&tlmm 94 GPIO_ACTIVE_LOW>;
 
 	wifi@0 {
@@ -1140,7 +1149,7 @@
 };
 
 &pcie1_port0 {
-	wake-gpios = <&tlmm 99 GPIO_ACTIVE_HIGH>;
+	wake-gpios = <&tlmm 99 GPIO_ACTIVE_LOW>;
 	reset-gpios = <&tlmm 97 GPIO_ACTIVE_LOW>;
 
 	/* Renesas μPD720201 PCIe USB3.0 HOST CONTROLLER */
