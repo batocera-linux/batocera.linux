@@ -81,9 +81,11 @@ custom_features:
     prompt: DRAW RESOLUTION MULTIPLIER
     description: Actively upscale 3D graphics rendering resolution. Higher values increase GPU load.
     choices:
-      Native (Default): 1
-      2x (2K/1440p): 2
-      3x (4K/2160p): 3
+      Native 1280x720 (Default): 1
+      1280x1440 (2x Vertical): 1x2
+      1280x2160 (3x Vertical): 1x3
+      2560x1440 (2x): 2
+      3840x2160 (3x): 3
   xenia_edge_guest_refresh_rate:
     submenu: GRAPHICS
     prompt: EMULATED GUEST REFRESH RATE

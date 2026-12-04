@@ -100,6 +100,7 @@ class XeniaEdge(Emulator):
 
         guest_refresh = self.config.get_str('xenia_edge_guest_refresh_rate', '60hz')
         vsync_enabled = self.config.get_bool('xenia_edge_vsync', True)
+        scale_x, _, scale_y = self.config.get_str('xenia_edge_resolution_scale', '1').partition('x')
 
         config.update(
             APU={'apu': self.config.get_str('xenia_edge_apu', 'alsa')},
@@ -151,9 +152,8 @@ class XeniaEdge(Emulator):
                 'occlusion_query': self.config.get_str('xenia_edge_occlusion_query', 'fast'),
                 'precise_interpolation': self.config.get_bool('xenia_edge_precise_interpolation', True),
                 'async_shader_compilation': self.config.get_bool('xenia_edge_async_shader_compilation', True),
-                # true upscaling, same factor on both axes
-                'draw_resolution_scale_x': self.config.get_int('xenia_edge_resolution_scale', 1),
-                'draw_resolution_scale_y': self.config.get_int('xenia_edge_resolution_scale', 1),
+                'draw_resolution_scale_x': int(scale_x),
+                'draw_resolution_scale_y': int(scale_y or scale_x),
                 'guest_display_refresh_cap': guest_refresh != 'uncapped',
             },
             HID={

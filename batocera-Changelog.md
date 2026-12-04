@@ -46,6 +46,7 @@
 - RomM PS3 games and DLC install
 - Save state manager for standalone emulators: states are saved, listed and loaded from EmulationStation and the BCC, loading live in game where the emulator allows it (e.g. PCSX2, PPSSPP and Mupen64Plus)
 - Trackball and spinner support in MAME and libretro MAME 2003-Plus, used for games flagged as trackball or spinner games
+- Xenia Edge 2x and 3x vertical resolution choices (1280x1440 and 1280x2160), lighter upscales than 2x for mid-range GPUs
 - RomM support: libraries can be synced, with roms and metadata transparently downloaded to Batocera. Saves for libretro cores are supported but require at least RomM 5.5 as they're following the channels/snapshots model.
 ### Fixed
 - AMD laptops and PCs with an AMD integrated and discrete GPU used the integrated GPU for PRIME
@@ -174,7 +175,7 @@
 - Xash3D-FWGS (Half-Life engine) HLSDK mobile_hacks to Nov 7, 2026 build
 - Xemu to v0.8.139
 - Xenia Canary to Nov 19, 2026 build
-- Xenia Edge to Nov 20, 2026 build
+- Xenia Edge to 20261204.4
 - Ymir to v0.4.1
 ### System
 - Allwinner H700 device kernel updated to 7.3.5
