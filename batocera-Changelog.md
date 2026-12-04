@@ -160,6 +160,7 @@
 - Keisho (formerly SM2-Emu) to v0.9.63
 - Lightspark to 0.10.0
 - LinuxLoader to v3.0.15
+- Moonlight-QT to Dec 3, 2026 build
 - Odin to v0.1.2, adding the Gaelco 3D games
 - OpenMSX to Release 22
 - PCSX2 to 2.9.185
