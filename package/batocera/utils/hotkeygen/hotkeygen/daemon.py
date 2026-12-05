@@ -48,6 +48,7 @@ from .paths import (
     CONFIG_SYSTEMDIR,
     CONFIG_USERDIR,
     CONTEXT_FILE,
+    CONTROLCENTER_SHOWN_FILE,
     DEVICE_NAME,
     PID_FILE,
     SYSTEM_DEFAULT_MAPPING,
@@ -503,6 +504,7 @@ class Daemon:
             return HotkeyActivation(finish_hold, cancel_hold)
 
         if hotkey == 'exit':
+            await self.__hide_controlcenter()
             await self.__reset_mouse_position()
 
         _send_keys(self.target, keys, True, self.debug)
@@ -535,6 +537,15 @@ class Daemon:
 
     async def __reset_mouse_position(self) -> None:
         await reset_pointer_position(self.target)
+
+    async def __hide_controlcenter(self) -> None:
+        # A control center card left open on another screen keeps the keyboard focus,
+        # the exit keys would reach it instead of the game.
+        if not CONTROLCENTER_SHOWN_FILE.exists():
+            return
+
+        proc = await asyncio.create_subprocess_exec('batocera-controlcenter', 'hide')
+        await proc.wait()
 
     async def __run_tracked_action[**P](
         self,
