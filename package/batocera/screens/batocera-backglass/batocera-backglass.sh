@@ -1,7 +1,7 @@
 #!/bin/sh
 
 #EVENTS="game-selected system-selected game-start game-end screensaver-start screensaver-stop"
-EVENTS="game-selected system-selected"
+EVENTS="game-selected system-selected screensaver-start screensaver-stop"
 PIDFILE="/var/run/batocera-backglass.pid"
 PARAMSFILE="/var/run/batocera-backglass.params"
 LOGFILE="/userdata/system/logs/backglass.log"

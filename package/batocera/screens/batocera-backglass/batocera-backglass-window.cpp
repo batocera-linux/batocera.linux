@@ -53,6 +53,12 @@ std::vector<std::string> g_pending_game_marquee;
 
 bool g_pending_update = false;
 
+// ES screensaver overlay: 0 none, 0xA0 dim, 0xFF black
+Uint8 g_screensaver_alpha = 0;
+
+// Pushed by the server thread so the idle main loop wakes up
+Uint32 g_wake_event = 0;
+
 // Active Theme Tracking
 std::string g_current_theme = "backglass-default";
 
@@ -374,6 +380,7 @@ void serverThreadFunc(int port) {
                     std::string system_val = "";
                     std::string path_val = "";
                     std::string url_val = "";
+                    std::string behavior_val = "";
 
                     size_t pos = 0;
                     while (pos < query.length()) {
@@ -386,6 +393,7 @@ void serverThreadFunc(int port) {
                             if (key == "system") system_val = val;
                             else if (key == "path") path_val = val;
                             else if (key == "url") url_val = val;
+                            else if (key == "behavior") behavior_val = val;
                         }
                         if (next_amp == std::string::npos) break;
                         pos = next_amp + 1;
@@ -456,6 +464,14 @@ void serverThreadFunc(int port) {
                             g_pending_update = true;
                         }
                     }
+                    else if (path == "/screensaver") {
+                        std::lock_guard<std::mutex> lock(g_mutex);
+                        g_screensaver_alpha = behavior_val == "dim" ? 0xA0 : behavior_val == "black" ? 0xFF : 0;
+                    }
+
+                    SDL_Event wake = {};
+                    wake.type = g_wake_event;
+                    SDL_PushEvent(&wake);
                 }
             }
 
@@ -624,12 +640,12 @@ void renderHeaderText(SDL_Renderer* renderer, SDL_Texture* texture, SDL_Rect bou
     SDL_RenderCopy(renderer, texture, NULL, &dstrect);
 }
 
-// Renders wrapping descriptions with real-time delta speed smooth loop-crawling
-void renderDescriptionText(SDL_Renderer* renderer, SDL_Texture* texture, SDL_Rect boundary, float elapsed_seconds) {
-    if (!texture) return;
+// Renders wrapping descriptions with real-time delta speed smooth loop-crawling, returns true while it scrolls
+bool renderDescriptionText(SDL_Renderer* renderer, SDL_Texture* texture, SDL_Rect boundary, float elapsed_seconds) {
+    if (!texture) return false;
     int texW = 0, texH = 0;
     SDL_QueryTexture(texture, NULL, NULL, &texW, &texH);
-    if (texW <= 0 || texH <= 0) return;
+    if (texW <= 0 || texH <= 0) return false;
 
     int max_scroll = texH - boundary.h;
     int scroll_offset_y = 0;
@@ -655,6 +671,7 @@ void renderDescriptionText(SDL_Renderer* renderer, SDL_Texture* texture, SDL_Rec
     SDL_RenderCopy(renderer, texture, NULL, &dstrect);
 
     SDL_RenderSetClipRect(renderer, NULL);
+    return max_scroll > 0;
 }
 
 SDL_Texture* IMG_LoadTexture_at_resolution(SDL_Renderer* renderer, const std::string& path, int width, int height) {
@@ -733,15 +750,17 @@ void initAnim(Anim& anim, Uint32 ticks) {
   anim.lastUpdateTick = ticks;
 }
 
-void updateAnim(Anim& anim, Uint32 ticks) {
-  if(anim.frames[anim.currentFrame].delayMS <= 0) return; // can't forward
-  if(anim.frames.size() == 1)                     return; // can't forward
+// returns true while the animation has frames to show
+bool updateAnim(Anim& anim, Uint32 ticks) {
+  if(anim.frames[anim.currentFrame].delayMS <= 0) return false; // can't forward
+  if(anim.frames.size() == 1)                     return false; // can't forward
 
   while(anim.lastUpdateTick + anim.frames[anim.currentFrame].delayMS < ticks) {
     anim.lastUpdateTick += anim.frames[anim.currentFrame].delayMS;
     anim.currentFrame++;
     if(anim.currentFrame >= anim.frames.size()) anim.currentFrame = 0; // reset to the beginning
   }
+  return true;
 }
 
 int main(int argc, char* argv[]) {
@@ -860,6 +879,7 @@ int main(int argc, char* argv[]) {
 
     restoreActiveState();
 
+    g_wake_event = SDL_RegisterEvents(1);
     std::thread server_thread(serverThreadFunc, 2033);
     server_thread.detach();
 
@@ -890,11 +910,19 @@ int main(int argc, char* argv[]) {
     SDL_Texture* tex_game_desc = nullptr;
 
     Uint32 start_time = SDL_GetTicks();
+    Uint8 screensaver_alpha = 0;
+    bool redraw = true;
+    bool animating = false;
 
     while (running) {
-        while (SDL_PollEvent(&event)) {
+        // sleep until an event arrives unless something on screen is moving
+        bool wait = !redraw && !animating;
+        while (wait ? SDL_WaitEvent(&event) : SDL_PollEvent(&event)) {
+            wait = false;
             if (event.type == SDL_QUIT) {
                 running = false;
+            } else if (event.type == SDL_WINDOWEVENT) {
+                redraw = true;
             } else if (event.type == SDL_FINGERDOWN && !swipe_active) {
                 swipe_active = true;
                 swipe_finger = event.tfinger.fingerId;
@@ -935,6 +963,10 @@ int main(int argc, char* argv[]) {
 
                 update_needed = true;
                 g_pending_update = false;
+            }
+            if (screensaver_alpha != g_screensaver_alpha) {
+                screensaver_alpha = g_screensaver_alpha;
+                redraw = true;
             }
         }
 
@@ -981,7 +1013,12 @@ int main(int argc, char* argv[]) {
             
             int desc_wrap_width = (winW >= winH) ? (int)(winW * 0.4f * 0.90f) : (int)(winW * 0.80f);
             if (!game_desc.empty()) tex_game_desc = createTextTexture(renderer, font_desc, game_desc, whiteColor, desc_wrap_width, font_desc_fallback);
+            redraw = true;
         }
+
+        if (!redraw && !animating) continue;
+        redraw = false;
+        animating = false;
 
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
         SDL_RenderClear(renderer);
@@ -996,7 +1033,7 @@ int main(int argc, char* argv[]) {
         if (current_mode == MODE_SYSTEM) {
             if (!tex_sys_logo.frames.empty()) {
                 SDL_Rect boundary = {0, 0, winW, winH};
-		updateAnim(tex_sys_logo, ticks);
+		animating |= updateAnim(tex_sys_logo, ticks);
                 renderImage(renderer, tex_sys_logo.frames[tex_sys_logo.currentFrame].texture, boundary, "contain", 0.95f);
             } else if (tex_sys_fullname) {
                 SDL_Rect boundary = {0, 0, winW, winH};
@@ -1007,7 +1044,7 @@ int main(int argc, char* argv[]) {
             if (g_current_theme == "backglass-boxart") {
                 if (!tex_game_thumbnail.frames.empty()) {
                     SDL_Rect boundary = {0, 0, winW, winH};
-		    updateAnim(tex_game_thumbnail, ticks);
+		    animating |= updateAnim(tex_game_thumbnail, ticks);
                     renderImage(renderer, tex_game_thumbnail.frames[tex_game_thumbnail.currentFrame].texture, boundary, "contain");
                 } else if (tex_game_name) {
                     SDL_Rect boundary = {0, 0, winW, (int)(winH * 0.25f)};
@@ -1017,7 +1054,7 @@ int main(int argc, char* argv[]) {
             else if (g_current_theme == "backglass-fanart") {
                 if (!tex_game_fanart.frames.empty()) {
                     SDL_Rect boundary = {0, 0, winW, winH};
-		    updateAnim(tex_game_fanart, ticks);
+		    animating |= updateAnim(tex_game_fanart, ticks);
                     renderImage(renderer, tex_game_fanart.frames[tex_game_fanart.currentFrame].texture, boundary, "fill");
                 } else if (tex_game_name) {
                     SDL_Rect boundary = {0, 0, winW, (int)(winH * 0.25f)};
@@ -1027,7 +1064,7 @@ int main(int argc, char* argv[]) {
             else if (g_current_theme == "backglass-image") {
                 if (!tex_game_image.frames.empty()) {
                     SDL_Rect boundary = {0, 0, winW, winH};
-		    updateAnim(tex_game_image, ticks);
+		    animating |= updateAnim(tex_game_image, ticks);
                     renderImage(renderer, tex_game_image.frames[tex_game_image.currentFrame].texture, boundary, "contain");
                 } else if (tex_game_name) {
                     SDL_Rect boundary = {0, 0, winW, (int)(winH * 0.25f)};
@@ -1037,7 +1074,7 @@ int main(int argc, char* argv[]) {
             else if (g_current_theme == "backglass-marquee") {
 	      if (!tex_game_marquee.frames.empty()) {
                     SDL_Rect boundary = {0, 0, winW, winH};
-		    updateAnim(tex_game_marquee, ticks);
+		    animating |= updateAnim(tex_game_marquee, ticks);
                     renderImage(renderer, tex_game_marquee.frames[tex_game_marquee.currentFrame].texture, boundary, "contain");
                 } else if (tex_game_name) {
                     SDL_Rect boundary = {0, 0, winW, (int)(winH * 0.25f)};
@@ -1047,7 +1084,7 @@ int main(int argc, char* argv[]) {
             else {
                 SDL_Rect topRect = {0, 0, winW, (int)(winH * 0.25f)};
                 if (!tex_game_marquee.frames.empty()) {
-		  updateAnim(tex_game_marquee, ticks);
+		  animating |= updateAnim(tex_game_marquee, ticks);
 		  renderImage(renderer, tex_game_marquee.frames[tex_game_marquee.currentFrame].texture, topRect, "contain");
                 } else if (tex_game_name) {
                     renderHeaderText(renderer, tex_game_name, topRect);
@@ -1056,7 +1093,7 @@ int main(int argc, char* argv[]) {
                 if (winW >= winH) {
                     SDL_Rect imgRect = {0, (int)(winH * 0.25f), (int)(winW * 0.6f), (int)(winH * 0.75f)};
                     if (!tex_game_image.frames.empty()) {
-		      updateAnim(tex_game_image, ticks);
+		      animating |= updateAnim(tex_game_image, ticks);
                         renderImage(renderer, tex_game_image.frames[tex_game_image.currentFrame].texture, imgRect, "contain", 0.95f);
                     }
 
@@ -1069,13 +1106,13 @@ int main(int argc, char* argv[]) {
                         descRect.w = descRect.w * 0.90f;
                         descRect.h = descRect.h * 0.90f;
 
-                        renderDescriptionText(renderer, tex_game_desc, descRect, elapsed_seconds);
+                        animating |= renderDescriptionText(renderer, tex_game_desc, descRect, elapsed_seconds);
                     }
                 } 
                 else {
                     SDL_Rect imgRect = {0, (int)(winH * 0.25f), winW, (int)(winH * 0.55f)};
                     if (!tex_game_image.frames.empty()) {
-		        updateAnim(tex_game_image, ticks);
+		        animating |= updateAnim(tex_game_image, ticks);
                         renderImage(renderer, tex_game_image.frames[tex_game_image.currentFrame].texture, imgRect, "contain", 0.95f);
                     }
 
@@ -1088,10 +1125,18 @@ int main(int argc, char* argv[]) {
                         descRect.w = descRect.w * 0.80f;
                         descRect.h = descRect.h * 0.90f;
 
-                        renderDescriptionText(renderer, tex_game_desc, descRect, elapsed_seconds);
+                        animating |= renderDescriptionText(renderer, tex_game_desc, descRect, elapsed_seconds);
                     }
                 }
             }
+        }
+
+        if (screensaver_alpha) {
+            SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+            SDL_SetRenderDrawColor(renderer, 0, 0, 0, screensaver_alpha);
+            SDL_RenderFillRect(renderer, NULL);
+            // nothing shows through black
+            if (screensaver_alpha == 0xFF) animating = false;
         }
 
         SDL_RenderPresent(renderer);
