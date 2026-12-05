@@ -1,5 +1,5 @@
 #!/bin/sh
-# Shows or hides the control center; "hidden" starts it in the background at boot.
+# Shows or hides the control center; "hidden" starts it in the background at boot, "hide" closes the card.
 
 PIDFILE="/var/run/batocera-controlcenter.pid"
 
@@ -9,6 +9,20 @@ getCCPID() {
 }
 
 test "$(/usr/bin/batocera-settings-get bcc.disabled)" = "1" && exit 0
+
+# hide: closes the card if it shows and waits for the window under it to get the focus back
+if test "$1" = "hide"; then
+    PIDVALUE=$(getCCPID)
+    test -n "${PIDVALUE}" && test -e /var/run/batocera-controlcenter.shown || exit 0
+    kill -USR2 "${PIDVALUE}"
+    N=0
+    while test -e /var/run/batocera-controlcenter.shown && test "${N}" -lt 20; do
+        sleep 0.05
+        N=$((N + 1))
+    done
+    sleep 0.1
+    exit 0
+fi
 
 if test "$1" != "hidden"; then
     curl -sf --max-time 1 http://127.0.0.1:1234/controlcenter >/dev/null 2>&1 && exit 0
