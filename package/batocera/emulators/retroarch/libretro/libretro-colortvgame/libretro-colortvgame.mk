@@ -25,6 +25,8 @@ define LIBRETRO_COLORTVGAME_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/share/libretro/info/colortvgame_libretro.info
 	mkdir -p $(TARGET_DIR)/usr/share/batocera/datainit/roms/colortvgame
 	cp $(@D)/content/*.ctg $(TARGET_DIR)/usr/share/batocera/datainit/roms/colortvgame/
+	cp -r $(LIBRETRO_COLORTVGAME_PKGDIR)/roms/. \
+		$(TARGET_DIR)/usr/share/batocera/datainit/roms/colortvgame/
 endef
 
 $(eval $(cmake-package))
