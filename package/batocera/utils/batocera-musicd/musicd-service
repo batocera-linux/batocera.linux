@@ -1,0 +1,78 @@
+#!/bin/sh
+
+#
+# This file is part of the batocera distribution (https://batocera.org).
+# Copyright (c) 2026+.
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, version 3.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program. If not, see <http://www.gnu.org/licenses/>.
+#
+# YOU MUST KEEP THIS HEADER AS IT IS
+#
+
+# Installed once per batocera-musicd backend (radio, plex) : the service name is the backend
+NAME="$(basename "$0")"
+CONFIG="/userdata/system/configs/$NAME"
+LOG="/userdata/system/logs/$NAME.log"
+PIDFILE="/var/run/$NAME.pid"
+
+RETVAL=0
+
+running() {
+	[ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null
+}
+
+start() {
+	running && return 0
+
+	echo -n "Starting $NAME service: "
+	XDG_RUNTIME_DIR=/var/run start-stop-daemon -S -b -q -m -p "$PIDFILE" \
+	    -x /bin/sh -- -c "exec /usr/bin/batocera-musicd $NAME >$LOG 2>&1"
+	RETVAL=$?
+	echo "done"
+
+	return $RETVAL
+}
+
+stop() {
+	echo -n "Shutting down $NAME service: "
+	start-stop-daemon -K -q -p "$PIDFILE"
+	RETVAL=$?
+	rm -f "$PIDFILE"
+	pkill -f "input-ipc-server=/var/run/$NAME-mpv.sock"
+	echo "done"
+
+	return $RETVAL
+}
+
+# drops the stored account, the next start asks for a new pairing code
+unlink() {
+	stop
+	rm -f "$CONFIG/token.json"
+	start
+}
+
+case "$1" in
+	start)
+		start
+	;;
+	stop)
+		stop
+	;;
+	restart)
+		stop
+		start
+	;;
+	unlink)
+		unlink
+	;;
+	*)
+		echo "Usage: $0 {start|stop|restart|unlink}"
+		exit 1
+esac
+
+exit $?

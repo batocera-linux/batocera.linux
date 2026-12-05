@@ -1,0 +1,7 @@
+config BR2_PACKAGE_BATOCERA_MUSICD
+    bool "batocera-musicd"
+    depends on BR2_PACKAGE_PYTHON3
+    select BR2_PACKAGE_MPV
+    help
+      Internet radio (radio-browser.info) and Plex music for
+      EmulationStation, played by mpv behind a small local REST API.
