@@ -1,0 +1,27 @@
+#!/bin/bash
+
+# reserve a number
+if test "${1}" == "--reserve-product-id-for-key"
+then
+    mkdir -p /var/run/evsieve-virtual-devices
+    for KEY in $(seq -w 1 9999)
+    do
+	if mkdir "/var/run/evsieve-virtual-devices/${KEY}" 2>/dev/null
+	then
+	    echo "${2}" > "/var/run/evsieve-virtual-devices/${KEY}/data"
+	    echo "${KEY}"
+	    exit 0
+	fi
+    done
+    exit 1
+fi
+
+if test -n "${DEVNAME}"
+then
+    BASEDEVNAME=$(basename "${DEVNAME}")
+    PRODUCTID=$(cat /sys/class/input/${BASEDEVNAME}/device/id/product)
+    if test -e "/var/run/evsieve-virtual-devices/${PRODUCTID}/data"
+    then
+	cat "/var/run/evsieve-virtual-devices/${PRODUCTID}/data"
+    fi
+fi

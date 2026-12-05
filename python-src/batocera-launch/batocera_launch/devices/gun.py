@@ -44,6 +44,7 @@ class Gun:
     needs_cross: bool
     needs_borders: bool
     name: str
+    syspath: str
     buttons: list[str]
     button_map: Mapping[str, int] = field(init=False)
 
@@ -113,6 +114,12 @@ class Gun:
             device = evdev.InputDevice(cast('str', mouse.device_node))
             device_codes = set(device.capabilities()[evdev.ecodes.EV_KEY]) & mouse_button_codes
 
+            syspath = mouse.sys_path
+            virtual_syspath = mouse.properties.get('VIRTUAL_SYSPATH')
+            # virtual syspath over syspath
+            if virtual_syspath is not None and virtual_syspath != '':
+                syspath = virtual_syspath
+
             gun = Gun(
                 node=cast('str', mouse.device_node),
                 # retroarch uses mouse indexes into configuration files using ID_INPUT_MOUSE
@@ -121,17 +128,21 @@ class Gun:
                 needs_cross=mouse.properties.get('ID_INPUT_GUN_NEED_CROSS') == '1',
                 needs_borders=mouse.properties.get('ID_INPUT_GUN_NEED_BORDERS') == '1',
                 name=device.name,
+                syspath=syspath,
                 buttons=[button for code, button in mouse_code_to_button.items() if code in device_codes],
             )
             guns.append(gun)
-            _logger.info(
-                'found gun %s at %s with id_mouse=%s (%s)', len(guns) - 1, mouse.device_node, mouse_index, gun.name
-            )
 
         if not guns:
             _logger.info('no gun found')
 
-        return guns
+        # sort guns by syspath
+        guns_sorted: GunList = []
+        for gun_index, gun in enumerate(sorted(guns, key=lambda gun: gun.syspath)):
+            guns_sorted.append(gun)
+            _logger.info('found gun %s at %s with id_mouse=%s (%s)', gun_index, gun.node, gun.mouse_index, gun.name)
+
+        return guns_sorted
 
 
 def guns_need_crosses(guns: Guns, /) -> bool:
@@ -170,6 +181,7 @@ def main() -> None:
         print(f'  needs cross:   {gun.needs_cross}')
         print(f'  needs borders: {gun.needs_borders}')
         print(f'  buttons:       {gun.buttons}')
+        print(f'  syspath:       {gun.syspath}')
 
 
 if __name__ == '__main__':
