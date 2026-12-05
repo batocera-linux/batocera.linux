@@ -56,6 +56,7 @@
 - Automatic partition resize failed when the share partition already filled the disk
 - AYN Odin could reboot instead of powering off
 - Azahar could not load newly created save states
+- Backglass showed a different system to EmulationStation after waking from the screensaver on the system view
 - Black screen on X11 with NVIDIA Optimus and other PRIME setups, the compositor ran on the offload GPU
 - Cemu game profiles, Wii U system fonts and UI translations were not loaded
 - Chronic Concepts Insert Coin Cube was sometimes not configured after being plugged in
@@ -99,6 +100,7 @@
 - RPCS3 data move copied symlinked dev_hdd0 folders (e.g. games on another drive) in full, and failed when dev_hdd0 itself was a link
 - Screenshots and batocera-resolution failed on Wayland without a login environment (e.g. over SSH)
 - SDLPoP was stretched to 16:10 behind its 4:3 bezel
+- Single game scrapes were not saved to the gamelist until EmulationStation exited
 - SM8550 devices: speakers came back at full volume after suspend, and USB on the AYANEO Pocket DS stopped working after resume
 - Some Anbernic H700 devices stopped charging short of a full battery and never showed it as full
 - Sound card setup commands in UCM profiles failed, breaking audio on cards such as the Steam Deck OLED
