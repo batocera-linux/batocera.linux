@@ -53,7 +53,9 @@ target = evdev.UInput(name="Retro Shooter Lightgun", events={
         (ecodes.ABS_X, evdev.AbsInfo(value=0, min=absVals[0][0], max=absVals[0][1], fuzz=0, flat=0, resolution=0)),
         (ecodes.ABS_Y, evdev.AbsInfo(value=0, min=absVals[1][0], max=absVals[1][1], fuzz=0, flat=0, resolution=0))
     ],
-    ecodes.EV_KEY: evkeys})
+    ecodes.EV_KEY: evkeys},
+                      vendor=input.info.vendor,
+                      product=input.info.product)
 
 calibration_timeChecker = None
 calibration_mode = False

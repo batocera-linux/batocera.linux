@@ -6,6 +6,7 @@ test "${ACTION}" = "add" || exit 0
 echo "${DEVNAME}" | grep -E "^/dev/input/event[0-9]+$" || exit 0
 
 PARENTHASH=$(evsieve-helper parent "${DEVNAME}" input usb)
+PARENT=$(evsieve-helper parent-raw "${DEVNAME}" input usb)
 BASEFILE="/var/run/virtual-fusion-lightguns-devices.${PARENTHASH}"
 PIDFILE="${BASEFILE}.pid"
 LOCKFILE="${BASEFILE}.lock"
@@ -125,6 +126,8 @@ then
     DEV1=$(echo "${CHILDREN}" | head -1           | cut -f 1)
     DEV2=$(echo "${CHILDREN}" | head -2 | tail -1 | cut -f 1)
 
+    EVPRODUCTID=$(evsieve-decode-virtual-address --reserve-product-id-for-key "/sys${PARENT}")
+
     if test "${PLAYER}" = "1"
     then
 	nohup evsieve                                \
@@ -138,7 +141,7 @@ then
             --map yield key:down       btn:6         \
             --map yield key:left       btn:7         \
             --map yield key:right      btn:8         \
-            --output name="Fusion Lightgun" >/dev/null 2>"${LOGFILE}" &
+            --output name="Fusion Lightgun" device-id="0000:${EVPRODUCTID}" >/dev/null 2>"${LOGFILE}" &
     fi
 
     if test "${PLAYER}" = "2"
@@ -154,7 +157,7 @@ then
             --map yield key:down       btn:6         \
             --map yield key:left       btn:7         \
             --map yield key:right      btn:8         \
-            --output name="Fusion Lightgun" >/dev/null 2>"${LOGFILE}" &
+            --output name="Fusion Lightgun" device-id="0000:${EVPRODUCTID}" >/dev/null 2>"${LOGFILE}" &
     fi
 
     if test "${PLAYER}" = "3"
@@ -170,7 +173,7 @@ then
             --map yield key:down       btn:6         \
             --map yield key:left       btn:7         \
             --map yield key:right      btn:8         \
-            --output name="Fusion Lightgun" >/dev/null 2>"${LOGFILE}" &
+            --output name="Fusion Lightgun" device-id="0000:${EVPRODUCTID}" >/dev/null 2>"${LOGFILE}" &
     fi
 
     if test "${PLAYER}" = "4"
@@ -186,7 +189,7 @@ then
             --map yield key:down       btn:6         \
             --map yield key:left       btn:7         \
             --map yield key:right      btn:8         \
-            --output name="Fusion Lightgun" >/dev/null 2>"${LOGFILE}" &
+            --output name="Fusion Lightgun" device-id="0000:${EVPRODUCTID}" >/dev/null 2>"${LOGFILE}" &
     fi
 
     if test "${PLAYER}" = "5"
@@ -202,7 +205,7 @@ then
             --map yield key:down       btn:6         \
             --map yield key:left       btn:7         \
             --map yield key:right      btn:8         \
-            --output name="Fusion Lightgun" >/dev/null 2>"${LOGFILE}" &
+            --output name="Fusion Lightgun" device-id="0000:${EVPRODUCTID}" >/dev/null 2>"${LOGFILE}" &
     fi
 
     if test "${PLAYER}" = "6"
@@ -218,7 +221,7 @@ then
             --map yield key:down       btn:6         \
             --map yield key:left       btn:7         \
             --map yield key:right      btn:8         \
-            --output name="Fusion Lightgun" >/dev/null 2>"${LOGFILE}" &
+            --output name="Fusion Lightgun" device-id="0000:${EVPRODUCTID}" >/dev/null 2>"${LOGFILE}" &
     fi
 
     echo $! > "${PIDFILE}"
