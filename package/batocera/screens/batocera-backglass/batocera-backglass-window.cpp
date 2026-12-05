@@ -168,7 +168,12 @@ std::string getJsonValue(const std::string& json, const std::string& key) {
     std::string clean_val = "";
     for (size_t i = 0; i < val.length(); ++i) {
         if (val[i] == '\\' && i + 1 < val.length()) {
-            clean_val += val[i+1];
+            switch (val[i+1]) {
+                case 'n': clean_val += '\n'; break;
+                case 't': clean_val += '\t'; break;
+                case 'r': break;
+                default: clean_val += val[i+1];
+            }
             i++;
         } else {
             clean_val += val[i];
