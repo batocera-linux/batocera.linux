@@ -1,0 +1,659 @@
+#!/usr/bin/env python3
+
+#
+# This file is part of the batocera distribution (https://batocera.org).
+# Copyright (c) 2026+.
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, version 3.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program. If not, see <http://www.gnu.org/licenses/>.
+#
+# YOU MUST KEEP THIS HEADER AS IT IS
+#
+
+# Streaming music for EmulationStation, played by mpv : internet radio (radio-browser.info)
+# and Plex. Serves the same local REST subset as the spotify service (go-librespot) so ES
+# drives every service the same way :
+#   GET  /status, /auth/code, /library/playlists
+#   POST /player/play {uri}, /player/pause, /player/resume, /player/next, /player/prev, /player/volume {volume}
+# and for the control center : GET /player/queue?count, POST /player/skipto {index}
+#
+# usage : batocera-musicd radio|plex
+
+import json
+import os
+import random
+import re
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+import urllib.request
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+USER_AGENT = "Batocera"
+RETRY_DELAY = 30
+
+def setting(name):
+    try:
+        return subprocess.run(["batocera-settings-get", name], capture_output=True, text=True).stdout.strip()
+    except Exception:
+        return ""
+
+def fetch(url, headers=None, data=None, timeout=10):
+    request = urllib.request.Request(url, data=data, headers={"User-Agent": USER_AGENT, **(headers or {})})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return response.read()
+
+def fetch_json(url, headers=None, data=None, timeout=10):
+    return json.loads(fetch(url, {"Accept": "application/json", **(headers or {})}, data, timeout))
+
+class Mpv:
+    def __init__(self, name, on_end, on_property):
+        self.on_end = on_end
+        self.on_property = on_property
+        self.lock = threading.Lock()
+        self.path = f"/var/run/{name}-mpv.sock"
+        if os.path.exists(self.path):
+            os.remove(self.path)
+        env = dict(os.environ, XDG_RUNTIME_DIR=os.environ.get("XDG_RUNTIME_DIR", "/var/run"))
+        self.process = subprocess.Popen(["mpv", "--idle=yes", "--no-video", "--no-terminal", "--ao=pipewire,alsa",
+                                         "--input-ipc-server=" + self.path], env=env)
+        for _ in range(50):
+            if os.path.exists(self.path):
+                break
+            time.sleep(0.1)
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.connect(self.path)
+        threading.Thread(target=self.read_events, daemon=True).start()
+        for index, name in enumerate(("metadata", "time-pos", "duration")):
+            self.command("observe_property", index + 1, name)
+
+    def command(self, *args):
+        with self.lock:
+            self.sock.sendall((json.dumps({"command": list(args)}) + "\n").encode())
+
+    def read_events(self):
+        buffer = b""
+        while True:
+            data = self.sock.recv(4096)
+            if not data:
+                os._exit(1)
+            buffer += data
+            while b"\n" in buffer:
+                line, buffer = buffer.split(b"\n", 1)
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                if event.get("event") == "end-file" and event.get("reason") in ("eof", "error"):
+                    self.on_end(event.get("reason") == "error")
+                elif event.get("event") == "property-change":
+                    self.on_property(event.get("name"), event.get("data"))
+
+# Plays a list of items one after another. A backend lists the playlists and turns
+# a playlist into items : {uri, url, name, artists, album, cover}
+class Player:
+    def __init__(self, name, backend):
+        self.backend = backend
+        self.lock = threading.Lock()
+        self.items = []
+        self.index = -1
+        self.failures = 0
+        self.paused = False
+        self.stopped = True
+        self.unplayable = False
+        self.offline = False
+        self.title = ""
+        self.context = ""
+        self.uri = ""
+        self.generation = 0
+        self.position = 0
+        self.duration = 0
+        self.mpv = Mpv(name, self.on_end, self.on_property)
+
+    def play(self, uri):
+        with self.lock:
+            self.uri = uri
+            self.generation += 1
+        try:
+            items = self.backend.items(uri)
+        except Exception:
+            self.stop(True, offline=not self.backend.available())
+            raise
+        try:
+            context = self.backend.playlist_name(uri)
+        except Exception:
+            context = ""
+        with self.lock:
+            self.items = items
+            self.index = -1
+            self.failures = 0
+            self.unplayable = False
+            self.offline = False
+            self.context = context
+        self.next()
+
+    # ES gives the music back to the local files when nothing plays
+    def stop(self, unplayable, offline=False):
+        with self.lock:
+            self.stopped, self.unplayable, self.offline = True, unplayable, offline
+            generation = self.generation
+        self.mpv.command("stop")
+        if unplayable:
+            threading.Thread(target=self.retry, args=(generation,), daemon=True).start()
+
+    # Nothing plays when the network is gone : try the playlist again until it comes back,
+    # ES takes the music back from the local files then
+    def retry(self, generation):
+        while True:
+            time.sleep(RETRY_DELAY)
+            with self.lock:
+                if generation != self.generation or not self.unplayable or not self.uri:
+                    return
+                uri = self.uri
+            print("trying the playlist again", flush=True)
+            try:
+                self.play(uri)
+            except Exception as e:
+                print(f"still nothing to play : {e}", flush=True)
+            return
+
+    def next(self, step=1):
+        with self.lock:
+            empty = not self.items
+        if empty:
+            print("nothing to play in this playlist", flush=True)
+            self.stop(True)
+            return
+        with self.lock:
+            self.index = (self.index + step) % len(self.items)
+            item = self.items[self.index]
+            self.stopped, self.paused, self.title = False, False, ""
+            self.position, self.duration = 0, 0
+        self.mpv.command("loadfile", item["url"], "replace")
+        self.mpv.command("set_property", "pause", False)
+        self.backend.played(item)
+
+    def on_end(self, error):
+        if self.stopped:
+            return
+        with self.lock:
+            self.failures = self.failures + 1 if error else 0
+            failures = self.failures
+            failed = failures >= len(self.items)
+        # tracks failing one after another : the network may be gone, no need to try them all
+        if failures >= 3 and not failed and not self.backend.available():
+            print("the service doesn't answer", flush=True)
+            self.stop(True, offline=True)
+            return
+        # nothing in the playlist plays : stop rather than spin through it
+        if failed:
+            print("nothing playable in this playlist", flush=True)
+            self.stop(True)
+            return
+        self.next()
+
+    # a track restarts when it has played a bit, as on any player
+    def previous(self):
+        if self.position > 3 and not self.backend.LIVE:
+            self.mpv.command("seek", 0, "absolute")
+        else:
+            self.next(-1)
+
+    # an index of queue()
+    def skip_to(self, index):
+        self.next(index + 1)
+
+    def queue(self, count):
+        with self.lock:
+            if not self.items:
+                return []
+            following = [self.items[(self.index + 1 + i) % len(self.items)] for i in range(min(count, len(self.items) - 1))]
+        return [{"name": item["name"], "artist_names": item["artists"], "album_cover_url": item["cover"]} for item in following]
+
+    def on_property(self, name, value):
+        with self.lock:
+            # radio streams name the song being played in their icy metadata, a file's own tags don't matter
+            if name == "metadata" and self.backend.LIVE:
+                metadata = value or {}
+                self.title = (metadata.get("icy-title") or metadata.get("title") or "").strip()
+            elif name == "time-pos":
+                self.position = value or 0
+            elif name == "duration":
+                self.duration = value or 0
+
+    def set_pause(self, paused):
+        self.paused = paused
+        self.mpv.command("set_property", "pause", paused)
+
+    def status(self):
+        account = self.backend.account()
+        if not account:
+            return None
+        status = {"username": account, "stopped": self.stopped, "paused": self.paused, "unplayable": self.unplayable,
+                  "offline": self.offline,
+                  "live": self.backend.LIVE, "context_name": self.context}
+        with self.lock:
+            if not self.stopped and 0 <= self.index < len(self.items):
+                item = self.items[self.index]
+                track = {"uri": item["uri"], "name": item["name"], "artist_names": item["artists"],
+                         "album_name": item.get("album", ""), "album_cover_url": item["cover"],
+                         "position": int(self.position * 1000), "duration": int(self.duration * 1000)}
+                if self.title and self.title != item["name"]:
+                    track["uri"] += "#" + self.title
+                    track["name"] = self.title
+                    track["artist_names"] = [item["name"]]
+                status["track"] = track
+        return status
+
+class Radio:
+    CONFIG_DIR = Path("/userdata/system/configs/radio")
+    STATIONS_FILE = CONFIG_DIR / "stations.m3u"
+    PORT = 3679
+    LIVE = True
+
+    GENRES = [
+        ("Video game music", ["video game music", "videogame", "video game", "videogames", "game music", "gaming"]),
+        ("Chiptune", ["chiptune", "demoscene", "8bit", "8-bit"]),
+        ("Synthwave", ["synthwave", "retrowave", "vaporwave"]),
+        ("Lofi", ["lofi", "lo-fi"]),
+        ("80s", ["80s"]),
+        ("90s", ["90s"]),
+        ("Rock", ["rock", "classic rock"]),
+        ("Pop", ["pop", "top 40"]),
+        ("Electronic", ["electronic", "dance"]),
+        ("Ambient", ["ambient", "chillout"]),
+        ("Jazz", ["jazz"]),
+        ("Classical", ["classical"]),
+    ]
+
+    def __init__(self):
+        self.server = None
+        self.port = self.PORT
+
+    def api(self, path, params=None):
+        if self.server is None:
+            # the api servers are listed behind one name, any of them answers
+            try:
+                hosts = socket.getaddrinfo("all.api.radio-browser.info", 443, socket.AF_INET, socket.SOCK_STREAM)
+                self.server = socket.gethostbyaddr(random.choice(hosts)[4][0])[0]
+            except Exception:
+                self.server = "de1.api.radio-browser.info"
+        url = f"https://{self.server}{path}"
+        if params:
+            url += "?" + urllib.parse.urlencode(params)
+        try:
+            return fetch_json(url)
+        except Exception:
+            self.server = None
+            raise
+
+    def account(self):
+        return "radio-browser.info"
+
+    # a dead station is skipped, no internet at all stops the radio
+    def available(self):
+        try:
+            socket.getaddrinfo("all.api.radio-browser.info", 443)
+            return True
+        except Exception:
+            return False
+
+    def country(self):
+        language = setting("system.language")
+        return language.split("_")[1].upper() if "_" in language else ""
+
+    def playlists(self):
+        items = []
+        if self.STATIONS_FILE.exists():
+            items.append({"uri": "radio:mine", "name": "My stations"})
+        for name, _ in self.GENRES:
+            items.append({"uri": "radio:genre:" + name, "name": name})
+        country = self.country()
+        if country:
+            items.append({"uri": "radio:country:" + country, "name": "Popular in " + country})
+        items.append({"uri": "radio:topvote", "name": "Top voted"})
+        items.append({"uri": "radio:topclick", "name": "Most listened"})
+        return items
+
+    def playlist_name(self, uri):
+        return next((p["name"] for p in self.playlists() if p["uri"] == uri), "")
+
+    def search(self, **params):
+        return self.api("/json/stations/search", {"order": "votes", "reverse": "true", "hidebroken": "true",
+                                                  "limit": 100, **params})
+
+    def items(self, uri):
+        if uri == "radio:mine":
+            return self.my_stations()
+
+        if uri.startswith("radio:genre:"):
+            tags = dict(self.GENRES).get(uri[len("radio:genre:"):], [])
+            stations = {}
+            # one search per tag, all at once : one after another takes half a minute
+            with ThreadPoolExecutor(max_workers=len(tags) or 1) as pool:
+                for found in pool.map(lambda tag: self.search(tag=tag, tagExact="true"), tags):
+                    for station in found:
+                        stations[station["stationuuid"]] = station
+            stations = sorted(stations.values(), key=lambda s: -s.get("votes", 0))[:100]
+        elif uri.startswith("radio:country:"):
+            stations = self.search(countrycode=uri[len("radio:country:"):])
+        elif uri == "radio:topclick":
+            stations = self.api("/json/stations/topclick/100", {"hidebroken": "true"})
+        else:
+            stations = self.api("/json/stations/topvote/100", {"hidebroken": "true"})
+
+        items = [{"uri": "radio:" + s["stationuuid"], "url": s.get("url_resolved") or s["url"],
+                  "name": s["name"].strip(), "artists": [], "cover": s.get("favicon", ""),
+                  "station": s["stationuuid"]} for s in stations if s.get("url")]
+        # the best voted first, in a different order each time
+        head = items[:20]
+        random.shuffle(head)
+        return head + items[20:]
+
+    # #EXTINF:-1 tvg-logo="https://...",Station name
+    # https://stream.url
+    def my_stations(self):
+        items, name, cover = [], "", ""
+        for line in self.STATIONS_FILE.read_text(errors="replace").splitlines():
+            line = line.strip()
+            if line.startswith("#EXTINF"):
+                name = line.split(",", 1)[1].strip() if "," in line else ""
+                logo = re.search(r'tvg-logo="([^"]*)"', line)
+                cover = logo.group(1) if logo else ""
+            elif line and not line.startswith("#"):
+                items.append({"uri": "radio:" + line, "url": line, "name": name or line, "artists": [],
+                              "cover": cover})
+                name, cover = "", ""
+        return items
+
+    # radio-browser ranks the stations by the clicks it is told about
+    def played(self, item):
+        if item.get("station"):
+            threading.Thread(target=lambda: self.api("/json/url/" + item["station"]), daemon=True).start()
+
+class Plex:
+    CONFIG_DIR = Path("/userdata/system/configs/plex")
+    TOKEN_FILE = CONFIG_DIR / "token.json"
+    CLIENT_FILE = CONFIG_DIR / "client-id"
+    PORT = 3680
+    LIVE = False
+
+    def __init__(self):
+        self.port = self.PORT
+        self.token = None
+        self.username = ""
+        self.server = None
+        self.auth_code = None
+        self.auth_error = ""
+        self.covers = {}
+        if not self.CLIENT_FILE.exists():
+            self.CLIENT_FILE.write_text(str(uuid.uuid4()))
+        self.client_id = self.CLIENT_FILE.read_text().strip()
+
+    def headers(self, token=None):
+        headers = {"X-Plex-Product": "Batocera", "X-Plex-Version": "1.0", "X-Plex-Client-Identifier": self.client_id,
+                   "X-Plex-Device-Name": socket.gethostname(), "X-Plex-Platform": "Linux"}
+        if token:
+            headers["X-Plex-Token"] = token
+        return headers
+
+    def account(self):
+        return self.username if self.server else ""
+
+    def available(self):
+        if self.server is None:
+            return False
+        try:
+            fetch(self.server["url"] + "/identity", self.headers(self.server["token"]), timeout=3)
+            return True
+        except Exception:
+            return False
+
+    def login(self):
+        while True:
+            self.auth_error = ""
+            if self.TOKEN_FILE.exists():
+                self.token = json.loads(self.TOKEN_FILE.read_text()).get("token")
+            if not self.token:
+                self.pair()
+                continue
+            try:
+                user = fetch_json("https://plex.tv/api/v2/user", self.headers(self.token))
+                self.username = user.get("username") or user.get("title") or "Plex"
+                self.server = self.find_server()
+                if self.server is None:
+                    self.auth_error = "no Plex Media Server answers"
+            except urllib.error.HTTPError as e:
+                if e.code == 401:
+                    self.TOKEN_FILE.unlink(missing_ok=True)
+                    self.token = None
+                    continue
+                self.auth_error = str(e)
+            except Exception as e:
+                self.auth_error = str(e)
+            if self.server is not None:
+                return
+            print(f"plex : {self.auth_error}", flush=True)
+            time.sleep(30)
+
+    # plex.tv/link with a 4 characters code, as on TVs. A code lasts 15 minutes, then a new one is asked.
+    def pair(self):
+        try:
+            pin = fetch_json("https://plex.tv/api/v2/pins", self.headers(), data=b"strong=false")
+        except Exception as e:
+            self.auth_error = str(e)
+            time.sleep(10)
+            return
+        expires = time.time() + int(pin.get("expiresIn", 900))
+        self.auth_code = {"url": "https://plex.tv/link", "code": pin["code"]}
+        print(f"to link the account visit https://plex.tv/link and enter {pin['code']}", flush=True)
+        while time.time() < expires:
+            time.sleep(2)
+            try:
+                token = fetch_json(f"https://plex.tv/api/v2/pins/{pin['id']}", self.headers()).get("authToken")
+            except Exception:
+                continue
+            if token:
+                self.TOKEN_FILE.write_text(json.dumps({"token": token}))
+                self.token = token
+                break
+        self.auth_code = None
+
+    # the first server that answers, owned ones and local addresses first
+    def find_server(self):
+        resources = fetch_json("https://plex.tv/api/v2/resources?includeHttps=1&includeRelay=1", self.headers(self.token))
+        servers = [r for r in resources if "server" in r.get("provides", "")]
+        servers.sort(key=lambda r: not r.get("owned"))
+        for server in servers:
+            token = server.get("accessToken") or self.token
+            connections = sorted(server.get("connections", []), key=lambda c: (c.get("relay", False), not c.get("local")))
+            for connection in connections:
+                try:
+                    fetch(connection["uri"] + "/identity", self.headers(token), timeout=3)
+                except Exception:
+                    continue
+                print(f"plex : using {server.get('name')} at {connection['uri']}", flush=True)
+                return {"url": connection["uri"], "token": token, "name": server.get("name", "")}
+        return None
+
+    def api(self, path, params=None):
+        url = self.server["url"] + path
+        if params:
+            url += ("&" if "?" in url else "?") + urllib.parse.urlencode(params)
+        return fetch_json(url, self.headers(self.server["token"])).get("MediaContainer", {})
+
+    def playlists(self):
+        if self.server is None:
+            return []
+        items = []
+        for playlist in self.api("/playlists", {"playlistType": "audio"}).get("Metadata", []):
+            if not self.has_tracks(playlist):
+                continue
+            items.append({"uri": "plex:playlist:" + playlist["ratingKey"], "name": playlist.get("title", ""),
+                          "length": playlist.get("leafCount", 0)})
+        for section in self.api("/library/sections").get("Directory", []):
+            if section.get("type") == "artist":
+                items.append({"uri": "plex:library:" + section["key"], "name": section.get("title", "") + " (shuffle)"})
+        return items
+
+    # the counts of smart playlists are cached, an empty one (nothing recently added) still has one
+    def playlist_name(self, uri):
+        if uri.startswith("plex:playlist:"):
+            return self.api("/playlists/" + uri[len("plex:playlist:"):]).get("Metadata", [{}])[0].get("title", "")
+        section = uri[len("plex:library:"):]
+        return next((s.get("title", "") for s in self.api("/library/sections").get("Directory", []) if s.get("key") == section), "")
+
+    def has_tracks(self, playlist):
+        if not playlist.get("smart"):
+            return playlist.get("leafCount", 0) > 0
+        items = self.api(f"/playlists/{playlist['ratingKey']}/items", {"X-Plex-Container-Start": 0, "X-Plex-Container-Size": 1})
+        return items.get("size", 0) > 0
+
+    def items(self, uri):
+        if uri.startswith("plex:library:"):
+            tracks = self.api(f"/library/sections/{uri[len('plex:library:'):]}/all",
+                              {"type": 10, "sort": "random", "X-Plex-Container-Start": 0, "X-Plex-Container-Size": 500})
+        else:
+            tracks = self.api(f"/playlists/{uri[len('plex:playlist:'):]}/items")
+        items = []
+        for track in tracks.get("Metadata", []):
+            parts = (track.get("Media") or [{}])[0].get("Part") or []
+            if not parts:
+                continue
+            artist = track.get("originalTitle") or track.get("grandparentTitle") or ""
+            thumb = track.get("thumb") or track.get("parentThumb") or track.get("grandparentThumb") or ""
+            items.append({"uri": "plex:" + track["ratingKey"], "name": track.get("title", ""),
+                          "artists": [artist] if artist else [], "album": track.get("parentTitle", ""),
+                          "url": self.server["url"] + parts[0]["key"] + "?X-Plex-Token=" + self.server["token"],
+                          "cover": self.cover_url(track["ratingKey"], thumb) if thumb else ""})
+        if uri.startswith("plex:playlist:"):
+            random.shuffle(items)
+        return items
+
+    # ES gets the covers from this daemon : the server token stays here
+    def cover_url(self, key, thumb):
+        self.covers[key] = thumb
+        return f"http://127.0.0.1:{self.port}/cover/{key}.jpg"
+
+    def cover(self, key):
+        thumb = self.covers.get(key)
+        if thumb is None or self.server is None:
+            return None
+        params = urllib.parse.urlencode({"width": 500, "height": 500, "minSize": 1, "upscale": 1, "url": thumb})
+        return fetch(f"{self.server['url']}/photo/:/transcode?{params}", self.headers(self.server["token"]))
+
+    def played(self, item):
+        pass
+
+backend = None
+player = None
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, format, *args):
+        pass
+
+    def reply(self, data, code=200, content_type="application/json"):
+        if data is None:
+            self.send_response(204)
+            self.end_headers()
+            return
+        body = data if isinstance(data, bytes) else json.dumps(data).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        path = self.path.split("?")[0]
+        try:
+            if path == "/status":
+                self.reply(player.status())
+            elif path == "/auth/code":
+                code = getattr(backend, "auth_code", None)
+                error = getattr(backend, "auth_error", "")
+                if code is not None:
+                    self.reply(code)
+                elif error and not backend.account():
+                    self.reply({"url": "", "code": "", "error": error})
+                else:
+                    self.reply(None)
+            elif path == "/library/playlists":
+                items = backend.playlists() if backend.account() else []
+                self.reply({"total": len(items), "offset": 0, "limit": len(items), "items": items})
+            elif path == "/player/queue":
+                count = int(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("count", ["5"])[0])
+                self.reply({"items": player.queue(count)})
+            elif path.startswith("/cover/") and hasattr(backend, "cover"):
+                data = backend.cover(path[len("/cover/"):].split(".")[0])
+                if data is None:
+                    self.reply({"error": "not found"}, 404)
+                else:
+                    self.reply(data, content_type="image/jpeg")
+            else:
+                self.reply({"error": "not found"}, 404)
+        except Exception as e:
+            print(f"{path} : {e}", flush=True)
+            self.reply({"error": str(e)}, 400)
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", 0))
+        try:
+            body = json.loads(self.rfile.read(length) or b"{}")
+        except ValueError:
+            body = {}
+        if not backend.account():
+            self.reply(None)
+            return
+        try:
+            if self.path == "/player/play":
+                player.play(body.get("uri", ""))
+            elif self.path == "/player/pause":
+                player.set_pause(True)
+            elif self.path == "/player/resume":
+                player.set_pause(False)
+            elif self.path == "/player/next":
+                player.next()
+            elif self.path == "/player/prev":
+                player.previous()
+            elif self.path == "/player/skipto":
+                player.skip_to(int(body.get("index", 0)))
+            elif self.path == "/player/volume":
+                player.mpv.command("set_property", "volume", int(body.get("volume", 100)))
+            else:
+                self.reply({"error": "not found"}, 404)
+                return
+        except Exception as e:
+            print(f"{self.path} : {e}", flush=True)
+            self.reply({"error": str(e)}, 400)
+            return
+        self.reply({})
+
+def main():
+    global backend, player
+    backends = {"radio": Radio, "plex": Plex}
+    if len(sys.argv) != 2 or sys.argv[1] not in backends:
+        print("usage : batocera-musicd " + "|".join(backends), file=sys.stderr)
+        sys.exit(1)
+
+    name = sys.argv[1]
+    backends[name].CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    backend = backends[name]()
+    player = Player(name, backend)
+    server = ThreadingHTTPServer(("127.0.0.1", backend.port), Handler)
+    if hasattr(backend, "login"):
+        threading.Thread(target=backend.login, daemon=True).start()
+    server.serve_forever()
+
+if __name__ == "__main__":
+    main()

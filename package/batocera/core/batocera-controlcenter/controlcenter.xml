@@ -23,7 +23,51 @@
 		<tab display="Monitor" target="Monitor" />
 		<tab display="Outputs" target="Outputs" />
 		<tab display="Capture" target="Record" />
+		<tab display="Music" target="Music" if="${batocera-music get enabled}" />
 	</feature>
+
+	<!-- MUSIC TAB: what ES plays, local files or a streaming service -->
+	<hgroup name="Music" display="Music">
+		<feature>
+			<player display="${batocera-music status}" refresh="1"
+				action_previous="batocera-music previous"
+				action_toggle="batocera-music toggle"
+				action_next="batocera-music next" />
+		</feature>
+		<feature display="Music Volume" if='${[ -z "$(batocera-music get inGame)" ] &amp;&amp; echo 1}'>
+			<button display="Music -" action="batocera-music volume -5" updateids="musicvolume" />
+			<progressbar id="musicvolume" display="${batocera-music volume}" min="0" max="100" refresh="2" action_set="batocera-music volume {value}" />
+			<button display="Music +" action="batocera-music volume +5" updateids="musicvolume" />
+		</feature>
+		<feature display="Music In Games" if="${batocera-music get streamInGames}">
+			<button display="In-Game -" action="batocera-music ingamevolume -5" updateids="ingamevolume" />
+			<progressbar id="ingamevolume" display="${batocera-music ingamevolume}" min="0" max="100" refresh="2" action_set="batocera-music ingamevolume {value}" />
+			<button display="In-Game +" action="batocera-music ingamevolume +5" updateids="ingamevolume" />
+		</feature>
+		<feature display="Source">
+			<choice_cmd display="${batocera-music sources | cut -f 2}"
+				action="batocera-music source"
+				action_arg="${batocera-music sources | cut -f 1}"
+				updateids="musicsource"
+				cache="10" />
+			<text id="musicsource" display="${batocera-music get sourceName}" refresh="2" />
+		</feature>
+		<feature display="Playlist" if="${batocera-music get source}">
+			<choice_cmd display="${batocera-music playlists | cut -f 2}"
+				action="batocera-music playlist"
+				action_arg="${batocera-music playlists | cut -f 1}"
+				updateids="musicplaylist"
+				cache="30" />
+			<text id="musicplaylist" display="${batocera-music get context}" refresh="2" />
+		</feature>
+		<feature display="Keep Playing In Games" if="${batocera-music get source}">
+			<switch value="${batocera-music ingames}" refresh="2"
+				action_on="batocera-music ingames on" action_off="batocera-music ingames off" />
+		</feature>
+		<feature display="Up Next" if="${batocera-music get source}">
+			<gallery display="${batocera-music queue}" refresh="5" action="batocera-music skipto {id}" />
+		</feature>
+	</hgroup>
 
 	<!-- CAPTURE TAB: video recording, then a screenshot section -->
 	<hgroup name="Record" display="Capture">

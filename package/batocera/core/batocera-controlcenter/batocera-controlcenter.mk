@@ -30,6 +30,8 @@ define BATOCERA_CONTROLCENTER_INSTALL_TARGET_CMDS
 	    $(TARGET_DIR)/usr/bin/batocera-controlcenter
 	$(INSTALL) -m 0755 $(BATOCERA_CONTROLCENTER_PATH)/batocera-controlcenter-play-time.sh \
 	    $(TARGET_DIR)/usr/bin/batocera-controlcenter-play-time
+	$(INSTALL) -m 0755 $(BATOCERA_CONTROLCENTER_PATH)/batocera-controlcenter-music.sh \
+	    $(TARGET_DIR)/usr/bin/batocera-music
 	$(INSTALL) -m 0644 $(BATOCERA_CONTROLCENTER_PATH)/controlcenter.xml \
 	    $(TARGET_DIR)/usr/share/batocera/controlcenter
 	$(INSTALL) -m 0644 $(BATOCERA_CONTROLCENTER_PATH)/ra-icon.png \
