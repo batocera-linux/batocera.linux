@@ -31,7 +31,7 @@ from batocera_common.configparser import CaseSensitiveConfigParser
 from batocera_common.dataclasses import cached_dataclass, cached_property
 from batocera_common.paths import CACHE, CONFIGS
 from batocera_common.vulkan import get_vulkan_info
-from batocera_launch import Command, Emulator, HotkeysContext, Input, state_manager
+from batocera_launch import Command, Emulator, Gun, HotkeysContext, Input, state_manager
 from batocera_launch.paths import DATAINIT_DIR, configure_emulator
 
 _logger = logging.getLogger(__name__)
@@ -219,7 +219,10 @@ class Pcsx2(Emulator):
                     'The emulator will likely crash with SIGILL (illegal instruction).'
                 )
 
-        envcmd: dict[str, str | Path] = {'XDG_CONFIG_HOME': CONFIGS}
+        envcmd: dict[str, str | Path] = {
+            'XDG_CONFIG_HOME': CONFIGS,
+            **dict(Gun.get_envs_for_lightguns_sorting(self.guns)),
+        }
 
         # wheels won't work correctly when SDL_GAMECONTROLLERCONFIG is set. excluding wheels
         # from SDL_GAMECONTROLLERCONFIG doesn't fix too.

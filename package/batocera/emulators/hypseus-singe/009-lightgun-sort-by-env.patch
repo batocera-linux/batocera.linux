@@ -1,0 +1,99 @@
+diff --git a/src/manymouse/linux_evdev.c b/src/manymouse/linux_evdev.c
+index 61703ce..2ca4455 100644
+--- a/src/manymouse/linux_evdev.c
++++ b/src/manymouse/linux_evdev.c
+@@ -25,6 +25,8 @@
+ 
+ #define test_bit(array, bit)    (array[bit/8] & (1<<(bit%8)))
+ 
++#define MAX_DEVICES 8
++
+ struct event_udev_entry
+ {
+    const char *devnode;
+@@ -76,6 +78,48 @@ int event_strcmp_events(const char* x, const char* y) {
+   }
+ }
+ 
++void sort_lightguns_via_env(struct event_udev_entry *sorted, size_t count)
++{
++   if (!sorted || count == 0)
++      return;
++
++   if (count > MAX_DEVICES)
++      count = MAX_DEVICES;
++
++   for (size_t target_idx = 0; target_idx < MAX_DEVICES && target_idx < count; target_idx++)
++   {
++      char env_name[16];
++      snprintf(env_name, sizeof(env_name), "LIGHTGUN%zu", target_idx + 1);
++
++      const char *env_val = getenv(env_name);
++      if (!env_val || env_val[0] == '\0')
++         continue;
++
++      /* Search starting from target_idx so an entry already placed at a
++         higher priority slot is not moved out of place */
++      size_t found_idx = count;
++      for (size_t i = target_idx; i < count; i++)
++      {
++         if (sorted[i].devnode && strcmp(sorted[i].devnode, env_val) == 0)
++         {
++            found_idx = i;
++            break;
++         }
++      }
++
++      /* Skip if not found or already in the target slot */
++      if (found_idx == count || found_idx == target_idx)
++         continue;
++
++      /* Save the matching entry and shift elements right to make room */
++      struct event_udev_entry match = sorted[found_idx];
++      memmove(&sorted[target_idx + 1],
++              &sorted[target_idx],
++              (found_idx - target_idx) * sizeof(*sorted));
++      sorted[target_idx] = match;
++   }
++}
++
+ /* Used for sorting devnodes to appear in the correct order */
+ static int sort_devnodes(const void *a, const void *b)
+ {
+@@ -319,7 +363,7 @@ static int linux_evdev_init(const unsigned char filter)
+     struct udev_list_entry     *devs = NULL;
+     struct udev_list_entry     *item = NULL;
+     unsigned sorted_count = 0;
+-    struct event_udev_entry sorted[8]; // max devices
++    struct event_udev_entry sorted[MAX_DEVICES]; // max devices
+ 
+     for (i = 0; i < MAX_MICE; i++)
+         mice[i].fd = -1;
+@@ -338,7 +382,7 @@ static int linux_evdev_init(const unsigned char filter)
+ 	struct udev_device  *dev = udev_device_new_from_syspath(m_udev, name);
+ 	const char      *devnode = udev_device_get_devnode(dev);
+ 
+-	if (devnode != NULL && sorted_count < 8) {
++	if (devnode != NULL && sorted_count < MAX_DEVICES) {
+ 	  sorted[sorted_count].devnode = devnode;
+ 	  sorted[sorted_count].item = item;
+ 	  sorted_count++;
+@@ -351,6 +395,9 @@ static int linux_evdev_init(const unsigned char filter)
+        * created in the proper order */
+       qsort(sorted, sorted_count,
+ 	    sizeof(struct event_udev_entry), sort_devnodes);
++
++      // extra sort by environment variables
++      sort_lightguns_via_env(sorted, sorted_count);
+     }
+     // look for mices : no gun ? look for mice
+     if(sorted_count == 0) {
+@@ -367,7 +414,7 @@ static int linux_evdev_init(const unsigned char filter)
+ 	  struct udev_device  *dev = udev_device_new_from_syspath(m_udev, name);
+ 	  const char      *devnode = udev_device_get_devnode(dev);
+ 
+-	  if (devnode != NULL && sorted_count < 8) {
++	  if (devnode != NULL && sorted_count < MAX_DEVICES) {
+ 	    sorted[sorted_count].devnode = devnode;
+ 	    sorted[sorted_count].item = item;
+ 	    sorted_count++;

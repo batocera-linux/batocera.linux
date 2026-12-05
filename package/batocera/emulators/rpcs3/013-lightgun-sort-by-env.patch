@@ -1,0 +1,82 @@
+diff --git a/rpcs3/Emu/Io/evdev_gun_handler.cpp b/rpcs3/Emu/Io/evdev_gun_handler.cpp
+index c6b8aa5..54f4641 100644
+--- a/rpcs3/Emu/Io/evdev_gun_handler.cpp
++++ b/rpcs3/Emu/Io/evdev_gun_handler.cpp
+@@ -364,6 +364,8 @@ bool evdev_gun_handler::init()
+ 	// touchpads, used in *relative* mode (finger-drag like a trackball); finally
+ 	// mice (absolute - catches a lightgun reporting as an ABS mouse).
+ 	scan("ID_INPUT_GUN", false);
++	sort_lightguns_via_env(m_devices, MAX_LIGHTGUNS);
++	
+ 	if (m_devices.empty())
+ 		scan("ID_INPUT_TOUCHPAD", true);
+ 	if (m_devices.empty())
+@@ -373,4 +375,46 @@ bool evdev_gun_handler::init()
+ 	return true;
+ }
+ 
++void evdev_gun_handler::sort_lightguns_via_env(std::vector<evdev_gun> &devices, size_t max_lightguns)
++{
++    if (devices.empty() || max_lightguns == 0)
++        return;
++
++    const size_t count = std::min(devices.size(), max_lightguns);
++
++    for (size_t target_idx = 0; target_idx < count; ++target_idx)
++    {
++        char env_name[16];
++        std::snprintf(env_name, sizeof(env_name), "LIGHTGUN%zu", target_idx + 1);
++
++        const char *env_val = std::getenv(env_name);
++        if (!env_val || env_val[0] == '\0')
++            continue;
++
++        // Recherche à partir de target_idx afin de ne pas déplacer un élément
++        // déjà placé dans un slot prioritaire précédent.
++        size_t found_idx = count;
++        for (size_t i = target_idx; i < count; ++i)
++        {
++            if (devices[i].devnode == env_val)
++            {
++                found_idx = i;
++                break;
++            }
++        }
++
++        // Ignore si introuvable ou déjà à la bonne position.
++        if (found_idx == count || found_idx == target_idx)
++            continue;
++
++        // Sauvegarde l'entrée correspondante et décale les éléments vers la droite.
++        evdev_gun match = std::move(devices[found_idx]);
++        for (size_t i = found_idx; i > target_idx; --i)
++        {
++            devices[i] = std::move(devices[i - 1]);
++        }
++        devices[target_idx] = std::move(match);
++    }
++}
++
+ #endif
+diff --git a/rpcs3/Emu/Io/evdev_gun_handler.h b/rpcs3/Emu/Io/evdev_gun_handler.h
+index 7d173a1..5a75744 100644
+--- a/rpcs3/Emu/Io/evdev_gun_handler.h
++++ b/rpcs3/Emu/Io/evdev_gun_handler.h
+@@ -6,6 +6,8 @@
+ #include <vector>
+ #include "Utilities/mutex.h"
+ 
++#define MAX_LIGHTGUNS 8
++
+ enum class gun_button
+ {
+ 	btn_left,
+@@ -74,6 +76,8 @@ private:
+ 	};
+ 
+ 	std::vector<evdev_gun> m_devices;
++	void sort_lightguns_via_env(std::vector<evdev_gun> &devices, size_t max_lightguns = MAX_LIGHTGUNS);
++
+ };
+ 
+ #endif

@@ -21,15 +21,13 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
 from batocera_common.configparser import CaseSensitiveConfigParser
 from batocera_common.dataclasses import cached_dataclass, cached_property
 from batocera_common.paths import BIOS, CACHE, CHEATS, CONFIGS, SCREENSHOTS
 from batocera_launch import Command, Emulator, HotkeysContext, state_manager
-
-if TYPE_CHECKING:
-    from batocera_launch.devices.gun import Gun
+from batocera_launch.devices.gun import Gun
 
 _BINARY: Final = Path('/usr/bin/arcadeduck/arcadeduck-qt')
 
@@ -305,5 +303,6 @@ class ArcadeDuck(Emulator):
                 'XDG_CONFIG_HOME': CONFIGS,
                 'QT_QPA_PLATFORM': 'wayland' if self.wayland_session else 'xcb',
                 'SDL_JOYSTICK_HIDAPI': '0',
+                **dict(Gun.get_envs_for_lightguns_sorting(self.guns)),
             },
         )

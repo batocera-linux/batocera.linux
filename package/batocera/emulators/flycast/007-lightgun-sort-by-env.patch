@@ -1,0 +1,82 @@
+diff --git a/core/sdl/evdev_lightgun.cpp b/core/sdl/evdev_lightgun.cpp
+index e6feb4c..5d4480c 100644
+--- a/core/sdl/evdev_lightgun.cpp
++++ b/core/sdl/evdev_lightgun.cpp
+@@ -14,6 +14,8 @@
+ 
+ extern u32 kcode[4];
+ 
++#define MAX_LIGHTGUNS 8
++
+ std::vector<EvdevLightgun> EvdevLightgun::lightguns;
+ std::atomic<bool> EvdevLightgun::running{false};
+ std::thread EvdevLightgun::pollThread;
+@@ -69,6 +71,8 @@ void EvdevLightgun::init()
+ 
+     std::sort(gunDevices.begin(), gunDevices.end());
+ 
++    sort_lightguns_via_env(gunDevices, MAX_LIGHTGUNS);
++
+     for (size_t i = 0; i < gunDevices.size() && i < 4; i++)
+     {
+         int fd = open(gunDevices[i].c_str(), O_RDONLY | O_NONBLOCK);
+@@ -193,4 +197,46 @@ void EvdevLightgun::poll()
+     }
+ }
+ 
++void EvdevLightgun::sort_lightguns_via_env(std::vector<std::string> &devices, size_t max_lightguns)
++{
++    if (devices.empty() || max_lightguns == 0)
++        return;
++
++    const size_t count = std::min(devices.size(), max_lightguns);
++
++    for (size_t target_idx = 0; target_idx < count; ++target_idx)
++    {
++        char env_name[16];
++        std::snprintf(env_name, sizeof(env_name), "LIGHTGUN%zu", target_idx + 1);
++
++        const char *env_val = std::getenv(env_name);
++        if (!env_val || env_val[0] == '\0')
++            continue;
++
++        // Recherche à partir de target_idx afin de ne pas déplacer un élément
++        // déjà placé dans un slot prioritaire précédent.
++        size_t found_idx = count;
++        for (size_t i = target_idx; i < count; ++i)
++        {
++            if (devices[i] == env_val)
++            {
++                found_idx = i;
++                break;
++            }
++        }
++
++        // Ignore si introuvable ou déjà à la bonne position.
++        if (found_idx == count || found_idx == target_idx)
++            continue;
++
++        // Sauvegarde l'entrée correspondante et décale les éléments vers la droite.
++        std::string match = std::move(devices[found_idx]);
++        for (size_t i = found_idx; i > target_idx; --i)
++        {
++            devices[i] = std::move(devices[i - 1]);
++        }
++        devices[target_idx] = std::move(match);
++    }
++}
++
+ #endif
+diff --git a/core/sdl/evdev_lightgun.h b/core/sdl/evdev_lightgun.h
+index 76d495e..6591642 100644
+--- a/core/sdl/evdev_lightgun.h
++++ b/core/sdl/evdev_lightgun.h
+@@ -26,6 +26,8 @@ private:
+     static std::vector<EvdevLightgun> lightguns;
+     static std::atomic<bool> running;
+     static std::thread pollThread;
++
++    static void sort_lightguns_via_env(std::vector<std::string> &devices, size_t max_lightguns);
+ };
+ 
+ #endif

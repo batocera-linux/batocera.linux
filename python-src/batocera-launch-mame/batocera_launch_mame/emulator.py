@@ -28,6 +28,7 @@ from typing import Final
 from batocera_common.dataclasses import cached_dataclass
 from batocera_common.paths import BIOS, CONFIGS, ROMS, SAVES, SCREENSHOTS
 from batocera_launch import Command, state_manager
+from batocera_launch.devices.gun import Gun
 from batocera_launch.paths import USER_DECORATIONS
 from batocera_launch_mame_common import MessSystemInfo, get_autorun_command, precalibrate_mame_guns
 from batocera_launch_mame_common.paths import MAME_BIN_DIR
@@ -340,7 +341,15 @@ class MAME(MAMEControllers, MAMEBezels, MAMEBase):
         if (default_custom_cmd_filepath := Path(f'{self.rom}.cmd')).is_file():
             args = default_custom_cmd_filepath.read_text().splitlines()  # pyright: ignore[reportAssignmentType]
 
-        return Command(args, {'PWD': MAME_BIN_DIR, 'XDG_CONFIG_HOME': CONFIGS, 'XDG_CACHE_HOME': SAVES})
+        return Command(
+            args,
+            {
+                'PWD': MAME_BIN_DIR,
+                'XDG_CONFIG_HOME': CONFIGS,
+                'XDG_CACHE_HOME': SAVES,
+                **dict(Gun.get_envs_for_lightguns_sorting(self.guns)),
+            },
+        )
 
     def __get_system_args(
         self, mess_system: MessSystemInfo, mess_model: str, soft_list: str, /

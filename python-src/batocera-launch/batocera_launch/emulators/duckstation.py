@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Final
 from batocera_common.configparser import CaseSensitiveConfigParser
 from batocera_common.dataclasses import cached_dataclass, cached_property
 from batocera_common.paths import BIOS, CACHE, CHEATS, CONFIGS, ROMS, SAVES, SCREENSHOTS
-from batocera_launch import BatoceraException, Command, Emulator, HotkeysContext, state_manager
+from batocera_launch import BatoceraException, Command, Emulator, Gun, HotkeysContext, state_manager
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -579,6 +579,7 @@ class Duckstation(Emulator):
             'XDG_CONFIG_HOME': CONFIGS,
             'QT_QPA_PLATFORM': 'xcb' if self._legacy or not self.wayland_session else 'wayland',
             'SDL_JOYSTICK_HIDAPI': '0',
+            **dict(Gun.get_envs_for_lightguns_sorting(self.guns)),
         }
 
         if not self._legacy:
