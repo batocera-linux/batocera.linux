@@ -153,29 +153,47 @@
 - AppleWin to Nov 8, 2026 build
 - Armsx2 to 2.9.5
 - Azahar to 2126.2
+- CatacombGL to Nov 29, 2026 build
+- CDogs to 2.5.0
 - Cemu to Nov 13, 2026 build
+- Commander Genius to v3.6.4
+- CorsixTH to v0.70.3
 - Dolphin-Emu to Nov 19, 2026 build
 - DOSBox Staging to v0.83.1
 - DOSBox-X to 2026.10.01
 - DXX-Rebirth (Descent 1 & 2) to Nov 24, 2026 build
+- ECWolf to Nov 8, 2026 build
+- EDuke32 / Fury to Nov 26, 2026 build
+- ETLegacy to v2.86.2
 - GameTankEmulator to Nov 19, 2026 build
+- IOQuake3 to Nov 4, 2026 build
+- Jazz2 to 3.9.0
 - Keisho (formerly SM2-Emu) to v0.9.63
 - Lightspark to 0.10.0
 - LinuxLoader to v3.0.15
 - Moonlight-QT to Dec 3, 2026 build
 - Odin to v0.1.2, adding the Gaelco 3D games
+- OpenGOAL to v0.3.9
+- OpenJK to Dec 1, 2026 build
 - OpenMSX to Release 22
+- OpenTyrian to v2.1.20260913
 - PCSX2 to 2.9.185
 - Python Pyxel to v3.0.3
+- Raze to Nov 1, 2026 build
 - RPCS3 to v0.0.44
 - ScummVM to v2026.4.0
 - ShadPS4 to v.0.21.0
 - Snes9x to Sep 24, 2026 build
+- Taradino to 20261129
 - TIC-80 to v1.4.1
-- UZDoom to Nov 30, 2026 build, with OpenGL ES on x86
+- TRX to 1.12
+- Ur-Quan Masters to Oct 4, 2026 build
+- UZDoom to Dec 3, 2026 build, with OpenGL ES on x86
 - Visual Pinball to Nov 25, 2026 build
 - Vita3k to Nov 19, 2026 build
-- Xash3D-FWGS (Half-Life engine) HLSDK mobile_hacks to Nov 7, 2026 build
+- VKQuake to 1.37.0
+- vkQuake2 to 1.5.10
+- Xash3D-FWGS (Half-Life engine + Counter-Strike 1.6 client + HLSDK mobile_hacks/dmc/opfor) to Dec 3, 2026 build
 - Xemu to v0.8.139
 - Xenia Canary to Nov 19, 2026 build
 - Xenia Edge to 20261204.4

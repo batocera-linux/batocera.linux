@@ -15,4 +15,4 @@ index b57379753..d33eaa6b1 100644
 +include( CMakePushCheckState )
  
  # Support cross compiling
- option( FORCE_CROSSCOMPILE "Turn on cross compiling." NO )
+ option(TOOLS_ONLY "Only build the tools, not uzdoom itself (useful for cross-compiling)" OFF)

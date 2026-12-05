@@ -3,14 +3,14 @@
 # catacombgl
 #
 ################################################################################
-# Version: Commits on Jun 20, 2026
-CATACOMBGL_VERSION = fc0e70bf69276939d8f2b02a9dd89817263095e5
+# Version: Commits on Nov 29, 2026
+CATACOMBGL_VERSION = 830f5551a4507b41986d10506fc7e04f64c46174
 CATACOMBGL_SITE = $(call github,ArnoAnsems,CatacombGL,$(CATACOMBGL_VERSION))
 CATACOMBGL_LICENSE = GPLv3
 CATACOMBGL_LICENSE_FILES = COPYING.txt
 CATACOMBGL_SUPPORTS_IN_SOURCE_BUILD = NO
 
-CATACOMBGL_DEPENDENCIES = sdl2
+CATACOMBGL_DEPENDENCIES = sdl3
 CATACOMBGL_EMULATOR_INFO = catacombgl.emulator.yml
 
 define CATACOMBGL_EVMAPY

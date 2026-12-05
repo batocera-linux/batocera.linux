@@ -67,7 +67,7 @@ diff --git a/source/common/platform/posix/unix/i_specialpaths.cpp b/source/commo
  }
  
  //===========================================================================
-@@ -63,7 +63,7 @@ FString M_GetAppDataPath(bool create)
+@@ -115,7 +63,7 @@
  	#if defined(__HAIKU__)
  		FString path = NicePath("$HOME/config/settings/" GAMENAME);
  	#else
@@ -76,7 +76,7 @@ diff --git a/source/common/platform/posix/unix/i_specialpaths.cpp b/source/commo
  	#endif
  	if (create)
  	{
-@@ -132,7 +80,7 @@
+@@ -136,7 +84,7 @@
  {
  	// Don't use GAME_DIR and such so that ZDoom and its child ports can
  	// share the node cache.
@@ -84,51 +84,51 @@ diff --git a/source/common/platform/posix/unix/i_specialpaths.cpp b/source/commo
 +	FString path = NicePath("/userdata/system/cache/raze");
  	if (create)
  	{
- 		CreatePath(path);
-@@ -150,7 +98,7 @@
-
+ 		CreatePath(path.GetChars());
+@@ -154,7 +102,7 @@
+ 
  FString M_GetAutoexecPath()
  {
 -	return GetUserFile("autoexec.cfg");
 +	return FString("/userdata/system/configs/raze/autoexec.cfg");
  }
-
+ 
  //===========================================================================
-@@ -165,7 +113,7 @@
-
+@@ -169,7 +117,7 @@
+ 
  FString M_GetConfigPath(bool for_reading)
  {
 -	return GetUserFile(GAMENAMELOWERCASE ".ini");
 +	return FString("/userdata/system/configs/raze/raze.ini");
  }
-
+ 
  //===========================================================================
-@@ -178,7 +126,7 @@
-
+@@ -182,7 +130,7 @@
+ 
  FString M_GetScreenshotsPath()
  {
 -	return NicePath("$HOME/" GAME_DIR "/screenshots/");
 +	return FString("/userdata/screenshots/");
  }
-
+ 
  //===========================================================================
-@@ -191,7 +139,7 @@
-
+@@ -195,7 +143,7 @@
+ 
  FString M_GetSavegamesPath()
  {
 -	return NicePath("$HOME/" GAME_DIR "/savegames/");
 +	return FString("/userdata/saves/raze/");
  }
-
+ 
  //===========================================================================
-@@ -204,7 +152,7 @@
-
+@@ -208,7 +156,7 @@
+ 
  FString M_GetDocumentsPath()
  {
 -	return NicePath("$HOME/" GAME_DIR "/");
 +	return M_GetSavegamesPath();
  }
-
+ 
  //===========================================================================
 Index: source/common/platform/posix/sdl/i_main.cpp
 IDEA additional info:
@@ -138,7 +138,7 @@ Subsystem: com.intellij.openapi.diff.impl.patch.CharsetEP
 diff --git a/source/common/platform/posix/sdl/i_main.cpp b/source/common/platform/posix/sdl/i_main.cpp
 --- a/source/common/platform/posix/sdl/i_main.cpp	(revision 486da6922dac5380b4e83cc4c680ad90afb91ca9)
 +++ b/source/common/platform/posix/sdl/i_main.cpp	(date 1657594523787)
-@@ -174,23 +174,7 @@ int main (int argc, char **argv)
+@@ -176,23 +176,7 @@
  
  	Args = new FArgs(argc, argv);
  
@@ -171,14 +171,14 @@ Subsystem: com.intellij.openapi.diff.impl.patch.CharsetEP
 diff --git a/source/core/gameconfigfile.cpp b/source/core/gameconfigfile.cpp
 --- a/source/core/gameconfigfile.cpp	(revision 486da6922dac5380b4e83cc4c680ad90afb91ca9)
 +++ b/source/core/gameconfigfile.cpp	(date 1657595110893)
-@@ -141,6 +141,7 @@
+@@ -156,6 +156,7 @@
+ 		SetValueForKey ("Path", "/usr/local/share/games/jfduke3d", true);
  		SetValueForKey ("Path", "/usr/local/share/games/eduke32", true);
- 		SetValueForKey ("Path", "/usr/share/games/nblood", true);
  		SetValueForKey ("Path", "/usr/local/share/games/nblood", true);
 +		SetValueForKey ("Path", "/usr/share/raze", true);
  #endif
  	}
-
+ 
 Index: source/core/gamecontrol.cpp
 IDEA additional info:
 Subsystem: com.intellij.openapi.diff.impl.patch.CharsetEP
@@ -187,12 +187,12 @@ Subsystem: com.intellij.openapi.diff.impl.patch.CharsetEP
 diff --git a/source/core/gamecontrol.cpp b/source/core/gamecontrol.cpp
 --- a/source/core/gamecontrol.cpp	(revision 486da6922dac5380b4e83cc4c680ad90afb91ca9)
 +++ b/source/core/gamecontrol.cpp	(date 1657595110906)
-@@ -971,7 +971,7 @@
+@@ -1038,7 +1038,7 @@
  	FString logfile = Args->TakeValue("+logfile");
-
+ 
  	// As long as this engine is still in prerelease mode let's always write a log file.
 -	if (logfile.IsEmpty()) logfile.Format("%s" GAMENAMELOWERCASE ".log", M_GetDocumentsPath().GetChars());
 +	if (logfile.IsEmpty()) logfile.Format("/userdata/system/logs/raze.log");
-
+ 
  	if (logfile.IsNotEmpty())
  	{

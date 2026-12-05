@@ -350,7 +350,7 @@ class UZDoom(Emulator):
         )
 
         if self.config.get_bool('nologo'):
-            args.append('-nologo')
+            args.append('-nointro')
 
         return Command(
             args,

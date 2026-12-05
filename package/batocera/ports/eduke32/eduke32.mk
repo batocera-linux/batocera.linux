@@ -3,8 +3,8 @@
 # eduke32
 #
 ################################################################################
-# Version: Commits on Aug 07, 2026
-EDUKE32_VERSION = ec5824db81817866f70da326d3811bb0f52b3517
+# Version: Commits on Nov 26, 2026
+EDUKE32_VERSION = 0baaeaab4d4169e6842a45002298b4458aff49a0
 EDUKE32_SITE = https://voidpoint.io/terminx/eduke32/-/archive/$(EDUKE32_VERSION)
 EDUKE32_DEPENDENCIES = sdl2 flac libvpx
 EDUKE32_LICENSE = GPL-2.0
