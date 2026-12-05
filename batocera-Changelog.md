@@ -25,6 +25,7 @@
   - Achievements tab with RetroAchievements progress for the running game, save states are hidden in hardcore mode
   - Monitor tab for performance analysis
   - Capture tab with a recording timer
+  - Music tab with the playing track, playback controls, music source, playlist and the next tracks
   - Hold the BCC button to turn off the bottom screen on dual-screen devices
   - Gamescope option for games on Wayland images with Vulkan:
     - Game resolution, scaling, upscale filter (FSR, NIS, SGSR), sharpness and frame rate limit options
@@ -35,6 +36,7 @@
 - Half-Life 1: Counter-Strike 1.6 support
 - Handheld LED battery mode: the joystick LEDs show the battery level, with levels, colours and effects set in EmulationStation, and LED colour presets
 - Install Batocera to the internal Android storage from the install menu
+- Internet radio and Plex as EmulationStation music sources, with the option to keep the music playing in games at its own volume
 - Keisho Model 3 emulation, with surround sound and cabinet outputs options
 - KICKPI K3B Wi-Fi and Bluetooth
 - Libretro-ColorTVGame for the new Nintendo Color TV-Game system, games built in so no ROMs are needed
