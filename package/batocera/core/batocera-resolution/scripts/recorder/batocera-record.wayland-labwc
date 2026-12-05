@@ -511,7 +511,8 @@ case "$1" in
             ENC_FLAGS=(-c "$ENCODER" -p "rc=vbr" -p "cq=$CRF")
         elif echo "$ENCODER" | grep -q "v4l2m2m"; then
             # No quality mode and the bitrate default is 200k
-            ENC_FLAGS=(-c "$ENCODER" -x nv12 -p "b=$BITRATE" -p "g=$((FPS * 2))")
+            # The encoder garbles and then hangs on widths it can't align, e.g. a 1240 wide screen
+            ENC_FLAGS=(-c "$ENCODER" -x nv12 -p "b=$BITRATE" -p "g=$((FPS * 2))" -F "pad=ceil(iw/128)*128:ih")
             # Matroska needs the codec header up front, which v4l2m2m does not provide
             EXT="mp4"
             # The fps filter shortens the video when capture falls behind
