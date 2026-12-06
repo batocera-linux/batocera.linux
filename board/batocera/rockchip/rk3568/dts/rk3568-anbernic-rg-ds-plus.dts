@@ -200,7 +200,7 @@
 		compatible = "simple-battery";
 		charge-full-design-microamp-hours = <4247000>;
 		charge-term-current-microamp = <300000>;
-		constant-charge-current-max-microamp = <10000000>;
+		constant-charge-current-max-microamp = <1500000>;
 		constant-charge-voltage-max-microvolt = <4350000>;
 		factory-internal-resistance-micro-ohms = <80000>;
 		precharge-current-microamp = <180000>;
@@ -232,6 +232,7 @@
 			label = "LID";
 			linux,code = <SW_LID>;
 			linux,input-type = <EV_SW>;
+			debounce-interval = <0>;
 			wakeup-event-action = <EV_ACT_DEASSERTED>;
 			wakeup-source;
 		};
