@@ -1,0 +1,31 @@
+Block Xbox One pads after their type is detected, so unlisted ones also go to xone
+
+diff --git a/xpad.c b/xpad.c
+index 8f51356..3291bef 100644
+--- a/xpad.c
++++ b/xpad.c
+@@ -2448,11 +2448,6 @@ static int xpad_probe(struct usb_interface *intf, const struct usb_device_id *id
+ 	xpad->intf = intf;
+ 	xpad->mapping = xpad_device[i].mapping;
+ 	xpad->xtype = xpad_device[i].xtype;
+-	if (IS_XBOXONE(xpad->xtype)) {
+-	    dev_info(&intf->dev, "Blocking all Xbox One controllers\n");
+-	    error = -ENODEV;
+-	    goto err_free_in_urb;
+-	}
+ 	xpad->name = xpad_device[i].name;
+ 	xpad->quirks = xpad_device[i].quirks;
+ 	xpad->packet_type = PKT_XB;
+@@ -2475,6 +2470,12 @@ static int xpad_probe(struct usb_interface *intf, const struct usb_device_id *id
+ 		if (sticks_to_null)
+ 			xpad->mapping |= MAP_STICKS_TO_NULL;
+ 	}
++
++	if (IS_XBOXONE(xpad->xtype)) {
++	    dev_info(&intf->dev, "Xbox One controller, leaving it to xone\n");
++	    error = -ENODEV;
++	    goto err_free_in_urb;
++	}
+ 	
+ 	if (triggers_to_buttons)
+ 		xpad->mapping |= MAP_TRIGGERS_TO_BUTTONS;
