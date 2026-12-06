@@ -53,6 +53,7 @@
 ### Fixed
 - AMD laptops and PCs with an AMD integrated and discrete GPU used the integrated GPU for PRIME
 - AIC8800 USB Wi-Fi adapters showed up as a USB drive instead of Wi-Fi
+- Allwinner H616 and H700 devices could crash when a PLL was switched off
 - ArcadeDB scraping reported an error for unknown games
 - Automatic audio output picked a dead onboard output over a detected one
 - Automatic partition resize failed when the share partition already filled the disk
