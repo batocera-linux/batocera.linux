@@ -88,6 +88,7 @@
 - Lenovo Legion Go S controller LEDs stayed dark after boot until the controller settings were opened
 - Libretro players 3 and up got no input after a core changed their device type
 - Libretro-Gambatte could not load older save states (e.g. from RomM / EmulatorJS)
+- Mangmi Air X and Air Y could hang going into suspend when the USB role changed
 - Multi-GPU PCs on Wayland with screens on both an NVIDIA GPU and another card left the other card's screens black
 - Multi-GPU PCs on Wayland booted with only an NVIDIA screen left a screen plugged into the other card black
 - Multi-GPU PCs on X11 ignored a screen plugged into or unplugged from the NVIDIA GPU after boot
@@ -147,6 +148,7 @@
 - KICKPI K3B boot splash video uses hardware decoding
 - KICKPI K3B thermal monitoring, memory frequency scaling, watchdog and hardware JPEG / video decoding
 - Mesa3D Vulkan device-select layer on x86, so DRI_PRIME also picks the Vulkan GPU
+- Mangmi Air X and Air Y idle audio blocks power down, and CPU frequency changes no longer wait on repeated bus votes
 - Multi-GPU PCs on Wayland render EmulationStation and games on the dedicated GPU like on X11
 - Power modes default to Balanced on the charger and Conservative on battery, and switch when the charger is plugged in or out
 - SDLPoP exits faster under gamescope
