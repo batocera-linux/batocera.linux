@@ -1,0 +1,14 @@
+Match the HyperX Xbox pads, xpad-noone leaves Xbox One pads to xone
+
+diff --git a/transport/wired.c b/transport/wired.c
+index 86aa888..bb46683 100644
+--- a/transport/wired.c
++++ b/transport/wired.c
+@@ -547,6 +547,7 @@ static const struct usb_device_id xone_wired_id_table[] = {
+ 	{ XONE_WIRED_VENDOR(0x0738) }, /* Mad Catz */
+ 	{ XONE_WIRED_VENDOR(0x0e6f) }, /* PDP */
+ 	{ XONE_WIRED_VENDOR(0x0f0d) }, /* Hori */
++	{ XONE_WIRED_VENDOR(0x03f0) }, /* HyperX */
+ 	{ XONE_WIRED_VENDOR(0x1532) }, /* Razer */
+ 	{ XONE_WIRED_VENDOR(0x24c6) }, /* PowerA */
+ 	{ XONE_WIRED_VENDOR(0x20d6) }, /* BDA */
