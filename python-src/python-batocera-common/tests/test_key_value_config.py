@@ -121,6 +121,16 @@ class TestKeyValueConfigReadWrite:
 
         assert config['name'] == 'café'
 
+    def test_utf8_bytes_survive_repeated_rewrites(self) -> None:
+        path = Path('/config.cfg')
+        original = 'test-option = "é"\n'.encode()
+        path.write_bytes(original)
+
+        for _ in range(3):
+            KeyValueConfig(path, separator=' ').write()
+
+        assert path.read_bytes() == original
+
     def test_read_without_path_raises(self) -> None:
         config = KeyValueConfig()
 

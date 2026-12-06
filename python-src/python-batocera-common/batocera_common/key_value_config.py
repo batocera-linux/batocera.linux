@@ -83,6 +83,9 @@ class KeyValueConfig:
         if path is None:
             raise ValueError('path must be provided')
 
+        if encoding is None:
+            encoding = self.read_encoding
+
         path.parent.mkdir(parents=True, exist_ok=True)
 
         with path.open('w', encoding=encoding) as fp:
