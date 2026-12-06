@@ -3,8 +3,8 @@
 # xpadneo
 #
 ################################################################################
-# Version: Commits on Sep 19, 2026
-XPADNEO_VERSION = 3879ba0f44e9bcfd500a5b92d02f83885f6b23c7
+# Version: Commits on Nov 29, 2026
+XPADNEO_VERSION = 75158dd141051af1fc7c74795a2f1b6dbcc07a59
 XPADNEO_SITE = $(call github,atar-axis,xpadneo,$(XPADNEO_VERSION))
 XPADNEO_DEPENDENCIES = host-libcurl host-cabextract bluez5_utils
 XPADNEO_MODULE_SUBDIRS = hid-xpadneo/src

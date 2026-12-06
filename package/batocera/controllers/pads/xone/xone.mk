@@ -6,7 +6,7 @@
 
 # 6.1 boards carry backport patches for current xone
 ifeq ($(BR2_TOOLCHAIN_HEADERS_AT_LEAST_6_1),y)
-    XONE_VERSION = v0.5.8
+    XONE_VERSION = eb61cf3bf30e445649a6884bcef5059a399c2f09
 else
     XONE_VERSION = bbf0dcc484c3f5611f4e375da43e0e0ef08f3d18
 endif

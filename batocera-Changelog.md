@@ -248,6 +248,8 @@
 - WINE TKG to 11.22
 - wxWidgets to v3.3.4
 - X86_64 / Zen3 kernel updated to 7.3.5
+- Xone to Dec 6, 2026 build
+- Xpadneo to Nov 29, 2026 build
 
 # 2026/11/17 - batocera.linux 44 - Malachite
 ### Special Notes
