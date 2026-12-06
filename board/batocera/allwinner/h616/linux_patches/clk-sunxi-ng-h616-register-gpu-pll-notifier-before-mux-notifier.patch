@@ -1,0 +1,44 @@
+From 3f8438336a3b340ffbda9e89480630436423782d Mon Sep 17 00:00:00 2001
+From: Arun Iyengar <aiyengar1990@gmail.com>
+Date: Mon, 16 Nov 2026 08:45:08 +0000
+Subject: [PATCH] clk: sunxi-ng: h616: Register GPU PLL notifier before mux
+ notifier
+
+Register the GPU PLL notifier first, so the GPU goes back to the PLL
+only after it has re-locked, as required by commit 02ae2bc6febd
+("clk: sunxi-ng: Add clk notifier to gate then ungate PLL clocks").
+Commit 0ec5e7572ddc ("clk: sunxi-ng: h616: register CPU PLL notifier
+before mux notifier") did this for the CPU.
+
+Fixes: eb963d7948ce ("clk: sunxi-ng: h616: Reparent GPU clock during frequency changes")
+Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
+Link: https://patch.msgid.link/20261116-h616-pll-output-gate-v2-2-a418026ffae6@gmail.com
+Signed-off-by: Chen-Yu Tsai <wens@kernel.org>
+---
+ drivers/clk/sunxi-ng/ccu-sun50i-h616.c | 9 ++++++---
+ 1 file changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/clk/sunxi-ng/ccu-sun50i-h616.c b/drivers/clk/sunxi-ng/ccu-sun50i-h616.c
+index 4037c5f022a87c..8f53605eaafa6b 100644
+--- a/drivers/clk/sunxi-ng/ccu-sun50i-h616.c
++++ b/drivers/clk/sunxi-ng/ccu-sun50i-h616.c
+@@ -1254,13 +1254,16 @@ static int sun50i_h616_ccu_probe(struct platform_device *pdev)
+ 	ccu_mux_notifier_register(pll_cpux_clk.common.hw.clk,
+ 				  &sun50i_h616_cpu_nb);
+ 
++	/*
++	 * Re-lock the GPU PLL after any rate changes. Must be registered
++	 * before the mux notifier, so GPU goes back to a locked PLL.
++	 */
++	ccu_pll_notifier_register(&sun50i_h616_pll_gpu_nb);
++
+ 	/* Reparent GPU during GPU PLL rate changes */
+ 	ccu_mux_notifier_register(pll_gpu_clk.common.hw.clk,
+ 				  &sun50i_h616_gpu_nb);
+ 
+-	/* Re-lock the GPU PLL after any rate changes */
+-	ccu_pll_notifier_register(&sun50i_h616_pll_gpu_nb);
+-
+ 	return 0;
+ }
+ 
