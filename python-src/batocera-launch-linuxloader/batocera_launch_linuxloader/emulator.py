@@ -363,19 +363,8 @@ class LinuxLoader(ControllersMixin, ParallelStartupTaskMixin, Emulator):
             conf.set('PRIMEVAL_HUNT_SCREEN_MODE', self.config.get_str('linuxloader_hunt', '1'))
             conf.set('EMULATE_TOUCHSCREEN', 'true')
 
-        ## Guns
-        if self.config.use_guns and self.guns:
-            if (border_dimensions := self.gun_border_dimensions) is not None:
-                borders_inner_size, borders_outer_size = border_dimensions
-                conf.set('WHITE_BORDER_PERCENTAGE', borders_inner_size)
-                conf.set('BLACK_BORDER_PERCENTAGE', borders_outer_size)
-
-            conf.set('BORDER_ENABLED', 'true' if border_dimensions is not None else 'false')
-
-            if 'letsgojusp' in rom_name.lower():
-                conf.set('BORDER_ENABLED', 'false')
-        else:
-            conf.set('BORDER_ENABLED', 'false')
+        # gun borders are drawn by batocera-launch
+        conf.set('BORDER_ENABLED', 'false')
 
         # Crosshairs (ghostsev; hotd4; hotd4sp; primevil, rambo)
         crosshairs = self.config.get_str('linuxloader_crosshairs') == '1'
