@@ -86,6 +86,7 @@
 - Multi-GPU PCs on Wayland with screens on both an NVIDIA GPU and another card left the other card's screens black
 - Multi-GPU PCs on Wayland booted with only an NVIDIA screen left a screen plugged into the other card black
 - Multi-GPU PCs on X11 ignored a screen plugged into or unplugged from the NVIDIA GPU after boot
+- Mupen64Plus standalone on PC did not detect the Expansion Pak, so Donkey Kong 64 stopped at a black or "Expansion Pak not installed" screen
 - Namco System 246/256 fighting games such as Soul Calibur and Tekken triggered a second action button along with Guard
 - Parallel N64 crashed on exit with the glN64 graphics plugin
 - Parallel N64 Rice and glN64 graphics plugins froze or showed a black screen in Castlevania
