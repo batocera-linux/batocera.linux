@@ -120,6 +120,7 @@
 - Sound card setup commands in UCM profiles failed, breaking audio on cards such as the Steam Deck OLED
 - Standalone MAME bezels failed for vector games
 - Steam games that go through a second launcher (EA app) returned to EmulationStation before the game opened
+- Storage device "Any External" could put user data on a small partition of a handheld's internal Android storage, so larger downloads failed
 - Support file creation hung when Bluetooth was off, and passwords in the logs folder were not removed
 - System upgrades deleted preshare.sh, postshare.sh and network-connman.config from the boot partition
 - The boot logo was cropped on ultra-wide screens

@@ -313,6 +313,12 @@ prepareLUKS() {
     dmsetup ls --target crypt --exec partprobe
 }
 
+anyExternalDevice() {
+    # skip the boot disk and a handheld's internal Android storage
+    EXCLUDED=$(echo $(batocera-part prefix "${INTERNALDEVICE}") $(batocera-part android_disks) | tr ' ' '|')
+    blkid | grep -F TYPE= | grep -F UUID= | grep -vE "^(${EXCLUDED})" | sort | head -1
+}
+
 # call user script (for nas wakeonlan for example)
 test -e /boot/preshare.sh && bash /boot/preshare.sh start
 
@@ -355,13 +361,12 @@ case "${MODE}" in
         mountDeviceOrFallback "${DEVICE}" "${TDEVICE}"
     ;;
     "ANYEXTERNAL")
-        PARTPREFIX=$(batocera-part prefix "${INTERNALDEVICE}")
-        LDEVICE=$(blkid | grep -F TYPE= | grep -F UUID= | grep -vE "^${PARTPREFIX}" | sort | head -1)
+        LDEVICE=$(anyExternalDevice)
         while [ -z "${LDEVICE}" ] && [ "${NTRY}" -lt "${MAXTRY}" ] # wait the device that can take some seconds after udev started
         do
             NTRY=$((NTRY+1))
             sleep 1
-            LDEVICE=$(blkid | grep -vE "^${PARTPREFIX}" | head -1)
+            LDEVICE=$(anyExternalDevice)
         done
         DEVICE=$(echo "${LDEVICE}" | sed -e s+'^\([^:]*\):.*$'+'\1'+)
         TDEVICE=$(echo "${LDEVICE}" | sed -e s+'^.* TYPE="\([^"]*\)".*$'+'\1'+)
