@@ -56,6 +56,8 @@
 - ArcadeDB scraping reported an error for unknown games
 - Automatic audio output picked a dead onboard output over a detected one
 - Automatic partition resize failed when the share partition already filled the disk
+- AYANEO Pocket DS lower screen and touchscreen power rails could be cut in suspend, and closing the lid could wake it
+- AYANEO Pocket S 2K volume buttons were swapped and its touchscreen and extra buttons did not work
 - AYN Odin could reboot instead of powering off
 - Azahar could not load newly created save states
 - Backglass showed a different system to EmulationStation after waking from the screensaver on the system view

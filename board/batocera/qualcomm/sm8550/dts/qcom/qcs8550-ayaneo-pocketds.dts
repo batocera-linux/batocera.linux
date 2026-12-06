@@ -6,6 +6,7 @@
 
 /dts-v1/;
 
+#include <dt-bindings/input/gpio-keys.h>
 #include "qcs8550-ayaneo-pocket-common.dtsi"
 
 / {
@@ -14,6 +15,24 @@
 	qcom,msm-id = <0x258 0x20000>, <0x259 0x20000>;
 	compatible = "ayaneo,pocketds", "qcom,qcs8550", "qcom,sm8550";
 	rocknix-u-boot-dt-id = "u-boot-pocket-ds";
+
+	gpio-keys-lid {
+		compatible = "gpio-keys";
+
+		pinctrl-0 = <&hall_lid_n>;
+		pinctrl-names = "default";
+
+		hall-lid-sensor {
+			label = "Hall Lid Sensor";
+			gpios = <&tlmm 166 GPIO_ACTIVE_LOW>;
+			linux,input-type = <EV_SW>;
+			linux,code = <SW_LID>;
+			debounce-interval = <100>; // Batocera - debounce the hall sensor
+			linux,can-disable;
+			wakeup-event-action = <EV_ACT_DEASSERTED>;
+			wakeup-source;
+		};
+	};
 
 	tca6424_vcc: regulator-tca6424-vcc {
 		compatible = "regulator-fixed";
@@ -37,6 +56,9 @@
 		regulator-max-microvolt = <3300000>;
 		gpio = <&tca6408 1 GPIO_ACTIVE_HIGH>;
 		enable-active-high;
+		/* pca953x suspend disables its own VCC; without the vin link
+		 * that cuts this rail while the GT911 still holds it enabled. */
+		vin-supply = <&tca6424_vcc>;
 	};
 
 	/*
@@ -52,37 +74,40 @@
 		regulator-max-microvolt = <1800000>;
 		gpio = <&tca6408 0 GPIO_ACTIVE_HIGH>;
 		enable-active-high;
+		vin-supply = <&tca6424_vcc>;
 	};
 
-	/* batocera - hall lid sensor on eGPIO 166, which Android reads through the sensor hub */
-	gpio-keys-lid {
-		compatible = "gpio-keys";
-		pinctrl-0 = <&hall_lid_default>;
-		pinctrl-names = "default";
+	/* The ST7703 needs VDD and the 1.8 V/3.3 V rail enables before it
+	 * leaves reset; nothing else consumes them on this board. */
+	vreg_panel1_vdd: regulator-panel1-vdd {
+		compatible = "regulator-fixed";
+		regulator-name = "panel1-vdd";
+		regulator-min-microvolt = <1200000>;
+		regulator-max-microvolt = <1200000>;
+		vin-supply = <&vreg_l11b_1p2>;
+		regulator-always-on;
+	};
 
-		hall-lid-sensor {
-			label = "Hall Lid Sensor";
-			gpios = <&tlmm 166 GPIO_ACTIVE_LOW>;
-			linux,input-type = <EV_SW>;
-			linux,code = <SW_LID>;
-			debounce-interval = <100>;
-			linux,can-disable;
-			wakeup-source;
-		};
+	vreg_panel1_1v8: regulator-panel1-1v8 {
+		compatible = "regulator-fixed";
+		regulator-name = "panel1-1v8";
+		gpio = <&tlmm 41 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		regulator-always-on;
+	};
+
+	vreg_panel1_3v3: regulator-panel1-3v3 {
+		compatible = "regulator-fixed";
+		regulator-name = "panel1-3v3";
+		gpio = <&tlmm 42 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		regulator-always-on;
 	};
 
 };
 
 &tlmm {
 	gpio-reserved-ranges = <32 4>;
-
-	/* batocera - hall lid sensor, push-pull output */
-	hall_lid_default: hall-lid-default-state {
-		pins = "gpio166";
-		function = "gpio";
-		bias-disable;
-	};
-
     panel_pwr_active: panel-pwr-active-state {
         pins = "gpio152", "gpio153";
         function = "gpio";
@@ -138,7 +163,7 @@
 		pins = "gpio39";
 		function = "gpio";
 		drive-strength = <8>;
-		bias-disable;
+		bias-pull-up;
 		input-enable;
 	};
 
@@ -146,8 +171,15 @@
 		pins = "gpio38";
 		function = "gpio";
 		drive-strength = <8>;
-		input-enable;
-		bias-pull-down;
+		bias-disable;
+		output-high;
+	};
+
+	hall_lid_n: hall-lid-n-state {
+		pins = "gpio166";
+		function = "gpio";
+		bias-disable; // Batocera - push-pull hall output, a pull-up leaks while the lid is closed
+		output-disable;
 	};
 };
 
@@ -179,6 +211,7 @@
 			regulator-max-microvolt = <5200000>;
 			regulator-active-discharge = <1>;
 			regulator-boot-on;
+			regulator-always-on;
 			enable-gpios = <&tlmm 153 GPIO_ACTIVE_HIGH>;
 		};
 	};
@@ -214,9 +247,11 @@
 		reset-gpios = <&tlmm 38 GPIO_ACTIVE_HIGH>;
 		irq-gpios = <&tlmm 39 GPIO_ACTIVE_HIGH>;
 		VDDIO-supply = <&vdd_ts>;
+		AVDD28-supply = <&vdd_ts>;
 
 		touchscreen-size-x = <768>;
 		touchscreen-size-y = <1024>;
+		label = "bottom_touchscreen";
 
 		pinctrl-names = "default";
 		pinctrl-0 = <&ts2_reset>, <&ts2_irq>;
