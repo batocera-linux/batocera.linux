@@ -218,7 +218,7 @@ class Mupen64Plus(Mupen64PlusControllersMixin, Emulator):
         ini_config.set('Video-Rice', 'Version', '1')
         ini_config.set('Video-Glide64mk2', 'Version', '1')
 
-        # Widescreen Mode -> ONLY for GLIDE64 & MK2
+        # Widescreen Mode
         mupen_ratio = self.config.get('mupen64plus_ratio')
         ratio = self.config.get('ratio')
 
@@ -226,14 +226,17 @@ class Mupen64Plus(Mupen64PlusControllersMixin, Emulator):
             adjust_aspect = '1'
             aspect = '1'
             aspect_ratio = '2'
+            rice_aspect_ratio = '2'
         elif mupen_ratio == '4/3' or (not mupen_ratio and ratio == '4/3'):
             adjust_aspect = '0'
             aspect = '0'
             aspect_ratio = '1'
+            rice_aspect_ratio = '1'
         else:
             adjust_aspect = '-1'
             aspect = '-1'
             aspect_ratio = '3'
+            rice_aspect_ratio = '1'
 
         # Glide64mk2.: Adjust screen aspect for wide screen mode: -1=Game default, 0=disable. 1=enable
         ini_config.set('Video-Glide64mk2', 'adjust_aspect', adjust_aspect)
@@ -241,6 +244,8 @@ class Mupen64Plus(Mupen64PlusControllersMixin, Emulator):
         ini_config.set('Video-Glide64mk2', 'aspect', aspect)
         # GLideN64.: Screen aspect ratio (0=stretch, 1=force 4:3, 2=force 16:9, 3=adjust)
         ini_config.set('Video-GLideN64', 'AspectRatio', aspect_ratio)
+        # Rice.: Screen aspect ratio (0=stretch, 1=force 4:3, 2=force 16:9)
+        ini_config.set('Video-Rice', 'AspectRatio', rice_aspect_ratio)
 
         # Textures Mip-Mapping (Filtering)
         match mipmapping := self.config.get('mupen64plus_Mipmapping', '0'):
