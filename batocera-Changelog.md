@@ -10,6 +10,7 @@
   You will have to manually set the device type if not upgrading from a previous version
 ### Hardware
 - Initial support for the AYN Odin 3 Portal
+- Initial support for the Retroid Pocket Duo Lite
 - Initial support for the Avaota A1
 - Initial support for the Radxa Cubie A5E
 ### Added
