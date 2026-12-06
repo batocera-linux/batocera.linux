@@ -163,6 +163,7 @@
 - The menu entry to unlock the UI is hidden when kiosk or kid mode is forced from the command line
 - There is now a Graphics Card frontend developer option to choose the GPU for rendering
 - WASM4 supports .zip roms
+- Wi-Fi power saving is turned off to ensure the most stable connection at all times
 - Xemu menu only opens with the hotkey
 ### Updated
 - Amiberry to v8.5.0
