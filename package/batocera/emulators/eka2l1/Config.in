@@ -1,6 +1,8 @@
 config BR2_PACKAGE_EKA2L1
     bool "eka2l1"
     select BR2_PACKAGE_BATOCERA_QT6
+    select BR2_PACKAGE_FFMPEG
+    select BR2_PACKAGE_FFMPEG_SWSCALE
     help
       Symbian OS / N-Gage emulator
 
