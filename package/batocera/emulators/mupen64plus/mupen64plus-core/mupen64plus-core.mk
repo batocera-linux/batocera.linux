@@ -73,6 +73,8 @@ endif
 
 ifeq ($(BR2_PACKAGE_BATOCERA_TARGET_X86_64_ANY),y)
 	MUPEN64PLUS_HOST_CPU = x86_64
+	# the old dynarec hides the expansion pak from some games
+	MUPEN64PLUS_PARAMS += NEW_DYNAREC=1
 endif
 
 ifeq ($(BR2_PACKAGE_BATOCERA_TARGET_JH7110),y)
