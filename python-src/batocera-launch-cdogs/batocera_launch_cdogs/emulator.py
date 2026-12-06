@@ -21,11 +21,14 @@
 from __future__ import annotations
 
 import logging
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from batocera_common.dataclasses import cached_dataclass, cached_property
 from batocera_common.paths import ROMS
 from batocera_launch import BatoceraException, Command, Emulator, HotkeysContext
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 _logger = logging.getLogger(__name__)
 
@@ -57,8 +60,8 @@ _ASSET_DIR_NAMES: Final = [
     'missions/custom/techdemo/tiletest.cdogscpn',
     'missions/custom/techdemo/rescue.cdogscpn',
     'missions/custom/techdemo/minimal.cdogscpn',
-    'missions/custom/techdemo/cyberdogs.cdogscpn/graphics/chars',
-    'missions/custom/techdemo/cyberdogs.cdogscpn/graphics/chars/guns',
+    'missions/cyberdogs.cdogscpn/graphics/chars',
+    'missions/cyberdogs.cdogscpn/graphics/chars/guns',
     'missions/custom/techdemo/static.cdogscpn',
     'missions/WOLF3D',
     'missions/zombie.cdogscpn',
@@ -233,6 +236,11 @@ _ASSET_DIR_NAMES: Final = [
 @cached_dataclass
 class CDogs(Emulator):
     needs_sdl_game_controller_config = True
+    needs_sdl_controller_db = True
+
+    @cached_property
+    def sdl_controller_db_path(self) -> Path:
+        return _ROM_DIR / 'data' / 'gamecontrollerdb.txt'
 
     @cached_property
     def hotkeygen_context(self) -> HotkeysContext:
