@@ -26,6 +26,7 @@ CPU_GOV_STATE_FILE="/var/run/cpu_governor.state"
 CPU_MAX_FREQ_STATE_FILE="/var/run/cpu_max_freq.state"
 GPU_GOV_STATE_FILE="/var/run/gpu_governor.state"
 BT_STATE_FILE="/var/run/bluetooth.state"
+WIFI_STATE_FILE="/var/run/wifi.state"
 MUTED_SINK_STATE_FILE="/var/run/muted_sink.state"
 
 # The LED init.d control script
@@ -317,11 +318,19 @@ unblock_input() {
 
 # --- Wifi Control Functions ---
 disable_wifi() {
-    batocera-wifi disable
+    if [ "$(batocera-settings-get wifi.enabled)" = "1" ]; then
+        echo "INFO: Wi-Fi is active, disabling it..."
+        touch "${WIFI_STATE_FILE}"
+        batocera-wifi disable
+    fi
 }
 
 enable_wifi() {
-    batocera-wifi enable
+    if [ -f "${WIFI_STATE_FILE}" ]; then
+        echo "INFO: Re-enabling Wi-Fi..."
+        batocera-wifi enable
+        rm -f "${WIFI_STATE_FILE}"
+    fi
 }
 
 # --- LED Daemon Control Functions ---
@@ -640,7 +649,7 @@ while true; do
     ELAPSED=\$((CURRENT_TIME - START_TIME))
     if [ \${ELAPSED} -ge 3600 ]; then
         echo "Fake suspend timeout reached. Shutting down."
-        batocera-wifi enable
+        [ -f "${WIFI_STATE_FILE}" ] && batocera-wifi enable
         sleep 5
         /usr/bin/batocera-shutdown shutdown
         exit 0
@@ -650,7 +659,7 @@ while true; do
     BATTERY_LEVEL=\$(get_battery_level)
     if [ -n "\${BATTERY_LEVEL}" ] && [ "\${BATTERY_LEVEL}" -le 10 ]; then
         echo "Low battery (\${BATTERY_LEVEL}%) detected. Shutting down."
-        batocera-wifi enable
+        [ -f "${WIFI_STATE_FILE}" ] && batocera-wifi enable
         sleep 5
         /usr/bin/batocera-shutdown shutdown
         exit 0
@@ -872,7 +881,7 @@ udevadm monitor --udev \
                     -w "%{http_code}" "http://localhost:1234/runningGame")
                 if [ \$? -eq 0 ] && [ "\${HTTP_STATUS}" != "201" ]; then
                     echo "INFO: [undock-monitor] Game running at escalation timeout. Forcing shutdown."
-                    batocera-wifi enable
+                    [ -f "${WIFI_STATE_FILE}" ] && batocera-wifi enable
                     sleep 5
                     /usr/bin/batocera-shutdown shutdown
                 else
