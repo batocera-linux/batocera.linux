@@ -196,12 +196,12 @@ if [ "$command" = "storage" ]; then
 	    echo "INTERNAL INTERNAL"
 		echo "ANYEXTERNAL ANY EXTERNAL"
 		INTERNAL_DEVICE=$(batocera-part share_internal)
-		PARTPREFIX=$(batocera-part prefix "${INTERNAL_DEVICE}")
+		EXCLUDED=$(echo $(batocera-part prefix "${INTERNAL_DEVICE}") $(batocera-part android_disks) | tr ' ' '|')
 		lsblk -n -P -o NAME,FSTYPE,LABEL,UUID,SIZE,TYPE |
 		grep -E "TYPE=\"(part|lvm)\"" |
 	    grep -vE "FSTYPE=\"(swap|LVM2_member)\"" |
 	    sed -e s+'^NAME="'+'NAME="/dev/'+ -e s+'LABEL=""'+'LABEL="NO_NAME"'+ |
-	    grep -vE "^NAME=\"${PARTPREFIX}" |
+	    grep -vE "^NAME=\"(${EXCLUDED})" |
 	    sed -e s+'^NAME="[^"]*" FSTYPE="[^"]*" LABEL="\([^"]*\)" UUID="\([^"]*\)" SIZE="\([^"]*\)" TYPE="[^"]*"$'+'DEV \2 \1 - \3'+
 		exit 0
     fi
