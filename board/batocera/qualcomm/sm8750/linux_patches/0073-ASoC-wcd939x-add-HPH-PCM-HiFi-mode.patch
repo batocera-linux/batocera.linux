@@ -80,6 +80,11 @@ index 2e42fd7..0d39921 100644
 +					      WCD939X_REFBUFF_UHQA_CTL_REFBUFN_IOUT_CTL, 1);
 +	}
 +
++	/* crosstalk coefficients (stock: scale 0x1f, sec2/3 0x11/0x4f) */
++	snd_soc_component_write(component, sec_base + 0, 0x1f);
++	snd_soc_component_write(component, sec_base + 3, 0x4f);
++	snd_soc_component_write(component, sec_base + 2, 0x11);
++
 +	if (!comp_en) {
 +		/* compander bypassed, gain from register */
 +		if (hphr)
@@ -128,11 +133,6 @@ index 2e42fd7..0d39921 100644
 +	else
 +		snd_soc_component_write_field(component, WCD939X_DIGITAL_CDC_COMP_CTL_0,
 +					      WCD939X_CDC_COMP_CTL_0_HPHL_COMP_EN, true);
-+
-+	/* crosstalk coefficients (stock: scale 0x1f, sec2/3 0x11/0x4f) */
-+	snd_soc_component_write(component, sec_base + 0, 0x1f);
-+	snd_soc_component_write(component, sec_base + 3, 0x4f);
-+	snd_soc_component_write(component, sec_base + 2, 0x11);
 +}
 +
 +static void wcd939x_hph_pcm_post_dac(struct snd_soc_component *component)
