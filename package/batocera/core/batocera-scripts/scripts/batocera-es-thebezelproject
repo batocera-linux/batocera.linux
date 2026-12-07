@@ -231,13 +231,13 @@ function install() {
 		local matching_rom
 		local system_to_install="$1"
 		local daphne=""
-		local OS
 		local TERMINAL
 
 		local git_name
 		local file_name
 		local rom_name
-		local bezel_md5
+		local bezel_file
+		local bezel_url
 
 		local rom_no_ext
 		local rom_no_brkts
@@ -247,12 +247,12 @@ function install() {
 		local index_no_brkts
 
 		local index_bezel_name
-		local formated_index_bezel_name
 		local index_bezel_md5
 
 		local system_name
 		local url
 		local url2
+		local error
 		local path
 		local git_path
 		local file
@@ -373,10 +373,6 @@ function install() {
 				PID=$!
 		fi
 
-		# check if running on a Mac or on Busybox
-		# (Mac for debug purposes, Batocera runs on Linux)
-		OS=`uname`
-
 		# *******************************************
 		# parse ROMs files in system_to_install
 		while read file_name; do
@@ -405,46 +401,23 @@ function install() {
 								matching_rom=1
 
 								# *************************************************
-								# does the bezel for this game already exist ?
-								if [ -f "$DECORATION_DIR/$BEZELPROJECT_GAMES_DIR/$system_to_install/$rom_no_ext.$index_ext" ]; then
-
-										# ********************************************************************
-										# Check MD5, in case the bezel has been modified/updated ?
-										if [ $OS = "Darwin" ]; then
-												# MacOS X version
-												bezel_md5=$(md5 -q "$DECORATION_DIR/$BEZELPROJECT_GAMES_DIR/$system_to_install/$rom_no_ext.$index_ext")
-										else
-												# Busybox version
-												bezel_md5=$(md5sum "$DECORATION_DIR/$BEZELPROJECT_GAMES_DIR/$system_to_install/$rom_no_ext.$index_ext" | cut -d ' ' -f 1)
-										fi
-
-										if [ "$bezel_md5" != "$index_bezel_md5" ]; then
-												# MODIFIED (updated)
-												record "MODIFIED : $index_bezel_name"
-												# Clean up the URL for the bezel name
-												formated_index_bezel_name=$(url_encode "$index_bezel_name")
-												let bezels_installed+=1
-												curl -sfL "$url$git_path$formated_index_bezel_name" -o "$DECORATION_DIR/$BEZELPROJECT_GAMES_DIR/$system_to_install/$rom_no_ext.$index_ext"
-												if [ "$?" -ne 0 ]; then
-														record "Warning : file $index_bezel_name could not be downloaded from $url"
-														let NB_WARNING+=1
-												fi
-										else
-												# SKIPPED
-												record "SKIPPED : $index_bezel_name"
-										fi
-
+								# new bezel, or MD5 changed (modified/updated) ?
+								bezel_file="$DECORATION_DIR/$BEZELPROJECT_GAMES_DIR/$system_to_install/$rom_no_ext.$index_ext"
+								if [ ! -f "$bezel_file" ]; then
+										record "COPIED : $index_bezel_name"
+								elif [ "$(md5sum "$bezel_file" | cut -d ' ' -f 1)" != "$index_bezel_md5" ]; then
+										record "MODIFIED : $index_bezel_name"
 								else
-											# COPIED
-											record "COPIED : $index_bezel_name"
-											# Clean up the URL for the bezel name
-											formated_index_bezel_name=$(url_encode "$index_bezel_name")
-											let bezels_installed+=1
-											curl -sfL "$url$git_path$formated_index_bezel_name" -o "$DECORATION_DIR/$BEZELPROJECT_GAMES_DIR/$system_to_install/$rom_no_ext.$index_ext"
-											if [ "$?" -ne 0 ]; then
-													record "Warning : file $index_bezel_name could not be downloaded from $url"
-													let NB_WARNING+=1
-											fi
+										record "SKIPPED : $index_bezel_name"
+										break
+								fi
+
+								bezel_url="$url$git_path$(url_encode "$index_bezel_name")"
+								if error=$(curl -sfSL "$bezel_url" -o "$bezel_file" 2>&1); then
+										let bezels_installed+=1
+								else
+										record "Warning : $bezel_url: $error"
+										let NB_WARNING+=1
 								fi
 
 								# break loop from index (we found a match, go to next ROM)
@@ -493,29 +466,19 @@ function install() {
 		record "[$system_to_install] Installing system bezel" "1"
 		if [ -d "$DECORATION_DIR/$BEZELPROJECT_SYSTEMS_DIR" ]; then
 				git_path="/raw/master/retroarch/overlay/"
-				curl -sfL "$url$git_path$file" -o "$DECORATION_DIR/$BEZELPROJECT_SYSTEMS_DIR/$system_to_install.png"
-				if [ "$?" -ne 0 ]; then
-						record "Warning : file $file could not be downloaded from $url"
+				if ! error=$(curl -sfSL "$url$git_path$file" -o "$DECORATION_DIR/$BEZELPROJECT_SYSTEMS_DIR/$system_to_install.png" 2>&1); then
+						record "Warning : $url$git_path$file: $error"
 				fi
 		fi
 
 		# install default bezel (i.e default bezel from BATOCERA website)
 		record "[$system_to_install] Installing default bezel" "1"
 		if [ -d "$DECORATION_DIR/$BEZELPROJECT_DIR" ]; then
-				url2="$DEFAULT_BEZEL_URL/default.png"
-				# check header only for HTTP 200 (OK)
-				if [[ $(curl -sIL "$url2" | head -n 1 | grep "200") ]]; then
-						curl -sfL "$url2" -o "$DECORATION_DIR/$BEZELPROJECT_DIR/default.png"
-				else
-						record "Warning : file $(basename $url2) could not be downloaded from $(dirname $url2)"
-				fi
-				url2="$DEFAULT_BEZEL_URL/default.info"
-				# check header only for HTTP 200 (OK)
-				if [[ $(curl -sIL "$url2" | head -n 1 | grep "200") ]]; then
-						curl -sfL "$url2" -o "$DECORATION_DIR/$BEZELPROJECT_DIR/default.info"
-				else
-						record "Warning : file $(basename $url2) could not be downloaded from $(dirname $url2)"
-				fi
+				for url2 in "$DEFAULT_BEZEL_URL"/default.{png,info}; do
+						if ! error=$(curl -sfSL "$url2" -o "$DECORATION_DIR/$BEZELPROJECT_DIR/$(basename "$url2")" 2>&1); then
+								record "Warning : $url2: $error"
+						fi
+				done
 		fi
 
 		# If requested (and any roms couldn't be matched), the output the list for easy lookup (only show on stdout if started from Terminal/SSH)
