@@ -1,0 +1,20 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Subject: [PATCH] arm64: dts: qcom: sm8750: do not reuse the adsp fastrpc remote heap
+
+fastrpc assigns the whole region to the ADSP at probe without allocating it,
+so a reusable pool keeps lending it to the page allocator and the first CPU
+that touches a page there locks up under heavy I/O.
+
+---
+--- a/arch/arm64/boot/dts/qcom/sm8750.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm8750.dtsi
+@@ -560,7 +560,8 @@
+ 			alloc-ranges = <0x0 0x00000000 0x0 0xffffffff>;
+ 			alignment = <0x0 0x400000>;
+ 			size = <0x0 0xc00000>;
+-			reusable;
++			/* Batocera - fastrpc hands the region to the DSP, so Linux must not reuse it */
++			no-map;
+ 		};
+ 	};
+ 
