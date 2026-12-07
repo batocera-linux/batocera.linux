@@ -161,6 +161,16 @@ function files_count() {
 }
 
 ###############################
+# Download a systems list or game index
+function download_list() {
+		local error
+		if ! error=$(curl -sfSL "$1" -o "$2" 2>&1); then
+				record "Error : $1: $error" "1"
+				return 1
+		fi
+}
+
+###############################
 #
 function list() {
 		local systems_count=0
@@ -182,14 +192,7 @@ function list() {
 				cp -f "$LOCAL_SYSTEMS_LIST" "$TMP_SYSTEMS_LIST"
 		else
 				record "File for systems list $SYSTEMS_LIST"
-				url2="$SYSTEMS_LIST"
-				# check header only for HTTP 200 (OK)
-				if [[ $(curl -sIL "$url2" | head -n 1 | grep "200") ]]; then
-						curl -sfL "$url2" -o "$TMP_SYSTEMS_LIST"
-				else
- 						record "Error : file $(basename $url2) could not be downloaded from $(dirname $url2)" "1"
-						return 1
-				fi
+				download_list "$SYSTEMS_LIST" "$TMP_SYSTEMS_LIST" || return 1
 		fi
 
 		# read systems list from configuration file
@@ -271,14 +274,7 @@ function install() {
 				cp -f "$LOCAL_SYSTEMS_LIST" "$TMP_SYSTEMS_LIST"
 		else
 				record "File for systems list $SYSTEMS_LIST"
-				url2="$SYSTEMS_LIST"
-				# check header only for HTTP 200 (OK)
-				if [[ $(curl -sIL "$url2" | head -n 1 | grep "200") ]]; then
-						curl -sfL "$url2" -o "$TMP_SYSTEMS_LIST"
-				else
- 						record "Error : file $(basename $url2) could not be downloaded from $(dirname $url2)" "1"
-						return 1
-				fi
+				download_list "$SYSTEMS_LIST" "$TMP_SYSTEMS_LIST" || return 1
 		fi
 
 		# read systems list from configuration file
@@ -345,14 +341,7 @@ function install() {
 				cp -f "$LOCAL_INDEX_LIST$system_to_install.txt" "$TMP_INDEX_LIST"
 		else
 				record "File for index list $INDEX_LIST$system_to_install.txt"
-				url2="$INDEX_LIST$system_to_install.txt"
-				# check header only for HTTP 200 (OK)
-				if [[ $(curl -sIL "$url2" | head -n 1 | grep "200") ]]; then
-						curl -sfL "$url2" -o "$TMP_INDEX_LIST"
-				else
- 						record "Error : file $(basename $url2) could not be downloaded from $(dirname $url2)" "1"
-						return 1
-				fi
+				download_list "$INDEX_LIST$system_to_install.txt" "$TMP_INDEX_LIST" || return 1
 		fi
 
 		# does the path contains arcade bezels ?
