@@ -1,0 +1,20 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Subject: [PATCH] arm64: dts: qcom: sm8250: do not reuse the adsp fastrpc remote heap
+
+fastrpc assigns the whole region to the ADSP at probe without allocating it,
+so a reusable pool keeps lending it to the page allocator and the first CPU
+that touches a page there locks up under heavy I/O.
+
+---
+--- a/arch/arm64/boot/dts/qcom/sm8250.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm8250.dtsi
+@@ -868,7 +868,8 @@
+ 		adsp_rpc_remote_heap_mem: adsp-rpc-remote-heap {
+ 			compatible = "shared-dma-pool";
+ 			alloc-ranges = <0x0 0x80000000 0x0 0x80000000>;
+-			reusable;
++			/* Batocera - fastrpc hands the region to the DSP, so Linux must not reuse it */
++			no-map;
+ 			alignment = <0x0 0x400000>;
+ 			size = <0x0 0x800000>;
+ 		};
