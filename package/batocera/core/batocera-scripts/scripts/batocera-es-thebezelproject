@@ -168,6 +168,7 @@ function list() {
 		local roms_filescount
 		local system_name
 		local url
+		local error
 		local path
 		local file
 		local dir
@@ -183,11 +184,8 @@ function list() {
 		else
 				record "File for systems list $SYSTEMS_LIST"
 				url2="$SYSTEMS_LIST"
-				# check header only for HTTP 200 (OK)
-				if [[ $(curl -sIL "$url2" | head -n 1 | grep "200") ]]; then
-						curl -sfL "$url2" -o "$TMP_SYSTEMS_LIST"
-				else
- 						record "Error : file $(basename $url2) could not be downloaded from $(dirname $url2)" "1"
+				if ! error=$(curl -fsSL "$url2" -o "$TMP_SYSTEMS_LIST" 2>&1); then
+						record "Error downloading $url2: $error" "1"
 						return 1
 				fi
 		fi
@@ -249,6 +247,7 @@ function install() {
 
 		local system_name
 		local url
+		local error
 		local url2
 		local path
 		local git_path
@@ -272,11 +271,8 @@ function install() {
 		else
 				record "File for systems list $SYSTEMS_LIST"
 				url2="$SYSTEMS_LIST"
-				# check header only for HTTP 200 (OK)
-				if [[ $(curl -sIL "$url2" | head -n 1 | grep "200") ]]; then
-						curl -sfL "$url2" -o "$TMP_SYSTEMS_LIST"
-				else
- 						record "Error : file $(basename $url2) could not be downloaded from $(dirname $url2)" "1"
+				if ! error=$(curl -fsSL "$url2" -o "$TMP_SYSTEMS_LIST" 2>&1); then
+						record "Error downloading $url2: $error" "1"
 						return 1
 				fi
 		fi
@@ -346,11 +342,8 @@ function install() {
 		else
 				record "File for index list $INDEX_LIST$system_to_install.txt"
 				url2="$INDEX_LIST$system_to_install.txt"
-				# check header only for HTTP 200 (OK)
-				if [[ $(curl -sIL "$url2" | head -n 1 | grep "200") ]]; then
-						curl -sfL "$url2" -o "$TMP_INDEX_LIST"
-				else
- 						record "Error : file $(basename $url2) could not be downloaded from $(dirname $url2)" "1"
+				if ! error=$(curl -fsSL "$url2" -o "$TMP_INDEX_LIST" 2>&1); then
+						record "Error downloading $url2: $error" "1"
 						return 1
 				fi
 		fi
