@@ -78,6 +78,7 @@
 - EmulationStation message box buttons ran off the screen when they did not fit
 - Evmapy held an axis direction when the stick jumped across both thresholds
 - Evmapy stopped at startup if an input device disappeared during its scan, leaving the game without hotkeys
+- Fake suspend turned Wi-Fi on after resume or its automatic shutdown, even when it had been switched off
 - Games could take the wheel or light gun setup of another game whose name contained theirs
 - Ghost Squad Evolution and other OSS audio games left a stuck audio process after exiting, which blocked cleanup for later games
 - Gun borders were drawn on every screen, and a bezel was drawn over games filling the screen width
