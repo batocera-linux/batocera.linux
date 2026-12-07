@@ -1,0 +1,23 @@
+diff --git a/src/scmversion/gen_scmversion.sh b/src/scmversion/gen_scmversion.sh
+index b41f317..c0e9650 100755
+--- a/src/scmversion/gen_scmversion.sh
++++ b/src/scmversion/gen_scmversion.sh
+@@ -18,11 +18,13 @@ fi
+ VERSION=$(sed -n 's/^#define ARCADEDUCK_SEMANTIC_VERSION "\(.*\)"/\1/p' arcadeduck_version.h | tr -d '\r\n')
+ BASELINE=$(sed -n 's/^#define ARCADEDUCK_GPL_BASELINE_HASH "\(.*\)"/\1/p' arcadeduck_version.h | tr -d '\r\n')
+ 
+-HASH=$(git rev-parse --verify HEAD)
+-SHORT_HASH=$(printf '%.9s' "$HASH")
+-BRANCH=$(git rev-parse --abbrev-ref HEAD | tr -d '\r\n')
+-TAG=$(git describe --tags --always | tr -d '\r\n')
+-DATE=$(git log -1 --date=iso8601-strict --format=%cd)
++if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
++  HASH=$(git rev-parse --verify HEAD)
++  BRANCH=$(git rev-parse --abbrev-ref HEAD | tr -d '\r\n')
++  TAG=$(git describe --tags --always | tr -d '\r\n')
++  DATE=$(git log -1 --date=iso8601-strict --format=%cd)
++fi
++SHORT_HASH=$(printf '%.9s' "${HASH:-}")
+ if [ -n "${ARCADEDUCK_CI_BUILD:-}" ]; then
+   BUILD="${ARCADEDUCK_CI_BUILD}"
+ else

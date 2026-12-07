@@ -64,6 +64,9 @@ _ARCADE_SYSTEMS: Final = {
     'tecmotps',
     'konamigv',
     'konamigq',
+    'namco10',
+    'konami573',
+    'konamitwinkle',
 }
 
 
