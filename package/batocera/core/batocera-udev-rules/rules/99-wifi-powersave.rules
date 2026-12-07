@@ -1,0 +1,2 @@
+# drivers that turn power saving on themselves ignore the kernel default
+ACTION=="add", SUBSYSTEM=="net", ENV{DEVTYPE}=="wlan", RUN+="/usr/sbin/iw dev %k set power_save off"
