@@ -64,6 +64,23 @@ _PAD_BINDINGS: Final = {
     'GunY': '+LeftY',
     'TrackballX': '+LeftX',
     'TrackballY': '+LeftY',
+    'LeftStickX': '+LeftX',
+    'LeftStickY': '+LeftY',
+    'RightStickX': '+RightX',
+    'RightStickY': '+RightY',
+    'Punch': 'A',
+    'Horn': 'X',
+    'MusicPrevious': 'DPadLeft',
+    'MusicNext': 'DPadRight',
+    'Effect': 'DPadUp',
+    'VEFX': 'DPadDown',
+    'Sensor': 'DPadDown',
+    'SelectUp': '-RightY',
+    'SelectDown': '+RightY',
+    'SelectLeft': '-RightX',
+    'SelectRight': '+RightX',
+    'Enter': 'RightShoulder',
+    'Select': '+RightTrigger',
 }
 
 # the left stick moves as well as the d-pad
@@ -202,8 +219,10 @@ class ArcadeDuck(Emulator):
         for hotkey, key in _HOTKEYS.items():
             settings.set('Hotkeys', hotkey, key)
         for slot in _STATE_SLOTS:
-            settings.set('Hotkeys', f'LoadGameState{slot}', f'Keyboard/Control & Keyboard/F{slot}')
-            settings.set('Hotkeys', f'SaveGameState{slot}', f'Keyboard/Control & Keyboard/Shift & Keyboard/F{slot}')
+            settings.remove_option('Hotkeys', f'LoadGameState{slot}')
+            settings.remove_option('Hotkeys', f'SaveGameState{slot}')
+            settings.set('Hotkeys', f'LoadGameStateSlot{slot}', f'Keyboard/Control & Keyboard/F{slot}')
+            settings.set('Hotkeys', f'SaveGameStateSlot{slot}', f'Keyboard/Control & Keyboard/Shift & Keyboard/F{slot}')
 
         self._write_controls(settings)
 

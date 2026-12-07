@@ -4,7 +4,7 @@
 #
 ################################################################################
 
-ARCADEDUCK_VERSION = ee0780ba25b9b0de499c8323288b807bfe59f6f3
+ARCADEDUCK_VERSION = 674671152f856872b08fc44eef8519a667ed9ad3
 ARCADEDUCK_SITE = $(call github,StillJC,ArcadeDuck,$(ARCADEDUCK_VERSION))
 ARCADEDUCK_LICENSE = GPL-3.0
 ARCADEDUCK_LICENSE_FILES = LICENSE
@@ -15,7 +15,7 @@ ARCADEDUCK_DEPENDENCIES += ffmpeg libcurl ecm dbus shaderc spirv-cross
 ARCADEDUCK_DEPENDENCIES += qt6base qt6tools qt6svg libbacktrace cpuinfo
 ARCADEDUCK_DEPENDENCIES += libsoundtouch webp host-clang host-pkgconf
 ARCADEDUCK_DEPENDENCIES += sdl2 zstd libpng jpeg freetype plutosvg
-ARCADEDUCK_DEPENDENCIES += fmt xxhash minizip-zlib
+ARCADEDUCK_DEPENDENCIES += fmt xxhash minizip-zlib udev
 
 # Use clang for performance
 ARCADEDUCK_CONF_OPTS += -DCMAKE_C_COMPILER=$(HOST_DIR)/bin/clang
@@ -25,6 +25,9 @@ ARCADEDUCK_CONF_OPTS += -DCMAKE_EXE_LINKER_FLAGS="-no-pie -lm -lstdc++"
 ARCADEDUCK_CONF_OPTS += -DCMAKE_BUILD_TYPE=Release
 ARCADEDUCK_CONF_OPTS += -DBUILD_SHARED_LIBS=FALSE
 ARCADEDUCK_CONF_OPTS += -DBUILD_QT_FRONTEND=ON
+ARCADEDUCK_CONF_OPTS += -DENABLE_DISCORD_PRESENCE=OFF
+ARCADEDUCK_CONF_OPTS += -DUSE_SYSTEM_LIBS=ON
+ARCADEDUCK_CONF_OPTS += -DUSE_PLUTOSVG=ON
 
 ifeq ($(BR2_PACKAGE_BATOCERA_WAYLAND),y)
     ARCADEDUCK_CONF_OPTS += -DENABLE_WAYLAND=ON
@@ -47,13 +50,7 @@ else
 endif
 
 # the tarball has no git history for gen_scmversion.sh
-ARCADEDUCK_MAKE_ENV += ARCADEDUCK_CI_BUILD=173
-
-define ARCADEDUCK_RESOURCES_DIR
-    mkdir -p $(@D)/buildroot-build/bin/resources
-endef
-
-ARCADEDUCK_POST_CONFIGURE_HOOKS += ARCADEDUCK_RESOURCES_DIR
+ARCADEDUCK_MAKE_ENV += ARCADEDUCK_CI_BUILD=420
 
 # resources and translations are found next to the binary
 define ARCADEDUCK_INSTALL_TARGET_CMDS
