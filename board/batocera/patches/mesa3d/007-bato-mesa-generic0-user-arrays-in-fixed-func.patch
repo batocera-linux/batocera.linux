@@ -1,0 +1,34 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Subject: [PATCH] mesa: keep GENERIC0 user arrays when it feeds POS in fixed-func
+
+With GENERIC0 enabled the VAO maps POS from GENERIC0, but the fixed-func
+input filter drops GENERIC0 before that bit is copied into POS. A client
+array then looks like a VBO and the VAO fast path dereferences a NULL
+buffer object. Apply the filter after the remap.
+---
+diff --git a/src/mesa/main/arrayobj.h b/src/mesa/main/arrayobj.h
+index 279d7ec..3cced5c 100644
+--- a/src/mesa/main/arrayobj.h
++++ b/src/mesa/main/arrayobj.h
+@@ -173,8 +173,8 @@ _mesa_get_derived_vao_masks(const struct gl_context *ctx,
+    const GLbitfield enabled_nonuser = enabled & vao->VertexAttribBufferMask;
+    const GLbitfield enabled_nonzero_divisor = enabled & vao->NonZeroDivisorMask;
+ 
+-   *enabled_user_attribs = ~enabled_nonuser & enabled_attribs;
+-   *nonzero_divisor_attribs = enabled_nonzero_divisor & enabled_attribs;
++   *enabled_user_attribs = ~enabled_nonuser & enabled;
++   *nonzero_divisor_attribs = enabled_nonzero_divisor;
+ 
+    switch (vao->_AttributeMapMode) {
+    case ATTRIBUTE_MAP_MODE_POSITION:
+@@ -199,6 +199,10 @@ _mesa_get_derived_vao_masks(const struct gl_context *ctx,
+    default:
+       break;
+    }
++
++   /* Filter after the remap: fixed-func drops GENERIC0, which can feed POS. */
++   *enabled_user_attribs &= enabled_attribs;
++   *nonzero_divisor_attribs &= enabled_attribs;
+ }
+ 
+ 
