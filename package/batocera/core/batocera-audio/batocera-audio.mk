@@ -81,8 +81,12 @@ define BATOCERA_AUDIO_X86_INTEL_DSP
 endef
 
 ifeq ($(BR2_PACKAGE_BATOCERA_TARGET_X86_ANY),y)
-    BATOCERA_AUDIO_DEPENDENCIES += sound-open-firmware steamdeck-dsp
+    BATOCERA_AUDIO_DEPENDENCIES += sound-open-firmware
     BATOCERA_AUDIO_POST_INSTALL_TARGET_HOOKS += BATOCERA_AUDIO_X86_INTEL_DSP
+endif
+
+ifeq ($(BR2_PACKAGE_STEAMDECK_DSP),y)
+BATOCERA_AUDIO_DEPENDENCIES += steamdeck-dsp
 endif
 
 $(eval $(generic-package))
