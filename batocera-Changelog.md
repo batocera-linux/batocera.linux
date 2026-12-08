@@ -64,6 +64,7 @@
 - AYANEO Pocket DS lower screen and touchscreen power rails could be cut in suspend, and closing the lid could wake it
 - AYANEO Pocket S 2K volume buttons were swapped and its touchscreen and extra buttons did not work
 - AYN Odin could reboot instead of powering off
+- AYN Odin 3 and Odin 3 Portal headphones cut out at high volume
 - Azahar could not load newly created save states
 - Backglass showed a different system to EmulationStation after waking from the screensaver on the system view
 - Black screen on X11 with NVIDIA Optimus and other PRIME setups, the compositor ran on the offload GPU
