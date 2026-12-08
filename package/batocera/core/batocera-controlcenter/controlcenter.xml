@@ -32,7 +32,8 @@
 			<player display="${batocera-music status}" refresh="1"
 				action_previous="batocera-music previous"
 				action_toggle="batocera-music toggle"
-				action_next="batocera-music next" />
+				action_next="batocera-music next"
+				visualiser='${[ "$(batocera-settings-get controlcenter.visualiser)" != "0" ] &amp;&amp; echo true}' />
 		</feature>
 		<feature display="Music Volume" if='${[ -z "$(batocera-music get inGame)" ] &amp;&amp; echo 1}'>
 			<button display="Music -" action="batocera-music volume -5" updateids="musicvolume" />
@@ -62,7 +63,13 @@
 		</feature>
 		<feature display="Keep Playing In Games" if="${batocera-music get source}">
 			<switch value="${batocera-music ingames}" refresh="2"
-				action_on="batocera-music ingames on" action_off="batocera-music ingames off" />
+				action_on="batocera-music ingames on" action_off="batocera-music ingames off"
+				afterclick="bcc_refresh" />
+		</feature>
+		<feature display="Music Visualiser">
+			<switch value='${[ "$(batocera-settings-get controlcenter.visualiser)" != "0" ] &amp;&amp; echo true}' refresh="5"
+				action_on="batocera-settings-set controlcenter.visualiser 1" action_off="batocera-settings-set controlcenter.visualiser 0"
+				afterclick="bcc_refresh" />
 		</feature>
 		<feature display="Up Next" if="${batocera-music get source}">
 			<gallery display="${batocera-music queue}" refresh="5" action="batocera-music skipto {id}" />
