@@ -3,8 +3,8 @@
 # libretro-hatari
 #
 ################################################################################
-# Version: Commits on Sep 8, 2026
-LIBRETRO_HATARI_VERSION = 5831f66e05ae19435bd9d8ef1c6f9c93998ff6f4
+# Version: Commits on Nov 29, 2026
+LIBRETRO_HATARI_VERSION = 97182f74909036b99ac898f9fc6b6f420a6a7941
 LIBRETRO_HATARI_SITE = $(call github,libretro,hatari,$(LIBRETRO_HATARI_VERSION))
 LIBRETRO_HATARI_DEPENDENCIES = libcapsimage zlib retroarch
 LIBRETRO_HATARI_EMULATOR_INFO = hatari.libretro.core.yml

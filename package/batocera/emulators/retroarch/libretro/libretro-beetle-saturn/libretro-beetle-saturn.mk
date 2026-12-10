@@ -3,8 +3,8 @@
 # libretro-beetle-saturn
 #
 ################################################################################
-# Version: Commits on Sep 6, 2026
-LIBRETRO_BEETLE_SATURN_VERSION = 1382b85dcad2e98ef9a67426a775ba548eaf0c68
+# Version: Commits on Dec 8, 2026
+LIBRETRO_BEETLE_SATURN_VERSION = 673f3e5bd5f410bb8a824f27fb591c904e365fcf
 LIBRETRO_BEETLE_SATURN_SITE = \
     $(call github,libretro,beetle-saturn-libretro,$(LIBRETRO_BEETLE_SATURN_VERSION))
 LIBRETRO_BEETLE_SATURN_LICENSE = GPLv2

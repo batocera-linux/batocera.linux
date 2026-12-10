@@ -10,8 +10,18 @@ custom_features:
     prompt: CPC MODEL
     choices:
       "464": 464
+      464 DDI: 464DDI
+      "664": 664
       "6128": 6128
-      6128+: 6128+ (experimental)
+      6128+: 6128+
+  cap32_tape_fastload:
+    prompt: TAPE LOADING SPEED
+    description: Fast-forward while a tape is loading. Internal timing is unchanged.
+    choices:
+      Normal: disabled
+      4x: 4
+      8x: 8
+      Maximum: maximum
   cap32_ram:
     group: ADVANCED OPTIONS
     prompt: EMULATED RAM SIZE

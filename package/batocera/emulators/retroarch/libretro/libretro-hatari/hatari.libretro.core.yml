@@ -2,6 +2,44 @@ features:
   - padtokeyboard
 shared_features:
   - autosave
+custom_features:
+  hatari_floppy_sound:
+    prompt: FLOPPY DRIVE SOUND
+    description: Play a mechanical floppy drive sound when a drive is accessed.
+    choices:
+      'On': enabled
+      'Off': disabled
+  hatari_floppy_sound_volume:
+    prompt: FLOPPY DRIVE SOUND VOLUME
+    choices:
+      25%: 25
+      50%: 50
+      75%: 75
+      100%: 100
+  hatari_drive_leds:
+    prompt: DRIVE LEDS
+    description: Show floppy and hard disk activity in the top right corner of the screen.
+    choices:
+      'On': enabled
+      'Off': disabled
+  hatari_vkbd:
+    submenu: VIRTUAL KEYBOARD
+    prompt: VIRTUAL KEYBOARD
+    description: Turn off when a real keyboard is used, so no controller button brings it up.
+    choices:
+      'On': enabled
+      'Off': disabled
+  hatari_vkbd_button:
+    submenu: VIRTUAL KEYBOARD
+    prompt: VIRTUAL KEYBOARD BUTTON
+    description: Controller button that shows and hides the on-screen keyboard.
+    choices:
+      X: x
+      Select: select
+      Start: start
+      L: l
+      L3: l3
+      R3: r3
 file_extensions:
   - st
   - msa

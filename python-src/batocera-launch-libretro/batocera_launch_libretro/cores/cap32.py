@@ -41,10 +41,13 @@ class Cap32(RACore):
 
         # Auto Select Model
         if self.system == 'gx4000':
-            core_options.set('cap32_model', '6128+ (experimental)')
+            core_options.set('cap32_model', '6128+')
         else:
             model = self.config.get('cap32_model', '6128')
-            core_options.set('cap32_model', '6128+ (experimental)' if model == '6128+' else model)
+            core_options.set('cap32_model', '6128+' if model == '6128+ (experimental)' else model)
+
+        # Tape loading speed
+        core_options.set_from_config('cap32_tape_fastload', default='maximum')
 
         # Ram size
         core_options.set_from_config('cap32_ram', default='128')

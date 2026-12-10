@@ -3,8 +3,8 @@
 # libretro-colortvgame
 #
 ################################################################################
-# Version: 0.2.2 Commits on Nov 29, 2026
-LIBRETRO_COLORTVGAME_VERSION = v0.2.2
+# Version: 0.2.3 Commits on Dec 3, 2026
+LIBRETRO_COLORTVGAME_VERSION = v0.2.3
 LIBRETRO_COLORTVGAME_SITE = $(call github,d-cglt,color-tv-game-simulator,$(LIBRETRO_COLORTVGAME_VERSION))
 LIBRETRO_COLORTVGAME_LICENSE = MIT
 LIBRETRO_COLORTVGAME_LICENSE_FILES = LICENSE

@@ -43,6 +43,9 @@ class Opera(RACore):
         # CPU Overclock
         core_options.set_from_config('opera_cpu_overclock', 'cpu_overclock', default='1.0x (12.50Mhz)')
 
+        # CEL Engine Speed
+        core_options.set_from_config('opera_cel_speed', default='1x')
+
         # Active Input Devices Fix
         core_options.set_from_config('opera_active_devices', 'active_devices', default='1')
 

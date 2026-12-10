@@ -3,8 +3,8 @@
 # libretro-virtualjaguar
 #
 ################################################################################
-# Version: Commits on Sep 5, 2026
-LIBRETRO_VIRTUALJAGUAR_VERSION = f9a3c89f58836cb2c45a42ad4edfac047050f30a
+# Version: Commits on Dec 8, 2026
+LIBRETRO_VIRTUALJAGUAR_VERSION = cf21e71681b244439e17762811c52b12cd534c64
 LIBRETRO_VIRTUALJAGUAR_SITE = $(call github,libretro,virtualjaguar-libretro,$(LIBRETRO_VIRTUALJAGUAR_VERSION))
 LIBRETRO_VIRTUALJAGUAR_LICENSE = GPLv3
 LIBRETRO_VIRTUALJAGUAR_DEPENDENCIES += retroarch

@@ -3,8 +3,8 @@
 # libretro-beetle-supergrafx
 #
 ################################################################################
-# Version: Commits on Apr 20, 2026
-LIBRETRO_BEETLE_SUPERGRAFX_VERSION = 3c6fcd3deded54ebecd69408f108407ac03d11b5
+# Version: Commits on Oct 6, 2026
+LIBRETRO_BEETLE_SUPERGRAFX_VERSION = 9c11dcd213a79d57d2c86313971631af801f2cdc
 LIBRETRO_BEETLE_SUPERGRAFX_SITE = \
     $(call github,libretro,beetle-supergrafx-libretro,$(LIBRETRO_BEETLE_SUPERGRAFX_VERSION))
 LIBRETRO_BEETLE_SUPERGRAFX_LICENSE = GPLv2

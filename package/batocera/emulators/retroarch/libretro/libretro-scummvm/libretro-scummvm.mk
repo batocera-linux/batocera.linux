@@ -3,17 +3,12 @@
 # libretro-scummvm
 #
 ################################################################################
-# Version: Commits on Sep 15, 2026 (check - LIBRETRO_SCUMMVM_DEPS)
-LIBRETRO_SCUMMVM_VERSION = 430653b98d75e86d15a293c0aa3b3dbed56b499d
+# Version: Commits on Dec 9, 2026 (check - LIBRETRO_SCUMMVM_DEPS)
+LIBRETRO_SCUMMVM_VERSION = 9ca99835452ed8a1c2ef22d6e30a4795e5417877
 LIBRETRO_SCUMMVM_SITE = $(call github,libretro,scummvm,$(LIBRETRO_SCUMMVM_VERSION))
 LIBRETRO_SCUMMVM_LICENSE = GPLv2
 LIBRETRO_SCUMMVM_DEPENDENCIES += retroarch host-zip
 LIBRETRO_SCUMMVM_EMULATOR_INFO = scummvm.libretro.core.yml
-
-# the fork ships mm.dat 1.2 while xeen expects 1.3, scummvm regenerated it upstream
-LIBRETRO_SCUMMVM_MM_DAT_COMMIT = 5dbac90a649413207ae8fc67071fe3f1d77b7603
-LIBRETRO_SCUMMVM_EXTRA_DOWNLOADS = \
-    https://raw.githubusercontent.com/scummvm/scummvm/$(LIBRETRO_SCUMMVM_MM_DAT_COMMIT)/dists/engine-data/mm.dat
 
 LIBRETRO_SCUMMVM_PLATFORM = $(LIBRETRO_PLATFORM)
 
@@ -58,7 +53,7 @@ endef
 
 # Details from backends/platform/libretro/dependencies.mk
 define LIBRETRO_SCUMMVM_DEPS
-	$(call LIBRETRO_CLONE_AND_INIT,libretro-deps,bab7d258c451c0e7cba4b6a79f1b062c13efff38)
+	$(call LIBRETRO_CLONE_AND_INIT,libretro-deps,e639e0c26fdbbacd7a9ab70a831c4def406a4e3e)
 	$(call LIBRETRO_CLONE_AND_INIT,libretro-common,879c8d507b0b52e77e27d759239c2b5df1e26dfd)
 endef
 
@@ -80,12 +75,6 @@ define LIBRETRO_SCUMMVM_INSTALL_TARGET_CMDS
 	cp -r $(@D)/backends/platform/libretro/scummvm/. \
 		$(TARGET_DIR)/usr/share/libretro-scummvm/
 endef
-
-define LIBRETRO_SCUMMVM_UPDATE_MM_DAT
-	cp $(LIBRETRO_SCUMMVM_DL_DIR)/mm.dat $(@D)/dists/engine-data/mm.dat
-endef
-
-LIBRETRO_SCUMMVM_POST_EXTRACT_HOOKS += LIBRETRO_SCUMMVM_UPDATE_MM_DAT
 
 # workaround script issue
 LIBRETRO_SCUMMVM_PRE_CONFIGURE_HOOKS += LIBRETRO_SCUMMVM_DEPS

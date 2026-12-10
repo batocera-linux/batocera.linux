@@ -10,6 +10,25 @@ systems:
         - sg
       add:
         - gg
+    custom_features:
+      gearsystem_link_enable:
+        prompt: GAME GEAR LINK CABLE
+        description: Run two linked Game Gears side by side. Controllers 1 and 2 control screens 1 and 2.
+        choices:
+          'Off': Disabled
+          'On': Enabled
+      gearsystem_link_placement:
+        prompt: LINK CABLE SCREEN PLACEMENT
+        choices:
+          Horizontal: Horizontal
+          Vertical: Vertical
+      gearsystem_link_audio:
+        prompt: LINK CABLE AUDIO
+        description: The system to hear, or both mixed at half volume.
+        choices:
+          Screen 1: Screen 1
+          Screen 2: Screen 2
+          Mix: Mix
   - name: mastersystem
     file_extensions:
       remove:

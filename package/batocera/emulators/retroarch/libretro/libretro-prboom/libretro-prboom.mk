@@ -3,8 +3,8 @@
 # libretro-prboom
 #
 ################################################################################
-# Version: Commits on Oct 5, 2026
-LIBRETRO_PRBOOM_VERSION = c6e0fcb8325fc7969c91387f56c63433de0f1a53
+# Version: Commits on Nov 22, 2026
+LIBRETRO_PRBOOM_VERSION = ab781e69a8bdb1e8b086df960b09a786f69850f1
 LIBRETRO_PRBOOM_SITE = $(call github,libretro,libretro-prboom,$(LIBRETRO_PRBOOM_VERSION))
 LIBRETRO_PRBOOM_LICENSE = GPLv2
 LIBRETRO_PRBOOM_DEPENDENCIES += retroarch

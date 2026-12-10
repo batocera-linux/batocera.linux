@@ -3,8 +3,8 @@
 # libretro-fmsx
 #
 ################################################################################
-# Version: Commits on Sep 6, 2026
-LIBRETRO_FMSX_VERSION = ee14f0df43765e399ca018ad2c2b3eaaf96785e7
+# Version: Commits on Sep 26, 2026
+LIBRETRO_FMSX_VERSION = 4de11755ce4f196ac1c8a7bb20bb4eccbc87a7d4
 LIBRETRO_FMSX_SITE = $(call github,libretro,fmsx-libretro,$(LIBRETRO_FMSX_VERSION))
 LIBRETRO_FMSX_LICENSE = GPLv2
 LIBRETRO_FMSX_DEPENDENCIES += retroarch

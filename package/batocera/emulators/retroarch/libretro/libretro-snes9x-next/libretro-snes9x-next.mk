@@ -3,8 +3,8 @@
 # libretro-snes9x-next
 #
 ################################################################################
-# Version: Commits on Sep 15, 2026
-LIBRETRO_SNES9X_NEXT_VERSION = f81b6945ce11b1c4c4fcc081fb780ba8b94de3b5
+# Version: Commits on Nov 17, 2026
+LIBRETRO_SNES9X_NEXT_VERSION = 82904a95e9bab2c3e63395e4b9ece8fdca8b785d
 LIBRETRO_SNES9X_NEXT_SITE = $(call github,libretro,snes9x2010,$(LIBRETRO_SNES9X_NEXT_VERSION))
 LIBRETRO_SNES9X_NEXT_LICENSE = Non-commercial
 LIBRETRO_SNES9X_NEXT_DEPENDENCIES += retroarch

@@ -20,12 +20,25 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from batocera_common.dataclasses import cached_dataclass
 from batocera_launch_libretro import Core
 
 from ._hatari_core import HatariConfigMixin
 
+if TYPE_CHECKING:
+    from batocera_launch import LibretroConfig
+
 
 @cached_dataclass
 class Hatari(HatariConfigMixin, Core):
-    pass
+    def set_core_options(self, core_options: LibretroConfig, /) -> None:
+        # Floppy
+        core_options.set_from_config('hatari_floppy_sound', default='enabled')
+        core_options.set_from_config('hatari_floppy_sound_volume', default='75')
+        core_options.set_from_config('hatari_drive_leds', default='enabled')
+
+        # Virtual Keyboard
+        core_options.set_from_config('hatari_vkbd', default='enabled')
+        core_options.set_from_config('hatari_vkbd_button', default='x')

@@ -5,10 +5,27 @@ shared_features:
 custom_features:
   melondsds_console_mode:
     prompt: NDS VERSION
-    description: Choose the NDS handheld version
+    description: Auto uses DSi mode only for games that need a DSi.
     choices:
       DS: ds
       DSi (Experimental): dsi
+  melondsds_rumble_intensity:
+    prompt: RUMBLE INTENSITY
+    description: How hard the Rumble Pak drives the controller's motors.
+    choices:
+      'Off': 0
+      20%: 13107
+      40%: 26214
+      60%: 39321
+      80%: 52428
+      100%: 65535
+  melondsds_rumble_type:
+    prompt: RUMBLE MOTORS
+    description: Which of the controller's motors the Rumble Pak drives.
+    choices:
+      Both: both
+      Strong Only: strong
+      Weak Only: weak
   melondsds_render_mode:
     submenu: VIDEO SETTINGS
     prompt: RENDERER MODE

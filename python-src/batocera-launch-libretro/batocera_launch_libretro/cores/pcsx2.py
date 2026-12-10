@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 from batocera_common.dataclasses import cached_dataclass
@@ -40,6 +41,15 @@ class Pcsx2(GLCoreForceMixin, Core):
         core_options.set_from_config('pcsx2_enable_cheats', 'lr_pcsx2_cheats', default='disabled')
         # Language Unlock
         core_options.set_from_config('pcsx2_hint_language_unlock', 'lr_pcsx2_language_unlock', default='disabled')
+        # System Memory
+        core_options.set_from_config('pcsx2_system_memory', 'lr_pcsx2_system_memory', default='32MB')
+        # USB Camera
+        core_options.set_from_config('pcsx2_usb_camera', 'lr_pcsx2_usb_camera', default='disabled')
+        # Multitap
+        core_options.set_from_config('pcsx2_multitap', 'lr_pcsx2_multitap', default='disabled')
+        # Analog Button Combo
+        core_options.set_from_config('pcsx2_analog_combo1', 'lr_pcsx2_analog_combo', default='disabled')
+        core_options.set_from_config('pcsx2_analog_combo2', 'lr_pcsx2_analog_combo', default='disabled')
         # Renderer
         renderer = self.config.get('lr_pcsx2_renderer')
         if renderer == 'Software (SW)':
@@ -49,7 +59,12 @@ class Pcsx2(GLCoreForceMixin, Core):
         else:
             core_options.set('pcsx2_renderer', 'OpenGL')
         # Render resolution
-        core_options.set_from_config('pcsx2_upscale_multiplier', 'lr_pcsx2_resolution', default='1x Native (PS2)')
+        resolution = self.config.get_str('lr_pcsx2_resolution', '1x (Native)')
+        # older choices were any multiple up to 16x, the core now takes 1x, 2x, 4x or 8x
+        if match := re.match(r'(\d+)x Native', resolution):
+            scale = max(n for n in (1, 2, 4, 8) if n <= int(match[1]))
+            resolution = '1x (Native)' if scale == 1 else f'{scale}x'
+        core_options.set('pcsx2_upscale_multiplier', resolution)
         # Texture Filtering
         core_options.set_from_config('pcsx2_texture_filtering', 'lr_pcsx2_texture_filtering', default='Bilinear (PS2)')
         # Trilinear Filtering
