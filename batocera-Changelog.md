@@ -298,7 +298,7 @@
 - liblc3 to v1.1.3
 - Linux Firmware to 20261124
 - libchdr (Nov 28, 2026), for reading CHD disk images
-- Mesa3D to 26.3.1
+- Mesa3D to 26.3.2
 - Nvidia 580 Legacy driver to 580.196.07
 - Nvidia Open Production driver to 620.85.02
 - Picom to v13
