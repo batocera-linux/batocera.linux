@@ -295,6 +295,7 @@
 - Chromebook UCM configuration updated
 - D7VK to v2.4
 - DXVK-NVAPI to v0.9.3
+- GStreamer codecs to 1.28.9
 - liblc3 to v1.1.3
 - Linux Firmware to 20261124
 - libchdr (Nov 28, 2026), for reading CHD disk images
