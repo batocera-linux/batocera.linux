@@ -23,6 +23,16 @@ custom_features:
       1.6x (20.00Mhz): 1.6x (20.00Mhz)
       1.8x (22.50Mhz): 1.8x (22.50Mhz)
       2.0x (25.00Mhz): 2.0x (25.00Mhz)
+  opera_cel_speed:
+    prompt: CEL ENGINE SPEED
+    description: Enhancement. Speeds up sprite drawing beyond the system clock. Above 1x is not accurate but can raise frame rates.
+    choices:
+      1x: 1x
+      1.5x: 1.5x
+      2x: 2x
+      3x: 3x
+      4x: 4x
+      Unlimited: unlimited
   active_devices:
     group: ADVANCED OPTIONS
     prompt: ACTIVE INPUT DEVICES FIX

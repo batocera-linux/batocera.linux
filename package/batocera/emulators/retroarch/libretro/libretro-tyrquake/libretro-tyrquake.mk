@@ -3,8 +3,8 @@
 # libretro-tyrquake
 #
 ################################################################################
-# Version: Commits on Jul 15, 2026
-LIBRETRO_TYRQUAKE_VERSION = e57bb11597e8a00380f30f2627d219da960cf69a
+# Version: Commits on Dec 3, 2026
+LIBRETRO_TYRQUAKE_VERSION = 956701d7ddddeb57f3ace660482c053c78c07418
 LIBRETRO_TYRQUAKE_SITE = $(call github,libretro,tyrquake,$(LIBRETRO_TYRQUAKE_VERSION))
 LIBRETRO_TYRQUAKE_LICENSE = GPLv2
 LIBRETRO_TYRQUAKE_DEPENDENCIES += retroarch

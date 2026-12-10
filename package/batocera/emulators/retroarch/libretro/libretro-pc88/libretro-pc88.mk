@@ -3,8 +3,8 @@
 # libretro-pc88
 #
 ################################################################################
-# Version: Commits on Sep 6, 2026
-LIBRETRO_PC88_VERSION = 459bbc6e90caa3dc392ae8e64a9b0881b1e5ef77
+# Version: Commits on Nov 20, 2026
+LIBRETRO_PC88_VERSION = 94ff9bbd03090699749e2098bb0d1c281ac4ea06
 LIBRETRO_PC88_SITE = $(call github,libretro,quasi88-libretro,$(LIBRETRO_PC88_VERSION))
 LIBRETRO_PC88_LICENSE = BSD 3-Clause
 LIBRETRO_PC88_DEPENDENCIES += retroarch

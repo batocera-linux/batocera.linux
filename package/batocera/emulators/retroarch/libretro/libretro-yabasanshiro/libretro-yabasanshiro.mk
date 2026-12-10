@@ -3,10 +3,10 @@
 # libretro-yabasanshiro
 #
 ################################################################################
-# Version: Commits on Aug 23, 2026
+# Version: Commits on Nov 25, 2026
 # Need to use this branch : https://github.com/libretro/yabause/tree/yabasanshiro
 LIBRETRO_YABASANSHIRO_BRANCH = yabasanshiro
-LIBRETRO_YABASANSHIRO_VERSION = 09ed8e5b2e97e7a848ea2514545c34c7b809e399
+LIBRETRO_YABASANSHIRO_VERSION = 10f50efbbfed745757ce20d34ced7c80f06c68dd
 LIBRETRO_YABASANSHIRO_SITE = $(call github,libretro,yabause,$(LIBRETRO_YABASANSHIRO_VERSION))
 LIBRETRO_YABASANSHIRO_LICENSE = GPLv2
 LIBRETRO_YABASANSHIRO_DEPENDENCIES += retroarch

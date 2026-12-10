@@ -3,8 +3,8 @@
 # libretro-vecx
 #
 ################################################################################
-# Version.: Commits on Apr 11, 2026
-LIBRETRO_VECX_VERSION = 8f671cc9d737f2890c3ce19e177e2984dcae121f
+# Version.: Commits on Oct 16, 2026
+LIBRETRO_VECX_VERSION = dccff5402a16d1ea7c112095a8e42632bf149506
 LIBRETRO_VECX_SITE = $(call github,libretro,libretro-vecx,$(LIBRETRO_VECX_VERSION))
 LIBRETRO_VECX_LICENSE = GPLv2|LGPLv2.1
 LIBRETRO_VECX_DEPENDENCIES += retroarch

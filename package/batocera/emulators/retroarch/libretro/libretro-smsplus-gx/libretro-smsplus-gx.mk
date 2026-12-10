@@ -3,8 +3,8 @@
 # libretro-smsplus-gx
 #
 ################################################################################
-# Version: Commits on Sep 4, 2026
-LIBRETRO_SMSPLUS_GX_VERSION = 3844b46caa926b6494987b97da63092818c4ddef
+# Version: Commits on Nov 23, 2026
+LIBRETRO_SMSPLUS_GX_VERSION = ebb3fe198834b655162aed6a58cba270ff3de508
 LIBRETRO_SMSPLUS_GX_SITE = $(call github,libretro,smsplus-gx,$(LIBRETRO_SMSPLUS_GX_VERSION))
 LIBRETRO_SMSPLUS_GX_LICENSE = Non-commercial
 LIBRETRO_SMSPLUS_GX_DEPENDENCIES += retroarch

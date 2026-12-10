@@ -3,8 +3,8 @@
 # libretro-bsnes
 #
 ################################################################################
-# Version: Commits on Sep 4, 2026
-LIBRETRO_BSNES_VERSION = 260f5234410d0899f8446882c63d17f891b686e0
+# Version: Commits on Nov 25, 2026
+LIBRETRO_BSNES_VERSION = f9344df74b3a6de49996cd4841038443ef595502
 LIBRETRO_BSNES_SITE = $(call github,libretro,bsnes-libretro,$(LIBRETRO_BSNES_VERSION))
 LIBRETRO_BSNES_LICENSE = GPLv3
 LIBRETRO_BSNES_LICENSE_FILE = LICENSE.txt

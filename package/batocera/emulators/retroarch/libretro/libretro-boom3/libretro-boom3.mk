@@ -3,8 +3,8 @@
 # libretro-boom3
 #
 ################################################################################
-# Version: Commits on Sep 3, 2026
-LIBRETRO_BOOM3_VERSION = 132dfddbc216af8b5196a61e815219b531f7c1b4
+# Version: Commits on Nov 28, 2026
+LIBRETRO_BOOM3_VERSION = 3e85f7177229c02151334bb21077aef89b4dbef5
 LIBRETRO_BOOM3_SITE = $(call github,libretro,boom3,$(LIBRETRO_BOOM3_VERSION))
 LIBRETRO_BOOM3_LICENSE = GPLv3
 LIBRETRO_BOOM3_LICENSE_FILES = COPYING.txt

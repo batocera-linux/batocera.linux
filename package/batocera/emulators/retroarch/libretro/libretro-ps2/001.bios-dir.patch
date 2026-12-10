@@ -1,26 +1,26 @@
-diff --git a/libretro/main.cpp b/libretro/main.cpp
-index d04d4effd7..c58e14d48b 100644
---- a/libretro/main.cpp
-+++ b/libretro/main.cpp
-@@ -2348,7 +2348,7 @@ void retro_init(void)
- 		FileSystem::FindResultsArray results;
- 		char bios_dir[PCSX2_PATH_MAX];
+diff --git a/libretro/main.c b/libretro/main.c
+index b7015d9..75ba620 100644
+--- a/libretro/main.c
++++ b/libretro/main.c
+@@ -2475,7 +2475,7 @@ void retro_init(void)
+ 
+ 		memset(&results, 0, sizeof(results));
  
 -		pcsx2_path_join(bios_dir, sizeof(bios_dir), system_base, "pcsx2/bios");
 +		pcsx2_path_join(bios_dir, sizeof(bios_dir), system_base, "ps2");
- 		if (FileSystem::FindFiles(bios_dir, "*", FILESYSTEM_FIND_FILES, &results))
+ 		if (FileSystem_FindFiles(bios_dir, "*", FILESYSTEM_FIND_FILES, &results))
  		{
  			u32 version, region;
-diff --git a/pcsx2/Pcsx2Config.cpp b/pcsx2/Pcsx2Config.cpp
-index a5e87e6e6d..e25b15203d 100644
---- a/pcsx2/Pcsx2Config.cpp
-+++ b/pcsx2/Pcsx2Config.cpp
-@@ -1029,7 +1029,7 @@ void Pcsx2Config::CopyRuntimeConfig(Pcsx2Config& cfg)
- 
- void EmuFolders::SetDefaults(SettingsInterface& si)
- {
--	si.SetStringValue("Folders", "Bios", "bios");
-+	si.SetStringValue("Folders", "Bios", "/userdata/bios/ps2");
- 	si.SetStringValue("Folders", "MemoryCards", "memcards");
- 	si.SetStringValue("Folders", "Cheats", "cheats");
- 	si.SetStringValue("Folders", "CheatsWS", "cheats_ws");
+diff --git a/pcsx2/Pcsx2Config.c b/pcsx2/Pcsx2Config.c
+index e50446d..3ad547b 100644
+--- a/pcsx2/Pcsx2Config.c
++++ b/pcsx2/Pcsx2Config.c
+@@ -309,7 +309,7 @@ void emu_folders_load_config(const char* memcards)
+ 	struct EmuFoldersData* f = &EmuFolders;
+ 	/* The only folder a core option sets is the memory cards'; the rest
+ 	 * are their defaults under DataRoot. */
+-	SetFolder(f->Bios, sizeof(f->Bios), f->DataRoot, "bios");
++	SetFolder(f->Bios, sizeof(f->Bios), f->DataRoot, "/userdata/bios/ps2");
+ 	SetFolder(f->MemoryCards, sizeof(f->MemoryCards), f->DataRoot, (memcards && memcards[0]) ? memcards : "memcards");
+ 	SetFolder(f->Cheats, sizeof(f->Cheats), f->DataRoot, "cheats");
+ 	SetFolder(f->CheatsWS, sizeof(f->CheatsWS), f->DataRoot, "cheats_ws");

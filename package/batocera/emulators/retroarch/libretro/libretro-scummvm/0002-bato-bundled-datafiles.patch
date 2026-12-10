@@ -12,19 +12,19 @@ index f0a9eb9..02d919c 100644
  #ifdef EMSCRIPTEN
  #include <emscripten.h>
  #endif
-@@ -238,9 +241,9 @@ void OSystem_libretro::applyBackendSettings() {
+@@ -238,9 +241,9 @@ void OSystem_libretro::applyBackendSetti
  		ConfMan.setAndFlush("savepath", s_systemDir);
- 		retro_osd_notification("ScummVM save folder not found.");
+ 		retro_osd_notification("ScummVM save folder not found.", RETRO_LOG_WARN);
  	}
 -	if (!checkPathSetting("themepath", s_themeDir))
 +	if (!checkPathSetting("themepath", s_themeDir) && !LibRetroFilesystemNode(BATOCERA_DATA_DIR "/theme").isDirectory())
- 		retro_osd_notification("ScummVM theme folder not found.");
+ 		retro_osd_notification("ScummVM theme folder not found.", RETRO_LOG_WARN);
 -	if (!checkPathSetting("extrapath", s_extraDir))
 +	if (!checkPathSetting("extrapath", s_extraDir) && !LibRetroFilesystemNode(BATOCERA_DATA_DIR "/extra").isDirectory())
- 		retro_osd_notification("ScummVM extra folder not found. Some engines/features (e.g. Virtual Keyboard) will not work without relevant datafiles.");
+ 		retro_osd_notification("ScummVM extra folder not found. Some engines/features (e.g. Virtual Keyboard) will not work without relevant datafiles.", RETRO_LOG_WARN);
  	checkPathSetting("soundfont", s_soundfontPath, false);
  	{
-@@ -340,6 +343,8 @@ Common::String OSystem_libretro::getSaveDir(void) {
+@@ -340,6 +343,8 @@ Common::String OSystem_libretro::getSave
  void OSystem_libretro::addSysArchivesToSearchSet(Common::SearchSet &s, int priority) {
  	if (!s_systemDir.empty())
  		s.add("systemDir", new Common::FSDirectory(Common::FSNode(Common::Path(s_systemDir))), priority);

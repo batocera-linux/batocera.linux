@@ -3,8 +3,8 @@
 # libretro-same-cdi
 #
 ################################################################################
-# Version: Commits on Sep 2, 2026
-LIBRETRO_SAME_CDI_VERSION = 9a589f6ba8c35f5310853f63420d9dab1df63492
+# Version: Commits on Nov 25, 2026
+LIBRETRO_SAME_CDI_VERSION = 5c1e80d85b26d0ef91ab279a290a5dd07a2dc0ef
 LIBRETRO_SAME_CDI_SITE = $(call github,libretro,same_cdi,$(LIBRETRO_SAME_CDI_VERSION))
 LIBRETRO_SAME_CDI_LICENSE = GPL
 LIBRETRO_SAME_CDI_DEPENDENCIES += retroarch batocera-launch-libretro-mame

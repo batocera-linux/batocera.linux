@@ -33,7 +33,9 @@ if TYPE_CHECKING:
 class MelonDSDS(AssociatedMouseMixin, RACore):
     def set_core_options(self, core_options: LibretroConfig, /) -> None:
         # System Settings
-        core_options.set_from_config('melonds_console_mode', 'melondsds_console_mode', default='ds')
+        core_options.set_from_config('melonds_console_mode', 'melondsds_console_mode', default='auto')
+        core_options.set_from_config('melonds_rumble_intensity', 'melondsds_rumble_intensity', default='65535')
+        core_options.set_from_config('melonds_rumble_type', 'melondsds_rumble_type', default='both')
 
         # Video Settings
         core_options.set_from_config('melonds_render_mode', 'melondsds_render_mode', default='software')

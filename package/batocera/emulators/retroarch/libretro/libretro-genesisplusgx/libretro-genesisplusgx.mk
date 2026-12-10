@@ -3,8 +3,8 @@
 # libretro-genesisplusgx
 #
 ################################################################################
-# Version: Commits on Aug 4, 2026
-LIBRETRO_GENESISPLUSGX_VERSION = 27426f00aa68f9f358c86919e8a40985326fa05b
+# Version: Commits on Nov 11, 2026
+LIBRETRO_GENESISPLUSGX_VERSION = 2499cd3e3d1d8b7d0130d8b2825adb4cc608b2c0
 LIBRETRO_GENESISPLUSGX_SITE = $(call github,ekeeke,Genesis-Plus-GX,$(LIBRETRO_GENESISPLUSGX_VERSION))
 LIBRETRO_GENESISPLUSGX_LICENSE = Non-commercial
 LIBRETRO_GENESISPLUSGX_DEPENDENCIES += retroarch
