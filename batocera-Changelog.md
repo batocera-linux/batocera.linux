@@ -293,9 +293,12 @@
 - ALSA library to 1.2.16.1 and utilities to 1.2.16
 - Amlogic A311D2 kernel updated to 7.3.7
 - Armbian firmware to Nov 18, 2026 build
+- Cabextract to v1.12
 - Chromebook UCM configuration updated
-- D7VK to v2.4
+- D7VK to v2.5
+- DXVK to v3.2.1
 - DXVK-NVAPI to v0.9.3
+- FAudio to 26.12
 - GStreamer codecs to 1.28.9
 - liblc3 to v1.1.3
 - Linux Firmware to 20261124
@@ -318,10 +321,10 @@
 - Sound Open Firmware to 2026.09.2
 - Steam Deck DSP to 1.04-1
 - U-Boot updated to 2026.10 on Allwinner H3, H5, H6, H616 and T527 and Rockchip RK3288 and RK3399 devices
-- VKD3D Proton to 3.1
+- VKD3D Proton to 3.2
 - Vulkan stack to 1.4.370
-- WINE Proton to proton-11.0-2
-- WINE TKG to 11.22
+- WINE Proton to proton-11.0-3
+- WINE TKG to 11.23
 - wxWidgets to v3.3.4
 - X86_64 / Zen3 kernel updated to 7.3.5
 - Xone to Dec 6, 2026 build
