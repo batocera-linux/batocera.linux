@@ -21,5 +21,7 @@ fi
 
 load ${devtype} ${devnum}:${distro_bootpart} ${kernel_addr_r} boot/linux
 load ${devtype} ${devnum}:${distro_bootpart} ${ramdisk_addr_r} boot/initrd.lz4
-setenv bootargs "initrd=/boot/initrd.lz4 label=BATOCERA rootwait quiet loglevel=0 console=ttyS0,115200 console=tty3 vt.global_cursor_default=0"
+# two batocera cards in the two sd slots share the BATOCERA label; give the
+# initramfs the device we booted from so it does not mount the other card
+setenv bootargs "initrd=/boot/initrd.lz4 dev=/dev/mmcblk${devnum}p${distro_bootpart} label=BATOCERA rootwait quiet loglevel=0 console=ttyS0,115200 console=tty3 vt.global_cursor_default=0"
 booti ${kernel_addr_r} ${ramdisk_addr_r}:${filesize} ${fdt_addr_r}
