@@ -364,8 +364,6 @@ define WINE_TKG_POST_INSTALL
 endef
 
 define WINE_TKG_64_POST_INSTALL
-	mkdir -p $(TARGET_DIR)/usr/wine/wine-tkg/bin
-	cp $(@D)/loader/wine64 $(TARGET_DIR)/usr/wine/wine-tkg/bin/wine64
 	rm -f $(TARGET_DIR)/usr/wine/wine-tkg/lib/wine/x86_64-unix/*.a
 endef
 
