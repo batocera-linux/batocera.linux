@@ -1,0 +1,32 @@
+Vulkan-Headers 1.4.370 dropped VK_KHR_portability_subset; only build its use when the headers have it.
+
+--- a/src/odin/host/gfx/vk_common.cpp
++++ b/src/odin/host/gfx/vk_common.cpp
+@@ -462,9 +462,11 @@
+ 		for (const char *e : extensions_below_13(api))
+ 			if (std::strcmp(e, VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME) != 0)
+ 				m_extensions.push_back(e);
++#ifdef VK_KHR_portability_subset
+ 	m_portability_subset = has(extensions, VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME);
+ 	if (m_portability_subset)
+ 		m_extensions.push_back(VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME);
++#endif
+ 	if (m_gl_clip_space)
+ 		m_extensions.push_back(VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME);
+ 	if (m_host_query_reset && reset_ext)
+@@ -522,6 +524,7 @@
+ 		wanted.with_reset();
+ 		wanted.reset.hostQueryReset = VK_TRUE;
+ 	}
++#ifdef VK_KHR_portability_subset
+ 	VkPhysicalDevicePortabilitySubsetFeaturesKHR subset{};
+ 	if (m_portability_subset) {
+ 		subset.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PORTABILITY_SUBSET_FEATURES_KHR;
+@@ -530,6 +533,7 @@
+ 		subset.pNext = wanted.all.pNext;
+ 		wanted.all.pNext = &subset;
+ 	}
++#endif
+ 
+ 	const VkDeviceCreateInfo info{ VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &wanted.all, 0, 1, &queue, 0, nullptr,
+ 	                               static_cast<uint32_t>(m_extensions.size()), m_extensions.data(), nullptr };
