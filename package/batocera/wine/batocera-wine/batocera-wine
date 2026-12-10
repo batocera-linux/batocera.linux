@@ -652,6 +652,7 @@ dxvk_install() {
         fi
         ln -sf "${WINE_LIB32_DIR}/i386-windows/ddraw.dll" "${DDRAW_DIR}/ddraw_.dll" || return 1
         export WINEDLLOVERRIDES="${WINEDLLOVERRIDES};ddraw=n,b"
+        export DXVK_CONFIG_FILE="/userdata/system/wine/dxvk.conf"
     else
         ln -sf "${WINE_LIB32_DIR}/i386-windows/ddraw.dll" "${DDRAW_DIR}/ddraw.dll" || return 1
         rm -f "${DDRAW_DIR}/ddraw_.dll"
