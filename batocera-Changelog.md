@@ -35,6 +35,7 @@
     - Windows games run inside gamescope use WINE Proton unless a runner is chosen
 - FightBox R10-PRO controller configuration
 - Gaelco Loader for the PC-based Gaelco arcade games (Tokyo Cop, Ring Riders and Championship Tuning Race) on x86_64 and Qualcomm boards, run straight from their MAME CHD images
+- GXVK option for Windows games (3dfx Glide rendered with Vulkan). Also offered in GTA2 with D7VK on
 - Half-Life 1: Counter-Strike 1.6 support
 - Handheld LED battery mode: the joystick LEDs show the battery level, with levels, colours and effects set in EmulationStation, and LED colour presets
 - Install Batocera to the internal Android storage from the install menu

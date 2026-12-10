@@ -1,0 +1,8 @@
+config BR2_PACKAGE_GXVK
+	bool "gxvk"
+	depends on BR2_i386 || BR2_x86_64
+	help
+	  GXVK is a Vulkan-based implementation of 3dfx Glide 2.x and
+	  3.x for Wine, a DXVK fork.
+
+	  https://github.com/CkNoSFeRaTU/gxvk

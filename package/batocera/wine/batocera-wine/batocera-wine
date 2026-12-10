@@ -596,6 +596,7 @@ dxvk_install() {
     DXVK=$(get_setting dxvk "${SYSTEM}" "${ROMGAMENAME}")
     DXVK_HUD=$(get_setting dxvk_hud "${SYSTEM}" "${ROMGAMENAME}")
     D7VK=$(get_setting d7vk "${SYSTEM}" "${ROMGAMENAME}")
+    GXVK=$(get_setting gxvk "${SYSTEM}" "${ROMGAMENAME}")
 
     if [[ "${DXVK_HUD}" = 1 ]]; then
 	    export DXVK_HUD=1
@@ -656,6 +657,14 @@ dxvk_install() {
     else
         ln -sf "${WINE_LIB32_DIR}/i386-windows/ddraw.dll" "${DDRAW_DIR}/ddraw.dll" || return 1
         rm -f "${DDRAW_DIR}/ddraw_.dll"
+    fi
+
+    if [[ "${GXVK}" = 1 ]]; then
+        ln -sf "/usr/wine/dxvk/x32/"{glide.dll,glide2x.dll,glide3x.dll} "${DDRAW_DIR}" || return 1
+        # games like gta2 only offer glide with a 3dfx card reported through ddraw
+        [[ "${D7VK}" = 1 ]] && export DXVK_CONFIG="${DXVK_CONFIG:+${DXVK_CONFIG}; }ddraw.glideCompatibilityMode = True"
+    else
+        rm -f "${DDRAW_DIR}/"{glide.dll,glide2x.dll,glide3x.dll}
     fi
 
     if [[ "${DXVK}" = 1 ]]; then
