@@ -57,6 +57,7 @@
 - AMD laptops and PCs with an AMD integrated and discrete GPU used the integrated GPU for PRIME
 - AIC8800 USB Wi-Fi adapters showed up as a USB drive instead of Wi-Fi
 - Allwinner H616 and H700 devices could crash when a PLL was switched off
+- Anbernic RG351V (and variants) controller
 - Anbernic RG DS and RG DS Plus did not charge on 1.5-2 A chargers and could not wake from deep sleep by opening the lid
 - ArcadeDB scraping reported an error for unknown games
 - Automatic audio output picked a dead onboard output over a detected one
