@@ -372,11 +372,16 @@ class EvmapyManager(AbstractAsyncContextManager['EvmapyManager', None]):
                 self.__write_gun_config(gun, actions, keys_file)
 
         # configure each player
-        for pad in self.controllers:
+        for i, pad in enumerate(self.controllers):
             if pad is None:
                 continue
             if (actions := pad_action_config.get(f'actions_player{pad.player_number}')) is not None:
-                self.__write_controller_config(pad, actions, keys_file)
+                try:
+                    self.__write_controller_config(pad, actions, keys_file)
+                except OSError as e:
+                    # the pad went away; a free slot lets the monitor configure it when it comes back
+                    _logger.warning('P%s not configured, %s is gone: %s', pad.player_number, pad.device_path, e)
+                    self.controllers[i] = None
 
         return True
 
@@ -391,8 +396,10 @@ class EvmapyManager(AbstractAsyncContextManager['EvmapyManager', None]):
 
         await run('batocera-evmapy', 'stop', capture_output=False)
         await asyncio.sleep(0.5)
-        await self.__prepare()
-        await run('batocera-evmapy', 'start', capture_output=False)
+        try:
+            await self.__prepare()
+        finally:
+            await run('batocera-evmapy', 'start', capture_output=False)
 
         _logger.info('>>> --- EVMAPY RECONFIGURATION COMPLETE ---')
 

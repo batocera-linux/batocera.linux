@@ -88,6 +88,7 @@
 - Gun borders were drawn on every screen, and a bezel was drawn over games filling the screen width
 - GunCon 3 calibrator used a full CPU core, and the RetroShooter calibrator held up udev for 180 s
 - Half-Life 1: Blue Shift ran as Half-Life
+- Hotkeys stopped working for the rest of a game when a controller dropped out again while reconnecting
 - House of the Dead 4 reloaded on every shot with evdev pads, and the Special edition could not restart after game over
 - HyperX Clutch Gladiate and Tanto controllers had no driver
 - Intel Arc and Meteor Lake graphics failed to initialise the GSC proxy
