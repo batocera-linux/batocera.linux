@@ -101,6 +101,7 @@ _INI_OPTIONS: Final = {
     'openraven_coop_upnp': 'coop_upnp',
     'openraven_stream': 'stream',
     'openraven_stream_port': 'stream_port',
+    'openraven_stream_height': 'stream_height',
     'openraven_stream_kbps': 'stream_kbps',
     'openraven_stream_encoder': 'stream_encoder',
 }
@@ -191,6 +192,8 @@ def _settings_env(settings: dict[str, str], /, *, guns: bool) -> dict[str, str]:
         'RIO2PAD_MOUSESENS': settings.get('mouse_sens', '1.0'),
         'RIO2PAD_SKIPBOOT': settings.get('skip_boot', '1'),
     }
+    for player in range(1, 5):
+        env[f'RIO2PAD_INVERTY_P{player}'] = settings.get(f'invert_y_p{player}', '0')
     if settings.get('aim') == 'abs':
         env['RIO2PAD_AIM'] = 'abs'
     if settings.get('free_play') == '0':
@@ -216,6 +219,7 @@ def _settings_env(settings: dict[str, str], /, *, guns: bool) -> dict[str, str]:
     env.update(
         RAVEN_STREAM=settings.get('stream', '0'),
         RAVEN_STREAM_PORT=settings.get('stream_port', '27600'),
+        RAVEN_STREAM_HEIGHT=settings.get('stream_height', '720'),
         RAVEN_STREAM_KBPS=settings.get('stream_kbps', '8000'),
         RAVEN_STREAM_ENCODER=settings.get('stream_encoder', 'auto'),
     )
@@ -307,6 +311,8 @@ class OpenRaven(Emulator):
         for option, key in _INI_OPTIONS.items():
             if value := self.config.get_str(option):
                 values[key] = value
+        if invert_y := self.config.get_str('openraven_invert_y'):
+            values.update({f'invert_y_p{player}': invert_y for player in range(1, 5)})
         _set_ini(ini, values)
         return ini
 
