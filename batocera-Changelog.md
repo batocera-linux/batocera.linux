@@ -103,6 +103,7 @@
 - Mupen64Plus standalone on PC did not detect the Expansion Pak, so Donkey Kong 64 stopped at a black or "Expansion Pak not installed" screen
 - Mupen64Plus standalone with the Rice video plugin stretched the image under the bezel instead of keeping the game aspect ratio
 - Namco System 246/256 fighting games such as Soul Calibur and Tekken triggered a second action button along with Guard
+- NumPy, and Python apps using it such as pygame, failed to start on PCs without SSE4.2 (Core 2 and older)
 - Parallel N64 crashed on exit with the glN64 graphics plugin
 - Parallel N64 Rice and glN64 graphics plugins froze or showed a black screen in Castlevania
 - Parallel N64 showed a black screen with its default gliden64 graphics plugin on NVIDIA GPUs
