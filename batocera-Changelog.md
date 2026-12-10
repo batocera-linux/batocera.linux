@@ -144,6 +144,7 @@
 - Windows: the FPS limiter option had no effect on DXVK games
 - wiringOP (wiringpi Python) could not identify the board on Orange Pi images
 - Xemu with Vulkan crashed at start on systems with little graphics memory (e.g. 8 GB AMD APUs)
+- Xemu with Vulkan crashed at start on PCs where OpenGL ran on a different GPU (e.g. NVIDIA laptops)
 - Xenia Canary / Edge signed in a profile for every player slot, not just the connected pads
 - YCbCr 4:2:0-only modes (such as some 4K 60 Hz modes) were missing from the resolution list
 ### Changed / Improved
@@ -283,7 +284,7 @@
 - VKQuake to 1.37.0
 - vkQuake2 to 1.5.10
 - Xash3D-FWGS (Half-Life engine + Counter-Strike 1.6 client + HLSDK mobile_hacks/dmc/opfor) to Dec 3, 2026 build
-- Xemu to v0.8.139
+- Xemu to v0.8.140
 - Xenia Canary to Nov 19, 2026 build
 - Xenia Edge to 20261204.4
 - Ymir to v0.4.1
