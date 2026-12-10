@@ -35,14 +35,15 @@ isRunning() {
 
 startWindow() {
     (
-        trap 'kill -15 ${WINDOW} 2>/dev/null; exit 0' TERM
+        trap 'kill -15 ${WINDOW} 2>/dev/null; wait ${WINDOW}; exit 0' TERM
         while true
         do
             batocera-backglass-window -x "${1}" -y "${2}" --width "${3}" --height "${4}" --www "${5}" &
             WINDOW=$!
             wait ${WINDOW}
             echo "$(date '+%F %T') batocera-backglass-window exited with status $?, restarting"
-            sleep 2
+            sleep 2 &
+            wait $!
         done
     ) >> "${LOGFILE}" 2>&1 &
     echo "$!" > "${PIDFILE}"
@@ -106,7 +107,9 @@ case "${ACTION}" in
     "disable")
         if isRunning
         then
-            kill -15 $(cat "${PIDFILE}")
+            PID=$(cat "${PIDFILE}")
+            kill -15 ${PID}
+            timeout 5 tail -s 0.1 -q --pid=${PID} -f /dev/null
             rm -f "${PIDFILE}"
         else
             echo "batocera-backglass is already disabled" >&2

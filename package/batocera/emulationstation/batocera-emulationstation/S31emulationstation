@@ -31,6 +31,7 @@ case "$1" in
 		done
 
 		emulationstation-standalone --stop-rebooting 2>/dev/null
+		batocera-backglass disable 2>/dev/null
 
 		if [ -n "$COMPOSITOR" ]; then
 			case "$COMPOSITOR" in
