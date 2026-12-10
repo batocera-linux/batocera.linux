@@ -21,5 +21,7 @@ fi
 
 load ${devtype} ${devnum}:${distro_bootpart} ${kernel_addr_r} boot/linux
 load ${devtype} ${devnum}:${distro_bootpart} ${ramdisk_addr_r} boot/initrd.lz4
-setenv bootargs "initrd=/boot/initrd.lz4 label=BATOCERA rootwait quiet loglevel=0 console=ttyS0,115200 console=tty3 vt.global_cursor_default=0"
+# tell the initramfs which device we booted from, so that it mounts that card
+# instead of any partition labelled BATOCERA (single slot: it's the same one)
+setenv bootargs "initrd=/boot/initrd.lz4 dev=/dev/mmcblk${devnum}p${distro_bootpart} label=BATOCERA rootwait quiet loglevel=0 console=ttyS0,115200 console=tty3 vt.global_cursor_default=0"
 booti ${kernel_addr_r} ${ramdisk_addr_r}:${filesize} ${fdt_addr_r}
