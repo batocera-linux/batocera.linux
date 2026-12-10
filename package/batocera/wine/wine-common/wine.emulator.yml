@@ -55,6 +55,13 @@ custom_features:
     choices:
       Off (Default): 0
       "On": 1
+  gxvk:
+    group: ADVANCED OPTIONS
+    prompt: GXVK
+    description: Render 3dfx Glide games with Vulkan. With D7VK on, a 3dfx card is reported so games like GTA2 offer Glide.
+    choices:
+      Off (Default): 0
+      "On": 1
   ntsync:
     group: ADVANCED OPTIONS
     prompt: NTSYNC
