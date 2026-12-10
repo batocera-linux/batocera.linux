@@ -112,14 +112,33 @@ class TestKeyValueConfigReadWrite:
         assert config['from_file'] == 'yes'
         assert config['other'] == 'kept'
 
-    def test_read_latin1_content(self) -> None:
+    def test_read_utf8_content(self) -> None:
         path = Path('/config.cfg')
-        path.write_bytes(b'name=caf\xe9\n')
+        path.write_text('name=café\n', encoding='utf-8')
 
         config = KeyValueConfig()
         config.read(path)
 
         assert config['name'] == 'café'
+
+    def test_rewrite_preserves_bytes(self) -> None:
+        path = Path('/config.cfg')
+        original = b'utf8 = "caf\xc3\xa9"\nlatin1 = "caf\xe9"\n'
+        path.write_bytes(original)
+
+        for _ in range(3):
+            KeyValueConfig(path, separator=' ').write()
+
+        assert path.read_bytes() == original
+
+    def test_write_non_latin1_value(self) -> None:
+        path = Path('/config.cfg')
+        config = KeyValueConfig()
+        config['rom'] = 'ドラゴン.2mg'
+        config['after'] = 'kept'
+        config.write(path)
+
+        assert path.read_text(encoding='utf-8') == 'rom=ドラゴン.2mg\nafter=kept\n'
 
     def test_read_without_path_raises(self) -> None:
         config = KeyValueConfig()
@@ -172,20 +191,20 @@ class TestKeyValueConfigPathBound:
         assert loaded['default_quit_key'] == 'F9'
         assert path.read_text() == 'default_quit_key = F9\n'
 
-    def test_read_encoding_override_on_read(self) -> None:
+    def test_encoding_override_on_read(self) -> None:
         path = Path('/config.cfg')
-        path.write_text('key=café\n', encoding='utf-8')
+        path.write_bytes(b'key=caf\xe9\n')
 
         config = KeyValueConfig()
-        config.read(path, encoding='utf-8')
+        config.read(path, encoding='latin1')
 
         assert config['key'] == 'café'
 
-    def test_read_encoding_from_instance(self) -> None:
+    def test_encoding_from_instance(self) -> None:
         path = Path('/config.cfg')
         path.write_bytes(b'name=caf\xe9\n')
 
-        config = KeyValueConfig(read_encoding='latin1')
+        config = KeyValueConfig(encoding='latin1')
         config.read(path)
 
         assert config['name'] == 'café'

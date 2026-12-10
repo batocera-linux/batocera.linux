@@ -51,7 +51,7 @@ _MISSING = Sentinel('_MISSING')
 @dataclass(slots=True)
 class KeyValueConfig:
     path: Path | None = None
-    read_encoding: str | None = field(kw_only=True, default='latin1')
+    encoding: str | None = field(kw_only=True, default='utf-8')
     separator: str = field(kw_only=True, default='')
 
     __config: CaseSensitiveConfigParser = field(init=False)
@@ -70,22 +70,25 @@ class KeyValueConfig:
             raise ValueError('path must be provided')
 
         if encoding is _MISSING:
-            encoding = self.read_encoding
+            encoding = self.encoding
 
         try:
-            self.__config.read_string(path.read_text(encoding=encoding), source=str(path))
+            self.__config.read_string(path.read_text(encoding=encoding, errors='surrogateescape'), source=str(path))
         except OSError:
             _logger.exception('error reading %s', path)
 
-    def write(self, path: Path | None = None, /, *, encoding: str | None = None) -> None:
+    def write(self, path: Path | None = None, /, *, encoding: str | _MISSING | None = _MISSING) -> None:
         path = self.path if path is None else path
 
         if path is None:
             raise ValueError('path must be provided')
 
+        if encoding is _MISSING:
+            encoding = self.encoding
+
         path.parent.mkdir(parents=True, exist_ok=True)
 
-        with path.open('w', encoding=encoding) as fp:
+        with path.open('w', encoding=encoding, errors='surrogateescape') as fp:
             try:
                 for key, value in self.__config.items(UNNAMED_SECTION):
                     fp.write(f'{key}{self.separator}={self.separator}{value!s}\n')
