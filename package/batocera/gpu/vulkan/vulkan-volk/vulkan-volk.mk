@@ -4,7 +4,7 @@
 #
 ################################################################################
 
-VULKAN_VOLK_VERSION = 1.4.350
+VULKAN_VOLK_VERSION = 14a0f437cd0991f7615044b0664d2fc297e95363
 VULKAN_VOLK_SITE = https://github.com/zeux/volk
 VULKAN_VOLK_SITE_METHOD=git
 VULKAN_VOLK_DEPENDENCIES = vulkan-headers

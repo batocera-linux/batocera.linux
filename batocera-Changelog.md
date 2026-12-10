@@ -317,6 +317,7 @@
 - Steam Deck DSP to 1.04-1
 - U-Boot updated to 2026.10 on Allwinner H3, H5, H6, H616 and T527 and Rockchip RK3288 and RK3399 devices
 - VKD3D Proton to 3.1
+- Vulkan stack to 1.4.370
 - WINE Proton to proton-11.0-2
 - WINE TKG to 11.22
 - wxWidgets to v3.3.4

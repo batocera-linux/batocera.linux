@@ -1,8 +1,7 @@
 diff --git a/loader/loader.c b/loader/loader.c
-index 8c3058a..337d168 100644
 --- a/loader/loader.c
 +++ b/loader/loader.c
-@@ -4281,9 +4281,9 @@ void loader_remove_duplicate_layers(struct loader_instance *inst, struct loader_
+@@ -3751,9 +3751,9 @@
              }
          }
          if (has_duplicate) {
@@ -13,5 +12,5 @@ index 8c3058a..337d168 100644
 +            //           layers->list[duplicate_index].info.layerName, layers->list[duplicate_index].manifest_file_name,
 +            //           layers->list[i].info.layerName, layers->list[i].manifest_file_name);
              loader_remove_layer_in_list(inst, layers, duplicate_index);
-         }
-     }
+             // There may be more copies of this layer further down the list, so check it again
+             i--;
