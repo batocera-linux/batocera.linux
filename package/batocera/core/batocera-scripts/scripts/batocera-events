@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+
+import os
+import pyudev
+import evdev
+import re
+
+EVENT_NODE_PATTERN = re.compile(r"^/dev/input/event\d+$")
+
+def list_input_events() -> None:
+    context = pyudev.Context()
+    entries: list[tuple[str, str, str]] = []
+
+    for event in context.list_devices(subsystem="input"):
+        devnode = event.device_node
+        if not devnode or not EVENT_NODE_PATTERN.match(devnode):
+            continue
+        device = evdev.InputDevice(event.device_node)
+        vendor = device.info.vendor
+        product = device.info.product
+        version = device.info.version
+        bus = device.info.bustype
+
+        syspath = event.sys_path
+        nodename = os.path.basename(devnode)
+        name = device.name
+
+        has_key = event.properties.get('ID_INPUT_KEY') == '1'
+        has_keyboard = event.properties.get('ID_INPUT_KEYBOARD') == '1'
+        has_joystick = event.properties.get('ID_INPUT_JOYSTICK') == '1'
+        has_mouse = event.properties.get('ID_INPUT_MOUSE') == '1'
+        has_gun = event.properties.get('ID_INPUT_GUN') == '1'
+        has_touchpad = event.properties.get('ID_INPUT_TOUCHPAD') == '1'
+        virtual_syspath = event.properties.get('VIRTUAL_SYSPATH')
+
+        # virtual syspath over syspath
+        if virtual_syspath is not None and virtual_syspath != "":
+            syspath = virtual_syspath
+
+        entries.append((syspath, nodename, name, vendor, product, version, bus, has_key, has_keyboard, has_joystick, has_mouse, has_gun, has_touchpad))
+
+    entries.sort(key=lambda item: item[0])
+
+    print(f"{"event":<7} {"name":<40} {"vend":<4} {"prod":<4} {"vers":<4} {"bus":<4} K B J M G T Path")
+    nums = {"key": 0, "keyboard": 0, "joystick": 0, "mouse": 0, "gun": 0, "touchpad": 0}
+    for syspath, nodename, name, vendor, product, version, bus, has_key, has_keyboard, has_joystick, has_mouse, has_gun, has_touchpad in entries:
+        if has_key:
+            nums["key"] += 1
+        if has_keyboard:
+            nums["keyboard"] += 1
+        if has_joystick:
+            nums["joystick"] += 1
+        if has_mouse:
+            nums["mouse"] += 1
+        if has_gun:
+            nums["gun"] += 1
+        if has_touchpad:
+            nums["touchpad"] += 1
+        
+        strkey      = nums["key"]      if has_key else "-"
+        strkeyboard = nums["keyboard"] if has_keyboard else "-"
+        strjoystick = nums["joystick"] if has_joystick else "-"
+        strmouse    = nums["mouse"]    if has_mouse else "-"
+        strgun      = nums["gun"]      if has_gun else "-"
+        strtouchpad = nums["touchpad"] if has_touchpad else "-"
+        strsyspath = syspath.removeprefix("/sys/devices/")
+        print(f"{nodename:<7} {name:<40} {vendor:04x} {product:04x} {version:04x} {bus:04x} {strkey:<1} {strkeyboard:<1} {strjoystick:<1} {strmouse:<1} {strgun:<1} {strtouchpad:<1} {strsyspath}")
+
+if __name__ == "__main__":
+    list_input_events()

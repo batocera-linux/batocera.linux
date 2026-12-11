@@ -44,6 +44,7 @@ from batocera_launch import (
     BatoceraException,
     Command,
     Emulator,
+    Gun,
     HotkeysContext,
     ParallelStartupTaskMixin,
     download,
@@ -1002,6 +1003,7 @@ class RPCS3(ParallelStartupTaskMixin, Emulator):
             'XDG_CONFIG_HOME': CONFIGS,
             'XDG_CACHE_HOME': CACHE,
             'LC_ALL': 'C',
+            **dict(Gun.get_envs_for_lightguns_sorting(self.guns)),
         }
 
         installed = firmware.installed_version(self.config_dir)

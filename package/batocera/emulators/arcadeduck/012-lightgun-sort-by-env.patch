@@ -1,0 +1,89 @@
+diff --git a/src/util/evdev_raw_input_source.cpp b/src/util/evdev_raw_input_source.cpp
+index ee9c8ad..4d1ed3e 100644
+--- a/src/util/evdev_raw_input_source.cpp
++++ b/src/util/evdev_raw_input_source.cpp
+@@ -294,9 +294,7 @@ std::vector<EvdevRawInputSource::DeviceInfo> EvdevRawInputSource::EnumerateEvdev
+   if (!enumerate)
+     return mice;
+ 
+-  // Property matches are OR'ed: lightguns are not always tagged as mice.
+   udev_enumerate_add_match_subsystem(enumerate, "input");
+-  udev_enumerate_add_match_property(enumerate, "ID_INPUT_MOUSE", "1");
+   udev_enumerate_add_match_property(enumerate, "ID_INPUT_GUN", "1");
+   udev_enumerate_scan_devices(enumerate);
+ 
+@@ -327,6 +325,7 @@ std::vector<EvdevRawInputSource::DeviceInfo> EvdevRawInputSource::EnumerateEvdev
+ 
+   std::sort(mice.begin(), mice.end(),
+             [](const DeviceInfo& lhs, const DeviceInfo& rhs) { return lhs.identifier < rhs.identifier; });
++  sort_lightguns_via_env(mice, MAX_LIGHTGUNS);
+ 
+   std::map<std::string, u32> name_counts;
+   for (const DeviceInfo& mouse : mice)
+@@ -580,3 +579,45 @@ std::unique_ptr<InputSource> InputSource::CreateEvdevRawInputSource()
+ {
+   return std::make_unique<EvdevRawInputSource>();
+ }
++
++void EvdevRawInputSource::sort_lightguns_via_env(std::vector<DeviceInfo> &mice, size_t max_lightguns)
++{
++    if (mice.empty() || max_lightguns == 0)
++        return;
++
++    const size_t count = std::min(mice.size(), max_lightguns);
++
++    for (size_t target_idx = 0; target_idx < count; ++target_idx)
++    {
++        char env_name[16];
++        std::snprintf(env_name, sizeof(env_name), "LIGHTGUN%zu", target_idx + 1);
++
++        const char *env_val = std::getenv(env_name);
++        if (!env_val || env_val[0] == '\0')
++            continue;
++
++        // Recherche à partir de target_idx afin de ne pas déplacer un élément
++        // déjà placé dans un slot prioritaire précédent.
++        size_t found_idx = count;
++        for (size_t i = target_idx; i < count; ++i)
++        {
++            if (mice[i].devnode == env_val)
++            {
++                found_idx = i;
++                break;
++            }
++        }
++
++        // Ignore si introuvable ou déjà à la bonne position.
++        if (found_idx == count || found_idx == target_idx)
++            continue;
++
++        // Sauvegarde l'entrée correspondante et décale les éléments vers la droite.
++        DeviceInfo match = std::move(mice[found_idx]);
++        for (size_t i = found_idx; i > target_idx; --i)
++        {
++            mice[i] = std::move(mice[i - 1]);
++        }
++        mice[target_idx] = std::move(match);
++    }
++}
+diff --git a/src/util/evdev_raw_input_source.h b/src/util/evdev_raw_input_source.h
+index ae65b82..c4a36b5 100644
+--- a/src/util/evdev_raw_input_source.h
++++ b/src/util/evdev_raw_input_source.h
+@@ -7,6 +7,8 @@
+ #include <string>
+ #include <vector>
+ 
++#define MAX_LIGHTGUNS 8
++
+ struct udev;
+ struct udev_monitor;
+ 
+@@ -73,6 +75,7 @@ private:
+   void CloseDevices();
+   bool ProcessDeviceEvents(MouseState& mouse);
+   void FlushMotion(MouseState& mouse);
++  static void sort_lightguns_via_env(std::vector<DeviceInfo> &mice, size_t max_lightguns = MAX_LIGHTGUNS);
+ 
+   struct udev* m_udev = nullptr;
+   struct udev_monitor* m_monitor = nullptr;

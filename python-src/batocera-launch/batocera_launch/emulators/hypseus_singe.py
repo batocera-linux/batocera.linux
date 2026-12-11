@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Final, cast
 
 from batocera_common.dataclasses import cached_dataclass, cached_property
-from batocera_launch import Command, Emulator, HotkeysContext
+from batocera_launch import Command, Emulator, Gun, HotkeysContext
 
 _logger: Final = logging.getLogger(__name__)
 
@@ -439,5 +439,6 @@ class HypseusSinge(Emulator):
             env={
                 'SDL_JOYSTICK_HIDAPI': '0',
                 'MANYMOUSE_NO_XINPUT2': 'x',  # disable xorg mouse => forces evdev mouse
+                **dict(Gun.get_envs_for_lightguns_sorting(self.guns)),
             },
         )

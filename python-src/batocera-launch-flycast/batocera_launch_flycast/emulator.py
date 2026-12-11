@@ -34,6 +34,7 @@ from batocera_launch import (
     precalibrate_reicast_guns,
     state_manager,
 )
+from batocera_launch.devices.gun import Gun
 
 from .controllers import generate_controller_config, generate_keyboard_config
 
@@ -258,5 +259,6 @@ class Flycast(Emulator):
                 'FLYCAST_DATADIR': self.saves_dir.parent,
                 'FLYCAST_BIOS_PATH': self.bios_dir,
                 'SDL_JOYSTICK_HIDAPI': '0',
+                **dict(Gun.get_envs_for_lightguns_sorting(self.guns)),
             },
         )

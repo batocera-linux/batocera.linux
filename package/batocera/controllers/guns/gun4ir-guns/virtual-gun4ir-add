@@ -4,6 +4,7 @@ test "${ACTION}" = "add" || exit 0
 echo "${DEVNAME}" | grep -E "^/dev/input/event[0-9]+$" || exit 0
 
 PARENTHASH=$(evsieve-helper parent "${DEVNAME}" input usb)
+PARENT=$(evsieve-helper parent-raw "${DEVNAME}" input usb)
 BASEFILE="/var/run/virtual-gun4ir-devices.${PARENTHASH}"
 PIDFILE="${BASEFILE}.pid"
 LOCKFILE="${BASEFILE}.lock"
@@ -54,6 +55,7 @@ then
     DEV2=$(echo "${CHILDREN}" | head -2 | tail -1 | cut -f 1)
     DEV3=$(echo "${CHILDREN}" | head -3 | tail -1 | cut -f 1)
 
+    EVPRODUCTID=$(evsieve-decode-virtual-address --reserve-product-id-for-key "/sys${PARENT}")
     nohup evsieve                                              \
             --input "${DEV1}" "${DEV2}" "${DEV3}" persist=exit \
             --map btn:middle           btn:2                   \
@@ -63,7 +65,7 @@ then
             --map key:down             btn:6                   \
             --map key:left             btn:7                   \
             --map key:right            btn:8                   \
-            --output name="Gun4ir" >/dev/null 2>"${LOGFILE}" &
+            --output name="Gun4ir" device-id="0000:${EVPRODUCTID}" >/dev/null 2>"${LOGFILE}" &
     echo $! > "${PIDFILE}"
 else
     unlockAndExit 1

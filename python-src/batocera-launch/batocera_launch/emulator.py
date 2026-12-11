@@ -473,7 +473,7 @@ class Emulator(AbstractAsyncContextManager['Emulator', bool | None], ABC):
             _logger.info('guns disabled.')
             return []
 
-        return Gun.get_all()
+        return Gun.get_all(self.config)
 
     def get_all_trackballspinners(self) -> tuple[TrackballSpinnerList, TrackballSpinnerList]:
         if not self.config.use_trackballs and not self.config.use_spinners:

@@ -35,6 +35,7 @@ define EVSIEVE_INSTALL_TARGET_CMDS
  		$(TARGET_DIR)/usr/bin/evsieve-merge-devices
 	$(TARGET_STRIP) -s $(TARGET_DIR)/usr/bin/evsieve
 	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_BATOCERA_PATH)/package/batocera/utils/evsieve/evsieve-helper $(TARGET_DIR)/usr/bin/evsieve-helper
+	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_BATOCERA_PATH)/package/batocera/utils/evsieve/evsieve-decode-virtual-address $(TARGET_DIR)/usr/bin/evsieve-decode-virtual-address
 endef
 
 $(eval $(generic-package))

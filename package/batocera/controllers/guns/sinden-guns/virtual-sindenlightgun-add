@@ -9,6 +9,7 @@ test -z "${DEVTYPE}" && exit 0
 if test "${DEVTYPE}" = "input"
 then
     PARENTHASH=$(evsieve-helper parent "${DEVNAME}" input usb)
+    PARENT=$(evsieve-helper parent-raw "${DEVNAME}" input usb)
     # on the sinden, the video parent is the same as the input parent if you modify .1 by .2 at the end
     PARENTVIDEOSHASH=$(evsieve-helper parent-raw "${DEVNAME}" input usb | sed -e s+"\.2$"+".1"+ | md5sum | cut -c 1-32)
 fi
@@ -16,6 +17,7 @@ if test "${DEVTYPE}" = "video"
 then
     # on the sinden, the video parent is the same as the input parent if you modify .1 by .2 at the end
     PARENTHASH=$(evsieve-helper parent-raw "${DEVNAME}" video usb | sed -e s+"\.1$"+".2"+ | md5sum | cut -c 1-32)
+    PARENT=$(evsieve-helper parent-raw "${DEVNAME}" video usb | sed -e s+"\.1$"+".2"+)
     PARENTVIDEOSHASH=$(evsieve-helper parent "${DEVNAME}" video usb)
 fi
 BASEFILE="virtual-sindenlightgun-devices.${PARENTHASH}"
@@ -80,6 +82,7 @@ then
 # Rear right               : KEY_1
 # D-pad                    : KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT
 
+    EVPRODUCTID=$(evsieve-decode-virtual-address --reserve-product-id-for-key "/sys${PARENT}")
     nohup evsieve                                      \
             --input "${DEV1}" "${DEV2}" persist=exit   \
             --map key:1                btn:1           \
@@ -88,7 +91,7 @@ then
             --map key:down             btn:6           \
             --map key:left             btn:7           \
             --map key:right            btn:8           \
-            --output name="Sinden lightgun" </dev/null >/dev/null 2>"${LOGFILE}" &
+            --output name="Sinden lightgun" device-id="0000:${EVPRODUCTID}" </dev/null >/dev/null 2>"${LOGFILE}" &
     echo $! > "${PIDFILE}"
 
     # ttyACM
