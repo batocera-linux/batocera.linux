@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Daniel Martin <dmanlfc@gmail.com>
+Date: Fri, 11 Dec 2026 12:00:00 +1000
+Subject: [PATCH] input: singleadc-joypad: allocate all ADC channels
+
+The MCU frame always carries both sticks and both triggers, and
+joypad_spi_check() stores all six, but the channel array was sized by
+amux-count. A board with digital triggers (amux-count = <4>, sticks only)
+then wrote the trigger values past the end of the array on every poll.
+Always allocate all six; amux-count still limits the axes reported.
+
+diff --git a/drivers/input/joystick/singleadc-joypad.c b/drivers/input/joystick/singleadc-joypad.c
+--- a/drivers/input/joystick/singleadc-joypad.c
++++ b/drivers/input/joystick/singleadc-joypad.c
+@@ -1117,7 +1117,8 @@
+ {
+ 	int nbtn;
+ 
+-	joypad->adcs = devm_kcalloc(dev, joypad->amux_count,
++	/* the MCU frame always carries all six channels */
++	joypad->adcs = devm_kcalloc(dev, ADC_CHANNEL_COUNT,
+ 				    sizeof(*joypad->adcs), GFP_KERNEL);
+ 	if (!joypad->adcs)
+ 		return -ENOMEM;

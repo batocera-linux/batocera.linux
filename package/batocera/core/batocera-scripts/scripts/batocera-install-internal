@@ -111,7 +111,7 @@ detect_device() {
     case "$hw_device" in
         SM4450)
             case "$model" in
-                *"RG 55G1"*)
+                *"RG 55G1"*|*"RG 47G1"*)
                     DEVICE="/dev/sda"
                     IS_EMMC=false
                     ;;

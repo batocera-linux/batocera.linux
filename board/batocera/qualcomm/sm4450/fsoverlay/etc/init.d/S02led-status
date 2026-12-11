@@ -5,10 +5,11 @@
 
 export LC_ALL=C
 
-# Only start on the Anbernic RG 55G1
-if [ "$(batocera-model 2>/dev/null)" != "Anbernic_RG_55G1" ]; then
-    exit 0
-fi
+# Only start on the Anbernic RG 55G1 and RG 47G1
+case "$(batocera-model 2>/dev/null)" in
+    Anbernic_RG_55G1|Anbernic_RG_47G1) ;;
+    *) exit 0 ;;
+esac
 
 DAEMON="/usr/bin/battery_led_status"
 PIDFILE="/var/run/battery-led-status.pid"
