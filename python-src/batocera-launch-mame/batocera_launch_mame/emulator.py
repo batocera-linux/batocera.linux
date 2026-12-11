@@ -30,7 +30,12 @@ from batocera_common.paths import BIOS, CONFIGS, ROMS, SAVES, SCREENSHOTS
 from batocera_launch import Command, state_manager
 from batocera_launch.devices.gun import Gun
 from batocera_launch.paths import USER_DECORATIONS
-from batocera_launch_mame_common import MessSystemInfo, get_autorun_command, precalibrate_mame_guns
+from batocera_launch_mame_common import (
+    MessSystemInfo,
+    get_autorun_command,
+    precalibrate_mame_guns,
+    set_up_coin_limit,
+)
 from batocera_launch_mame_common.paths import MAME_BIN_DIR
 
 from .base import MAMEBase
@@ -236,6 +241,9 @@ class MAME(MAMEControllers, MAMEBezels, MAMEBase):
 
         if self.config.get_bool('coindropplugin'):
             plugins_to_load.append('coindrop')
+
+        if set_up_coin_limit(self.config, self.saves_dir / 'plugins'):
+            plugins_to_load.append('coinlimit')
 
         if self.config.get_bool('dataplugin'):
             plugins_to_load.append('data')
