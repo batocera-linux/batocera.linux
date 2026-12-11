@@ -6,10 +6,10 @@ after it fails until the next boot, so the menu can't read or save the model.
 sm8250 commits variables at a reset anyway.
 
 diff --git a/Efi/Qcom.c b/Efi/Qcom.c
-index 5feeeb6..e863a1d 100644
+index 811bd43..0519766 100644
 --- a/Efi/Qcom.c
 +++ b/Efi/Qcom.c
-@@ -291,7 +291,11 @@ BOOLEAN
+@@ -407,7 +407,11 @@ BOOLEAN
  QcomFlushVariables (OUT EFI_STATUS *Status)
  {
    VARIABLE_SERVICES *Services = Open (&mVariableServicesGuid);
@@ -19,26 +19,23 @@ index 5feeeb6..e863a1d 100644
 +    return FALSE;
 +  }
    if (!Services) {
- #ifdef OABL_DEVINFO_SETTINGS
-     *Status = VariablesPersistToDevinfo ();
+     return FALSE;
+   }
 diff --git a/Efi/Qcom.h b/Efi/Qcom.h
-index 5a6a797..02f5a55 100644
+index 17ff61a..df22a27 100644
 --- a/Efi/Qcom.h
 +++ b/Efi/Qcom.h
-@@ -108,10 +108,12 @@ CHAR8 *
- QcomDisplayPanelConfig (VOID);
+@@ -138,8 +138,11 @@ QcomWriteDeviceState (
+ );
  
- // Commits NV variables to storage with FlushVariableNV. On SM8750 a
--// variable that isn't flushed is lost at the next reset; SM8250 flushes on
--// ResetSystem but not on a hard reset. SDM845's XBL has no such protocol,
--// so with OABL_DEVINFO_SETTINGS the variables are packed into devinfo
--// instead. Otherwise FALSE without the protocol.
-+// variable that isn't flushed is lost at the next reset. SM8250 commits them
-+// at a reset, and its FlushVariableNV fails with EFI_DEVICE_ERROR and leaves
-+// every variable call failing until the next boot, so it isn't called there
-+// (FALSE). SDM845's XBL has no such protocol, so with OABL_DEVINFO_SETTINGS
-+// the variables are packed into devinfo instead. Otherwise FALSE without the
-+// protocol.
+ // Commits NV variables to flash with XBL's FlushVariableNV. On SM8750 a
+-// variable change that isn't flushed is lost at the next reset. FALSE
+-// without the protocol (SDM845 has none).
++// variable change that isn't flushed is lost at the next reset. SM8250
++// commits them at a reset, and its FlushVariableNV fails with
++// EFI_DEVICE_ERROR and leaves every variable call failing until the next
++// boot, so it isn't called there (FALSE). FALSE without the protocol
++// (SDM845 has none).
  BOOLEAN
  QcomFlushVariables (OUT EFI_STATUS *Status);
  

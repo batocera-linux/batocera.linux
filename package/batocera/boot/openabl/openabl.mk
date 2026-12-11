@@ -75,6 +75,10 @@ define OPENABL_BUILD_CMDS
 		FEATURES=$(subst $(space),$(comma),$(strip $(OPENABL_FEATURES))) \
 		OUT=build/menu
 	cp $(@D)/build/menu/openabl-menu.efi $(@D)/build/edk2/QcomModulePkg/Prebuilt/OpenAblMenu/
+	# Image tag for firmware updates (Core/AblImage.h), as upstream's Scripts/abl.sh writes it.
+	$(HOST_DIR)/bin/python3 -c 'import sys; sys.stdout.buffer.write(b"OABLIMG1" + b"".join(a.encode().ljust(16, b"\0")[:16] for a in sys.argv[1:]))' \
+		$(call UPPERCASE,$(OPENABL_CHIPSET)) $(OPENABL_VERSION) \
+		> $(@D)/build/edk2/QcomModulePkg/Prebuilt/OpenAblMenu/image-tag.bin
 	cd $(@D)/build/edk2 && $(OPENABL_ENV) \
 		EXTRA_LDFLAGS="-L$(HOST_DIR)/lib -Wl,-rpath,$(HOST_DIR)/lib" bash -c '. ./edksetup.sh --reconfig && \
 		$(MAKE1) all $(OPENABL_PARAMS)'
