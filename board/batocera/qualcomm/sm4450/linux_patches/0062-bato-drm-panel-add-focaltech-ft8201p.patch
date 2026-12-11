@@ -5,9 +5,11 @@ Subject: [PATCH] drm/panel: add FocalTech FT8201P for the Anbernic RG 47G1
 
 The RG 47G1 has a 1280x960 FocalTech FT8201P video mode LCD (touch is the
 same IC, handled by edt-ft5x06 as focaltech,ft8201). There is no upstream
-driver. Init sequence, reset sequence and 60 Hz timings are from the
-stock device tree (qcom,mdss_dsi_ft8201p_960p_video); the last two stock
-commands, sleep-out and display-on, are sent with the DCS helpers.
+driver. Init sequence, reset sequence and timings are from the stock
+device tree (qcom,mdss_dsi_ft8201p_960p_video); the last two stock
+commands, sleep-out and display-on, are sent with the DCS helpers. The
+stock 120/90/60 Hz VFP-based DFPS rates are exposed as modes, 60 Hz
+preferred.
 
 diff --git a/drivers/gpu/drm/panel/Kconfig b/drivers/gpu/drm/panel/Kconfig
 index d2b2497..de56dd5 100644
@@ -237,10 +239,10 @@ index 0000000..c2525f4
 +#endif
 diff --git a/drivers/gpu/drm/panel/panel-focaltech-ft8201p.c b/drivers/gpu/drm/panel/panel-focaltech-ft8201p.c
 new file mode 100644
-index 0000000..9858a67
+index 0000000..5b4b9e1
 --- /dev/null
 +++ b/drivers/gpu/drm/panel/panel-focaltech-ft8201p.c
-@@ -0,0 +1,222 @@
+@@ -0,0 +1,246 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * FocalTech FT8201P 1280x960 DSI video panel (Anbernic RG 47G1).
@@ -258,7 +260,6 @@ index 0000000..9858a67
 +#include <drm/drm_modes.h>
 +#include <drm/drm_of.h>
 +#include <drm/drm_panel.h>
-+#include <drm/drm_probe_helper.h>
 +
 +#include "panel-focaltech-ft8201p-init.h"
 +
@@ -355,26 +356,51 @@ index 0000000..9858a67
 +	return 0;
 +}
 +
-+static const struct drm_display_mode ft8201p_mode = {
-+	/* stock 60 Hz timing; the long front porch is the stock VFP-based DFPS */
-+	.clock = 1314 * 2305 * 60 / 1000,
-+	.hdisplay = 1280,
-+	.hsync_start = 1280 + 14,
-+	.hsync_end = 1280 + 14 + 10,
-+	.htotal = 1280 + 14 + 10 + 10,
-+	.vdisplay = 960,
-+	.vsync_start = 960 + 1285,
-+	.vsync_end = 960 + 1285 + 10,
-+	.vtotal = 960 + 1285 + 10 + 50,
-+	.width_mm = 96,
-+	.height_mm = 72,
-+	.type = DRM_MODE_TYPE_DRIVER | DRM_MODE_TYPE_PREFERRED,
++/* stock DFPS: fixed pixel clock, 60 Hz VFP shortened for 90 and 120 Hz */
++#define FT8201P_MODE(vfp) {					\
++	.clock = 1314 * 2305 * 60 / 1000,			\
++	.hdisplay = 1280,					\
++	.hsync_start = 1280 + 14,				\
++	.hsync_end = 1280 + 14 + 10,				\
++	.htotal = 1280 + 14 + 10 + 10,				\
++	.vdisplay = 960,					\
++	.vsync_start = 960 + (vfp),				\
++	.vsync_end = 960 + (vfp) + 10,				\
++	.vtotal = 960 + (vfp) + 10 + 50,			\
++	.width_mm = 96,						\
++	.height_mm = 72,					\
++}
++
++static const struct drm_display_mode ft8201p_modes[] = {
++	FT8201P_MODE(1285),	/* 60 Hz */
++	FT8201P_MODE(516),	/* 90 Hz */
++	FT8201P_MODE(132),	/* 120 Hz */
 +};
 +
 +static int ft8201p_get_modes(struct drm_panel *panel,
 +			     struct drm_connector *connector)
 +{
-+	return drm_connector_helper_get_modes_fixed(connector, &ft8201p_mode);
++	unsigned int i;
++
++	for (i = 0; i < ARRAY_SIZE(ft8201p_modes); i++) {
++		struct drm_display_mode *mode;
++
++		mode = drm_mode_duplicate(connector->dev, &ft8201p_modes[i]);
++		if (!mode)
++			return -ENOMEM;
++
++		mode->type = DRM_MODE_TYPE_DRIVER;
++		if (i == 0)
++			mode->type |= DRM_MODE_TYPE_PREFERRED;
++
++		drm_mode_set_name(mode);
++		drm_mode_probed_add(connector, mode);
++	}
++
++	connector->display_info.width_mm = ft8201p_modes[0].width_mm;
++	connector->display_info.height_mm = ft8201p_modes[0].height_mm;
++
++	return ARRAY_SIZE(ft8201p_modes);
 +}
 +
 +static enum drm_panel_orientation ft8201p_get_orientation(struct drm_panel *panel)
