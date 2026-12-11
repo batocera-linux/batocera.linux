@@ -23,7 +23,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from batocera_common.dataclasses import cached_dataclass, cached_property
-from batocera_launch_mame_common import precalibrate_mame_guns
+from batocera_launch_mame_common import get_coin_limit, precalibrate_mame_guns
 
 from .base import MAMEBase
 from .command import MAMECommand
@@ -52,6 +52,16 @@ class MAME(MAMEControllers, MAMECommand, MAMEBase):
 
         self.write_cmd_file()
         self.write_controllers_config()
+
+    def set_config(self, custom_config: LibretroConfig, /) -> None:
+        super().set_config(custom_config)
+
+        # The coinlimit plugin tells a coin from a hotkey combination by the buttons
+        # pressed while the coin button is held. RetroArch hides the pad from the core
+        # 5 frames after the hotkey button, often the coin button, goes down: every
+        # combination would insert a coin. Let the core see the pad for 10 seconds.
+        if get_coin_limit(self.config) > 0:
+            custom_config.set('input_hotkey_block_delay', 600)
 
     def set_core_options(self, core_options: LibretroConfig, /) -> None:
         if self.config.core != 'same_cdi':

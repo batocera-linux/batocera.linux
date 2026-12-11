@@ -74,6 +74,12 @@ custom_features:
     choices:
       Enabled: 1
       Disabled (Default): 0
+  coinlimit:
+    group: ADVANCED OPTIONS
+    prompt: COIN LIMIT PLUGIN
+    description: Maximum number of coins per player (or limit × slots for shared-credit boards)
+    preset: sliderauto
+    preset_parameters: 1 100 1
   sharemameart:
     group: ADVANCED OPTIONS
     prompt: SHARE MAME ARTWORK
