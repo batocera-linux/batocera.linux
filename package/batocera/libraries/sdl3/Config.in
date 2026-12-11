@@ -1,6 +1,7 @@
 config BR2_PACKAGE_SDL3
 	bool "sdl3"
 	depends on !BR2_STATIC_LIBS
+	select BR2_PACKAGE_LIBUSB
 	help
 	  Simple DirectMedia Layer 3 - Simple DirectMedia Layer is a
 	  cross-platform development library designed to provide low level
