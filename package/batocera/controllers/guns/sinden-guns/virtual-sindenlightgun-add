@@ -83,6 +83,14 @@ then
 # D-pad                    : KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT
 
     EVPRODUCTID=$(evsieve-decode-virtual-address --reserve-product-id-for-key "/sys${PARENT}")
+
+    # sinden lightguns colors
+    SUFFIXNAME=
+    test "${ID_MODEL_ID}" = "0f38" && SUFFIXNAME=" BLACK"
+    test "${ID_MODEL_ID}" = "0f39" && SUFFIXNAME=" P2" # The PlayerB is meant to be if you order 2 of the same color that you can use a different ID
+    test "${ID_MODEL_ID}" = "0f01" && SUFFIXNAME=" BLUE"
+    test "${ID_MODEL_ID}" = "0f02" && SUFFIXNAME=" RED"
+
     nohup evsieve                                      \
             --input "${DEV1}" "${DEV2}" persist=exit   \
             --map key:1                btn:1           \
@@ -91,7 +99,7 @@ then
             --map key:down             btn:6           \
             --map key:left             btn:7           \
             --map key:right            btn:8           \
-            --output name="Sinden lightgun" device-id="0000:${EVPRODUCTID}" </dev/null >/dev/null 2>"${LOGFILE}" &
+            --output name="Sinden lightgun${SUFFIXNAME}" device-id="0000:${EVPRODUCTID}" </dev/null >/dev/null 2>"${LOGFILE}" &
     echo $! > "${PIDFILE}"
 
     # ttyACM
