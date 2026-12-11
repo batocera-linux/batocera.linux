@@ -1,0 +1,28 @@
+From 542af7c499212cc3b9479c39529d01031f80b675 Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Thu, 4 Jun 2026 11:10:05 +0300
+Subject: [PATCH 23/83] clk: qcom: tcsrcc-sm8650: Add support for Palawan SoC
+
+The Palawan (e.g. SM8635) SoC uses the same SM8650 tcsrcc block without any
+changes.
+
+Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
+---
+ drivers/clk/qcom/tcsrcc-sm8650.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/drivers/clk/qcom/tcsrcc-sm8650.c b/drivers/clk/qcom/tcsrcc-sm8650.c
+index 651e280679..de0a325aae 100644
+--- a/drivers/clk/qcom/tcsrcc-sm8650.c
++++ b/drivers/clk/qcom/tcsrcc-sm8650.c
+@@ -148,6 +148,7 @@ static const struct qcom_cc_desc tcsr_cc_sm8650_desc = {
+ 
+ static const struct of_device_id tcsr_cc_sm8650_match_table[] = {
+ 	{ .compatible = "qcom,milos-tcsr" },
++	{ .compatible = "qcom,palawan-tcsr" },
+ 	{ .compatible = "qcom,sm8650-tcsr" },
+ 	{ }
+ };
+-- 
+2.56.0
+

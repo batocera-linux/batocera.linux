@@ -1,0 +1,28 @@
+From 6c7ff90d58bd425e4c556cbbbeb894c11e3823bb Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Tue, 2 Jun 2026 23:59:11 +0300
+Subject: [PATCH 69/83] dt-bindings: sram: qcom,imem: Document the Palawan
+ compatible
+
+Add compatible for Palawan IMEM.
+
+Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
+---
+ Documentation/devicetree/bindings/sram/qcom,imem.yaml | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/Documentation/devicetree/bindings/sram/qcom,imem.yaml b/Documentation/devicetree/bindings/sram/qcom,imem.yaml
+index b4f082f2af..ad34b797cb 100644
+--- a/Documentation/devicetree/bindings/sram/qcom,imem.yaml
++++ b/Documentation/devicetree/bindings/sram/qcom,imem.yaml
+@@ -22,6 +22,7 @@ properties:
+           - qcom,msm8226-imem
+           - qcom,msm8974-imem
+           - qcom,msm8976-imem
++          - qcom,palawan-imem
+           - qcom,qcs404-imem
+           - qcom,qcs615-imem
+           - qcom,qcs8300-imem
+-- 
+2.56.0
+

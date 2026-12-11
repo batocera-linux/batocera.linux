@@ -1,0 +1,28 @@
+From 0ff72cc17ec40d729790e9c3b5078b6f6c9b3c8c Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Tue, 2 Jun 2026 23:50:54 +0300
+Subject: [PATCH 58/83] dt-bindings: qcom,pdc: Document the Palawan Power
+ Domain Controller
+
+Document the Power Domain Controller on the Qualcomm Palawan SoC.
+
+Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
+---
+ .../devicetree/bindings/interrupt-controller/qcom,pdc.yaml       | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/Documentation/devicetree/bindings/interrupt-controller/qcom,pdc.yaml b/Documentation/devicetree/bindings/interrupt-controller/qcom,pdc.yaml
+index 8162a49d49..18f0c528ec 100644
+--- a/Documentation/devicetree/bindings/interrupt-controller/qcom,pdc.yaml
++++ b/Documentation/devicetree/bindings/interrupt-controller/qcom,pdc.yaml
+@@ -33,6 +33,7 @@ properties:
+           - qcom,maili-pdc
+           - qcom,milos-pdc
+           - qcom,nord-pdc
++          - qcom,palawan-pdc
+           - qcom,qcs615-pdc
+           - qcom,qcs8300-pdc
+           - qcom,qdu1000-pdc
+-- 
+2.56.0
+

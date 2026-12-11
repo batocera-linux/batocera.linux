@@ -1,0 +1,29 @@
+From 5aa2bb6a2e0ea237fdaae6537e05e9a91c97363a Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Fri, 11 Dec 2026 21:08:42 +1000
+Subject: [PATCH 73/83] clk: qcom: gpucc-palawan: sync with peridot
+
+Select the Palawan GCC driver instead of the SM8650 one.
+
+Source: https://github.com/redzrush101/linux peridot/devel
+commit eb90eb64a7ee3e1fa9ef6be8d0e2154d47aec8a7
+---
+ drivers/clk/qcom/Kconfig | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/clk/qcom/Kconfig b/drivers/clk/qcom/Kconfig
+index cc2f6ce757..cdcad1c8cd 100644
+--- a/drivers/clk/qcom/Kconfig
++++ b/drivers/clk/qcom/Kconfig
+@@ -233,7 +233,7 @@ config CLK_PALAWAN_GCC
+ config CLK_PALAWAN_GPUCC
+ 	tristate "Palawan Graphics Clock Controller"
+ 	depends on ARM64 || COMPILE_TEST
+-	select SM_GCC_8650
++	select CLK_PALAWAN_GCC
+ 	help
+ 	  Support for the graphics clock controller on Palawan devices.
+ 	  Say Y if you want to support graphics controller devices and
+-- 
+2.56.0
+

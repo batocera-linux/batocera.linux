@@ -1,0 +1,48 @@
+From 52b5c9ed05da5754fe47431726d8f9dd5d2f1faf Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Fri, 11 Dec 2026 21:10:58 +1000
+Subject: [PATCH 76/83] dt-bindings: clock: qcom: palawan-gcc: sync with
+ peridot
+
+Document the CX power domain.
+
+Source: https://github.com/redzrush101/linux peridot/devel
+commit 4d7e64243702da544ed5ceea00d0cf20451966c5
+---
+ .../devicetree/bindings/clock/qcom,palawan-gcc.yaml         | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/clock/qcom,palawan-gcc.yaml b/Documentation/devicetree/bindings/clock/qcom,palawan-gcc.yaml
+index 82594c635f..80c584b04f 100644
+--- a/Documentation/devicetree/bindings/clock/qcom,palawan-gcc.yaml
++++ b/Documentation/devicetree/bindings/clock/qcom,palawan-gcc.yaml
+@@ -30,6 +30,10 @@ properties:
+       - description: UFS Phy Tx symbol 0 clock source
+       - description: USB3 Phy wrapper pipe clock source
+ 
++  power-domains:
++    items:
++      - description: CX power domain
++
+ required:
+   - compatible
+   - clocks
+@@ -43,6 +47,7 @@ unevaluatedProperties: false
+ examples:
+   - |
+     #include <dt-bindings/clock/qcom,rpmh.h>
++    #include <dt-bindings/power/qcom,rpmhpd.h>
+     clock-controller@100000 {
+       compatible = "qcom,palawan-gcc";
+       reg = <0x00100000 0x1f4200>;
+@@ -54,6 +59,7 @@ examples:
+                <&ufs_mem_phy 1>,
+                <&ufs_mem_phy 2>,
+                <&usb_1_qmpphy>;
++      power-domains = <&rpmhpd RPMHPD_CX>;
+       #clock-cells = <1>;
+       #reset-cells = <1>;
+       #power-domain-cells = <1>;
+-- 
+2.56.0
+

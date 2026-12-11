@@ -1,0 +1,38 @@
+From 0e683a9fd659d28cc3336f2fea995e96e77cf638 Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Tue, 2 Jun 2026 23:51:43 +0300
+Subject: [PATCH 63/83] dt-bindings: phy: qcom,sc8280xp-qmp-ufs-phy: Document
+ the Palawan QMP UFS PHY
+
+Document the QMP UFS PHY compatible for the Palawan Platform. It is fully
+compatible with the PHY implemented in SM8650, so use the SM8650
+compatible as fallback.
+
+Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
+---
+ .../devicetree/bindings/phy/qcom,sc8280xp-qmp-ufs-phy.yaml      | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/phy/qcom,sc8280xp-qmp-ufs-phy.yaml b/Documentation/devicetree/bindings/phy/qcom,sc8280xp-qmp-ufs-phy.yaml
+index 4efe40c0dc..dd3302866e 100644
+--- a/Documentation/devicetree/bindings/phy/qcom,sc8280xp-qmp-ufs-phy.yaml
++++ b/Documentation/devicetree/bindings/phy/qcom,sc8280xp-qmp-ufs-phy.yaml
+@@ -32,6 +32,7 @@ properties:
+           - enum:
+               - qcom,eliza-qmp-ufs-phy
+               - qcom,nord-qmp-ufs-phy
++              - qcom,palawan-qmp-ufs-phy
+           - const: qcom,sm8650-qmp-ufs-phy
+       - items:
+           - enum:
+@@ -112,6 +113,7 @@ allOf:
+               - qcom,hawi-qmp-ufs-phy
+               - qcom,milos-qmp-ufs-phy
+               - qcom,msm8998-qmp-ufs-phy
++              - qcom,palawan-qmp-ufs-phy
+               - qcom,sa8775p-qmp-ufs-phy
+               - qcom,sc7180-qmp-ufs-phy
+               - qcom,sc7280-qmp-ufs-phy
+-- 
+2.56.0
+

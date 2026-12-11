@@ -1,0 +1,29 @@
+From 6d70f8317d725b167b93d5938b4c293fcf66b97a Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Thu, 4 Jun 2026 11:08:43 +0300
+Subject: [PATCH 04/83] dt-bindings: clock: qcom: Document the Palawan RPMH
+ Clock Controller
+
+Add bindings documentation for the Palawan (e.g. SM8635) RPMH Clock
+Controller.
+
+Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
+---
+ Documentation/devicetree/bindings/clock/qcom,rpmhcc.yaml | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/Documentation/devicetree/bindings/clock/qcom,rpmhcc.yaml b/Documentation/devicetree/bindings/clock/qcom,rpmhcc.yaml
+index 2b446aca52..739c440695 100644
+--- a/Documentation/devicetree/bindings/clock/qcom,rpmhcc.yaml
++++ b/Documentation/devicetree/bindings/clock/qcom,rpmhcc.yaml
+@@ -24,6 +24,7 @@ properties:
+           - qcom,kaanapali-rpmh-clk
+           - qcom,milos-rpmh-clk
+           - qcom,nord-rpmh-clk
++          - qcom,palawan-rpmh-clk
+           - qcom,qcs615-rpmh-clk
+           - qcom,qdu1000-rpmh-clk
+           - qcom,sa8775p-rpmh-clk
+-- 
+2.56.0
+

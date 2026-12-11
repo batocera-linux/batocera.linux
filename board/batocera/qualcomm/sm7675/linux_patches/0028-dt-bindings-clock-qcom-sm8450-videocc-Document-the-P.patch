@@ -1,0 +1,38 @@
+From ebc291b022dada756083575d1f3e0ab57859c5aa Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Thu, 4 Jun 2026 11:10:25 +0300
+Subject: [PATCH 28/83] dt-bindings: clock: qcom,sm8450-videocc: Document the
+ Palawan VIDEOCC compatible
+
+Palawan videocc is almost identical to SM8550 and SM8650, but needs slightly
+different frequency table and PLL frequencies. Add a separate qcom,palawan-videocc compatible
+to the existing schema used for SM8550.
+
+Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
+---
+ .../devicetree/bindings/clock/qcom,sm8450-videocc.yaml          | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/clock/qcom,sm8450-videocc.yaml b/Documentation/devicetree/bindings/clock/qcom,sm8450-videocc.yaml
+index 910c6d5672..67ac77e102 100644
+--- a/Documentation/devicetree/bindings/clock/qcom,sm8450-videocc.yaml
++++ b/Documentation/devicetree/bindings/clock/qcom,sm8450-videocc.yaml
+@@ -31,6 +31,7 @@ properties:
+       - qcom,hawi-videocc
+       - qcom,kaanapali-videocc
+       - qcom,maili-videocc
++      - qcom,palawan-videocc
+       - qcom,sm8450-videocc
+       - qcom,sm8475-videocc
+       - qcom,sm8550-videocc
+@@ -72,6 +73,7 @@ allOf:
+           not:
+             contains:
+               enum:
++                - qcom,palawan-videocc
+                 - qcom,sm8475-videocc
+                 - qcom,sm8650-videocc
+     then:
+-- 
+2.56.0
+

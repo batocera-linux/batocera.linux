@@ -1,0 +1,22 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Daniel Martin <dmanlfc@gmail.com>
+Date: Sat, 12 Dec 2026 11:00:00 +1000
+Subject: [PATCH] arm64: dts: qcom: lamma: drop Palawan GPU levels
+
+lamma.dtsi adds its own GPU OPP table on top of palawan.dtsi, which keeps
+Palawan's 1000 and 1100 MHz levels. Lamma's stock table stops at 950 MHz
+and has no RPMh Mx level for them, so the GPU ran at 1100 MHz.
+---
+--- a/arch/arm64/boot/dts/qcom/lamma.dtsi
++++ b/arch/arm64/boot/dts/qcom/lamma.dtsi
+@@ -11,6 +11,10 @@
+ 		compatible = "operating-points-v2-adreno",
+ 			     "operating-points-v2";
+ 
++		/* Batocera - Lamma tops out at 950 MHz, drop Palawan's faster levels */
++		/delete-node/ opp-1000000000;
++		/delete-node/ opp-1100000000;
++
+         opp-255000000 {
+ 			opp-hz = /bits/ 64 <255000000>;
+ 			opp-level = <RPMH_REGULATOR_LEVEL_LOW_SVS_D1>;

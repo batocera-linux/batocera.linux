@@ -1,0 +1,33 @@
+From 734e30edc204f057ad1d2950af2495b70ec8773e Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Thu, 4 Jun 2026 11:10:57 +0300
+Subject: [PATCH 41/83] arm64: dts: qcom: pm7550: add PWM controller
+
+Add the PWM function to the pm7550 dtsi, which is usually used
+to drive RGB leds on platforms using this PMIC.
+
+Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
+---
+ arch/arm64/boot/dts/qcom/pm7550.dtsi | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/pm7550.dtsi b/arch/arm64/boot/dts/qcom/pm7550.dtsi
+index b886c2397f..30014859a1 100644
+--- a/arch/arm64/boot/dts/qcom/pm7550.dtsi
++++ b/arch/arm64/boot/dts/qcom/pm7550.dtsi
+@@ -63,5 +63,12 @@ pm7550_flash: led-controller@ee00 {
+ 			reg = <0xee00>;
+ 			status = "disabled";
+ 		};
++
++		pm7550_pwm: pwm {
++			compatible = "qcom,pm7550-pwm", "qcom,pm8350c-pwm";
++			#pwm-cells = <2>;
++
++			status = "disabled";
++		};
+ 	};
+ };
+-- 
+2.56.0
+

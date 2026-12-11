@@ -1,0 +1,27 @@
+From 9791676d65a04d85ca0e93e7df14b37ddb381a43 Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Tue, 2 Jun 2026 23:51:34 +0300
+Subject: [PATCH 62/83] dt-bindings: net: qcom,ipa: Add Palawan compatible
+
+Add support for the Palawan SoC, which uses IPA v5.2.
+
+Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
+---
+ Documentation/devicetree/bindings/net/qcom,ipa.yaml | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/Documentation/devicetree/bindings/net/qcom,ipa.yaml b/Documentation/devicetree/bindings/net/qcom,ipa.yaml
+index 68ec76fe44..37a8a923eb 100644
+--- a/Documentation/devicetree/bindings/net/qcom,ipa.yaml
++++ b/Documentation/devicetree/bindings/net/qcom,ipa.yaml
+@@ -60,6 +60,7 @@ properties:
+           - const: qcom,sc7180-ipa
+       - items:
+           - enum:
++              - qcom,palawan-ipa
+               - qcom,sm8650-ipa
+           - const: qcom,sm8550-ipa
+ 
+-- 
+2.56.0
+

@@ -1,0 +1,25 @@
+From 9ae373657ede504eb2fc4ae43f0fe3b33be65ce5 Mon Sep 17 00:00:00 2001
+From: Daniel Martin <dmanlfc@gmail.com>
+Date: Fri, 11 Dec 2026 21:12:38 +1000
+Subject: [PATCH 79/83] media: iris: palawan: drop the nonexistent num_comv
+ field
+
+---
+ drivers/media/platform/qcom/iris/iris_platform_palawan.h | 1 -
+ 1 file changed, 1 deletion(-)
+
+diff --git a/drivers/media/platform/qcom/iris/iris_platform_palawan.h b/drivers/media/platform/qcom/iris/iris_platform_palawan.h
+index 4eeb468f47..7de7d78f51 100644
+--- a/drivers/media/platform/qcom/iris/iris_platform_palawan.h
++++ b/drivers/media/platform/qcom/iris/iris_platform_palawan.h
+@@ -16,7 +16,6 @@ static struct platform_inst_caps platform_inst_cap_palawan = {
+ 	.mb_cycles_vpp = 200,
+ 	.mb_cycles_fw = 489583,
+ 	.mb_cycles_fw_vpp = 66234,
+-	.num_comv = 0,
+ 	.max_frame_rate = MAXIMUM_FPS,
+ 	.max_operating_rate = MAXIMUM_FPS,
+ };
+-- 
+2.56.0
+

@@ -1,0 +1,75 @@
+From ca38a1a79ad91f3f7723948b44e8d0e73b8bd243 Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Tue, 2 Jun 2026 23:50:02 +0300
+Subject: [PATCH 37/83] dt-bindings: display/msm: qcom,sm8650-mdss: Document
+ Palawan MDSS
+
+Document Mobile Display SubSystem (MDSS) found on Palawan platofrm.
+
+Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
+---
+ .../display/msm/qcom,sm8650-mdss.yaml         | 21 +++++++++++++++----
+ 1 file changed, 17 insertions(+), 4 deletions(-)
+
+diff --git a/Documentation/devicetree/bindings/display/msm/qcom,sm8650-mdss.yaml b/Documentation/devicetree/bindings/display/msm/qcom,sm8650-mdss.yaml
+index 0f7f795277..cbc944f1d2 100644
+--- a/Documentation/devicetree/bindings/display/msm/qcom,sm8650-mdss.yaml
++++ b/Documentation/devicetree/bindings/display/msm/qcom,sm8650-mdss.yaml
+@@ -17,7 +17,9 @@ $ref: /schemas/display/msm/mdss-common.yaml#
+ 
+ properties:
+   compatible:
+-    const: qcom,sm8650-mdss
++    items:
++      - const: qcom,palawan-mdss
++      - const: qcom,sm8650-mdss
+ 
+   clocks:
+     items:
+@@ -44,14 +46,20 @@ patternProperties:
+     additionalProperties: true
+     properties:
+       compatible:
+-        const: qcom,sm8650-dpu
++        items:
++          - const: qcom,palawan-dpu
++          - const: qcom,sm8650-dpu
+ 
+   "^displayport-controller@[0-9a-f]+$":
+     type: object
+     additionalProperties: true
+     properties:
+       compatible:
+-        const: qcom,sm8650-dp
++        oneOF:
++          - items:
++              - enum:
++                  - qcom,palawan-dp
++          - const: qcom,sm8650-dp
+ 
+   "^dsi@[0-9a-f]+$":
+     type: object
+@@ -59,6 +67,7 @@ patternProperties:
+     properties:
+       compatible:
+         items:
++          - const: qcom,palawan-dsi-ctrl
+           - const: qcom,sm8650-dsi-ctrl
+           - const: qcom,mdss-dsi-ctrl
+ 
+@@ -67,7 +76,11 @@ patternProperties:
+     additionalProperties: true
+     properties:
+       compatible:
+-        const: qcom,sm8650-dsi-phy-4nm
++        oneOF:
++          - items:
++              - enum:
++                  - qcom,palawan-dsi-phy-4nm
++          - const: qcom,sm8650-dsi-phy-4nm
+ 
+ required:
+   - compatible
+-- 
+2.56.0
+

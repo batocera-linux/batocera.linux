@@ -1,0 +1,31 @@
+From 98e9912aae412b027da0756e6887b2f555f41495 Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Tue, 2 Jun 2026 23:49:33 +0300
+Subject: [PATCH 52/83] dt-bindings: display/msm/gmu: Document Adreno 732 and
+ Adreno 735 GMUs
+
+Document the Adreno 735 and Adreno 732 GMUs found on the
+Palawan and Lamma platforms. These GMUs are identical,
+except naming.
+
+Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
+---
+ Documentation/devicetree/bindings/display/msm/gmu.yaml | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/display/msm/gmu.yaml b/Documentation/devicetree/bindings/display/msm/gmu.yaml
+index f22661447e..a34be8f7ab 100644
+--- a/Documentation/devicetree/bindings/display/msm/gmu.yaml
++++ b/Documentation/devicetree/bindings/display/msm/gmu.yaml
+@@ -264,6 +264,8 @@ allOf:
+             enum:
+               - qcom,adreno-gmu-722.0
+               - qcom,adreno-gmu-730.1
++              - qcom,adreno-gmu-732.0
++              - qcom,adreno-gmu-735.0
+               - qcom,adreno-gmu-740.1
+               - qcom,adreno-gmu-750.1
+               - qcom,adreno-gmu-x185.1
+-- 
+2.56.0
+

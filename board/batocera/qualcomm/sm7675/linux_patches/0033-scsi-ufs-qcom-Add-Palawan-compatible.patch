@@ -1,0 +1,29 @@
+From 51cb04b10484291028937999864f42d704d69287 Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Thu, 4 Jun 2026 11:10:35 +0300
+Subject: [PATCH 33/83] scsi: ufs: qcom: Add Palawan compatible
+
+The Palawan's UFS Controller works exact same way as SM8550 and SM8650 do, without any
+changes made to it at all. That's why we add compatible similar to SM8650 and
+SM8550.
+
+Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
+---
+ drivers/ufs/host/ufs-qcom.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/drivers/ufs/host/ufs-qcom.c b/drivers/ufs/host/ufs-qcom.c
+index 08f83d789e..769c7e79e8 100644
+--- a/drivers/ufs/host/ufs-qcom.c
++++ b/drivers/ufs/host/ufs-qcom.c
+@@ -3017,6 +3017,7 @@ static const struct ufs_qcom_drvdata ufs_qcom_sa8255p_drvdata = {
+ static const struct of_device_id ufs_qcom_of_match[] __maybe_unused = {
+ 	{ .compatible = "qcom,ufshc" },
+ 	{ .compatible = "qcom,milos-ufshc", .data = &ufs_qcom_milos_drvdata },
++	{ .compatible = "qcom,palawan-ufshc", .data = &ufs_qcom_sm8550_drvdata },
+ 	{ .compatible = "qcom,sm8550-ufshc", .data = &ufs_qcom_sm8550_drvdata },
+ 	{ .compatible = "qcom,sm8650-ufshc", .data = &ufs_qcom_sm8550_drvdata },
+ 	{ .compatible = "qcom,sa8255p-ufshc", .data = &ufs_qcom_sa8255p_drvdata },
+-- 
+2.56.0
+

@@ -1,0 +1,36 @@
+From 7f2c2348066156bf8bc583e8f10eda272e68a11d Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Tue, 2 Jun 2026 23:48:44 +0300
+Subject: [PATCH 48/83] dt-bindings: cpufreq: qcom-hw: Document Palawan CPUFREQ
+ Hardware
+
+Document the CPUFREQ Hardware on the Palawan SoC.
+
+Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
+---
+ Documentation/devicetree/bindings/cpufreq/cpufreq-qcom-hw.yaml | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/cpufreq/cpufreq-qcom-hw.yaml b/Documentation/devicetree/bindings/cpufreq/cpufreq-qcom-hw.yaml
+index 98eb36bff1..092f9835ea 100644
+--- a/Documentation/devicetree/bindings/cpufreq/cpufreq-qcom-hw.yaml
++++ b/Documentation/devicetree/bindings/cpufreq/cpufreq-qcom-hw.yaml
+@@ -37,6 +37,7 @@ properties:
+           - enum:
+               - qcom,eliza-cpufreq-epss
+               - qcom,milos-cpufreq-epss
++              - qcom,palawan-cpufreq-epss
+               - qcom,qcs8300-cpufreq-epss
+               - qcom,qdu1000-cpufreq-epss
+               - qcom,sa8255p-cpufreq-epss
+@@ -172,6 +173,7 @@ allOf:
+           contains:
+             enum:
+               - qcom,milos-cpufreq-epss
++              - qcom,palawan-cpufreq-epss
+               - qcom,qcs8300-cpufreq-epss
+               - qcom,sc7280-cpufreq-epss
+               - qcom,sm8250-cpufreq-epss
+-- 
+2.56.0
+

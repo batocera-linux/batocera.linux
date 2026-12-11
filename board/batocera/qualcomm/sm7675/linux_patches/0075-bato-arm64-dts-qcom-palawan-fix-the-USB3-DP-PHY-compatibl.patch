@@ -1,0 +1,26 @@
+From bde38cc2ff8959b15e262bf4145bcedd9510aa2b Mon Sep 17 00:00:00 2001
+From: Daniel Martin <dmanlfc@gmail.com>
+Date: Fri, 11 Dec 2026 21:10:42 +1000
+Subject: [PATCH 75/83] arm64: dts: qcom: palawan: fix the USB3/DP PHY
+ compatible
+
+---
+ arch/arm64/boot/dts/qcom/palawan.dtsi | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/palawan.dtsi b/arch/arm64/boot/dts/qcom/palawan.dtsi
+index df8ff6334c..a49fc54e59 100644
+--- a/arch/arm64/boot/dts/qcom/palawan.dtsi
++++ b/arch/arm64/boot/dts/qcom/palawan.dtsi
+@@ -3075,7 +3075,7 @@ usb_1_hsphy: phy@88e3000 {
+ 
+ 		usb_dp_qmpphy: phy@88e8000 {
+ 			compatible = "qcom,palawan-qmp-usb3-dp-phy",
+-				     "qcom,palawan-qmp-usb3-dp-phy",
++				     "qcom,sm8550-qmp-usb3-dp-phy";
+ 			reg = <0 0x088e8000 0 0x3000>;
+ 
+ 			clocks = <&gcc GCC_USB3_PRIM_PHY_AUX_CLK>,
+-- 
+2.56.0
+

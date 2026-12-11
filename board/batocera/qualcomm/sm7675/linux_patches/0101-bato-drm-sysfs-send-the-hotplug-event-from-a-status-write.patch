@@ -1,0 +1,48 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Subject: [PATCH] drm/sysfs: send the hotplug event from a status write
+
+A status write that changes the connector state leaves the event to the
+output poll work, which gives up on a busy mode config lock and retries a
+full poll period (10s) later. Compositors then miss the output for 10s,
+and fbdev can act on the event after the writer dropped DRM master.
+Send it from the write itself.
+
+diff --git a/drivers/gpu/drm/drm_sysfs.c b/drivers/gpu/drm/drm_sysfs.c
+--- a/drivers/gpu/drm/drm_sysfs.c
++++ b/drivers/gpu/drm/drm_sysfs.c
+@@ -23,6 +23,7 @@
+ #include <linux/slab.h>
+ 
+ #include <drm/drm_accel.h>
++#include <drm/drm_client_event.h>
+ #include <drm/drm_connector.h>
+ #include <drm/drm_device.h>
+ #include <drm/drm_file.h>
+@@ -192,6 +193,7 @@
+ 	struct drm_connector *connector = to_drm_connector(device);
+ 	struct drm_device *dev = connector->dev;
+ 	enum drm_connector_force old_force;
++	bool hotplug = false;
+ 	int ret;
+ 
+ 	ret = mutex_lock_interruptible(&dev->mode_config.mutex);
+@@ -219,10 +221,19 @@
+ 		connector->funcs->fill_modes(connector,
+ 					     dev->mode_config.max_width,
+ 					     dev->mode_config.max_height);
++
++		/* the poll work defers this by a full period when the lock is busy */
++		hotplug = dev->mode_config.delayed_event;
++		dev->mode_config.delayed_event = false;
+ 	}
+ 
+ 	mutex_unlock(&dev->mode_config.mutex);
+ 
++	if (hotplug) {
++		drm_sysfs_hotplug_event(dev);
++		drm_client_dev_hotplug(dev);
++	}
++
+ 	return ret ? ret : count;
+ }
+ 

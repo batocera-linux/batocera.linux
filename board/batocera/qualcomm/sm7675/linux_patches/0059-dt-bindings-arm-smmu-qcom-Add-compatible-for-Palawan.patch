@@ -1,0 +1,44 @@
+From 5173aa8cced3657423fd0525eaca1d464c69877a Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Tue, 2 Jun 2026 23:51:03 +0300
+Subject: [PATCH 59/83] dt-bindings: arm-smmu: qcom: Add compatible for Palawan
+ SoC
+
+Qualcomm Palawan SoC implements arm,mmu-500. Document it's compatible.
+
+Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
+---
+ Documentation/devicetree/bindings/iommu/arm,smmu.yaml | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/iommu/arm,smmu.yaml b/Documentation/devicetree/bindings/iommu/arm,smmu.yaml
+index ffa33b7f4a..6e2a5bc278 100644
+--- a/Documentation/devicetree/bindings/iommu/arm,smmu.yaml
++++ b/Documentation/devicetree/bindings/iommu/arm,smmu.yaml
+@@ -43,6 +43,7 @@ properties:
+               - qcom,maili-smmu-500
+               - qcom,milos-smmu-500
+               - qcom,nord-smmu-500
++              - qcom,palawan-smmu-500
+               - qcom,qcm2290-smmu-500
+               - qcom,qcs615-smmu-500
+               - qcom,qcs8300-smmu-500
+@@ -102,6 +103,7 @@ properties:
+               - qcom,hawi-smmu-500
+               - qcom,kaanapali-smmu-500
+               - qcom,milos-smmu-500
++              - qcom,palawan-smmu-500
+               - qcom,qcm2290-smmu-500
+               - qcom,qcs615-smmu-500
+               - qcom,qcs8300-smmu-500
+@@ -546,6 +548,7 @@ allOf:
+           items:
+             - enum:
+                 - qcom,milos-smmu-500
++                - qcom,palawan-smmu-500
+                 - qcom,sar2130p-smmu-500
+                 - qcom,shikra-smmu-500
+                 - qcom,sm8550-smmu-500
+-- 
+2.56.0
+

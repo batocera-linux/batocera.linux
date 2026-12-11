@@ -1,0 +1,84 @@
+From cb8fd5dba97309f00ce3221ca163c1827ff16c12 Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Thu, 4 Jun 2026 11:10:29 +0300
+Subject: [PATCH 31/83] clk: qcom: dispcc-sm8550: Add support for Palawan
+ Display Clock Controller (DISPCC)
+
+The Display Clock Controller (DIPSCC) on Palawan (e.g. SM8635) is very close to the clock
+controller on SM8550 (and SM8650). Reuse existing driver to add support
+for the controller on Palawan.
+
+Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
+---
+ drivers/clk/qcom/Kconfig         |  4 ++--
+ drivers/clk/qcom/dispcc-sm8550.c | 22 +++++++++++++++++++++-
+ 2 files changed, 23 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/clk/qcom/Kconfig b/drivers/clk/qcom/Kconfig
+index 731fa01ace..cc2f6ce757 100644
+--- a/drivers/clk/qcom/Kconfig
++++ b/drivers/clk/qcom/Kconfig
+@@ -1596,11 +1596,11 @@ config SM_DISPCC_8450
+ config SM_DISPCC_8550
+ 	tristate "SM8550 Display Clock Controller"
+ 	depends on ARM64 || COMPILE_TEST
+-	depends on SM_GCC_8550 || SM_GCC_8650 || SAR_GCC_2130P
++	depends on CLK_PALAWAN_GCC || SM_GCC_8550 || SM_GCC_8650 || SAR_GCC_2130P
+ 	default m if ARCH_QCOM
+ 	help
+ 	  Support for the display clock controller on Qualcomm Technologies, Inc
+-	  SAR2130P, SM8550 or SM8650 devices.
++	  Palawan, SAR2130P, SM8550 or SM8650 devices.
+ 	  Say Y if you want to support display devices and functionality such as
+ 	  splash screen.
+ 
+diff --git a/drivers/clk/qcom/dispcc-sm8550.c b/drivers/clk/qcom/dispcc-sm8550.c
+index 418dcea20f..5e19e116ce 100644
+--- a/drivers/clk/qcom/dispcc-sm8550.c
++++ b/drivers/clk/qcom/dispcc-sm8550.c
+@@ -592,6 +592,20 @@ static const struct freq_tbl ftbl_disp_cc_mdss_mdp_clk_src[] = {
+ 	{ }
+ };
+ 
++static const struct freq_tbl ftbl_disp_cc_mdss_mdp_clk_src_palawan[] = {
++  F(19200000, P_BI_TCXO, 1, 0, 0),
++  F(85714286, P_DISP_CC_PLL0_OUT_MAIN, 3, 0, 0),
++  F(100000000, P_DISP_CC_PLL0_OUT_MAIN, 3, 0, 0),
++  F(155000000, P_DISP_CC_PLL0_OUT_MAIN, 3, 0, 0),
++  F(200000000, P_DISP_CC_PLL0_OUT_MAIN, 3, 0, 0),
++  F(342000000, P_DISP_CC_PLL0_OUT_MAIN, 3, 0, 0),
++  F(402000000, P_DISP_CC_PLL0_OUT_MAIN, 3, 0, 0),
++  F(514000000, P_DISP_CC_PLL0_OUT_MAIN, 3, 0, 0),
++  F(600000000, P_DISP_CC_PLL0_OUT_MAIN, 3, 0, 0),
++  { }
++};
++
++
+ static const struct freq_tbl ftbl_disp_cc_mdss_mdp_clk_src_sar2130p[] = {
+ 	F(200000000, P_DISP_CC_PLL0_OUT_MAIN, 3, 0, 0),
+ 	F(325000000, P_DISP_CC_PLL0_OUT_MAIN, 3, 0, 0),
+@@ -1755,6 +1769,7 @@ static const struct qcom_cc_desc disp_cc_sm8550_desc = {
+ };
+ 
+ static const struct of_device_id disp_cc_sm8550_match_table[] = {
++	{ .compatible = "qcom,palawan-dispcc" },
+ 	{ .compatible = "qcom,sar2130p-dispcc" },
+ 	{ .compatible = "qcom,sm8550-dispcc" },
+ 	{ .compatible = "qcom,sm8650-dispcc" },
+@@ -1781,7 +1796,12 @@ static int disp_cc_sm8550_probe(struct platform_device *pdev)
+ 		goto err_put_rpm;
+ 	}
+ 
+-	if (of_device_is_compatible(pdev->dev.of_node, "qcom,sm8650-dispcc")) {
++	if (of_device_is_compatible(pdev->dev.of_node, "qcom,palawan-dispcc")) {
++		lucid_ole_vco[0].max_freq = 2100000000;
++		disp_cc_mdss_mdp_clk_src.freq_tbl = ftbl_disp_cc_mdss_mdp_clk_src_palawan;
++		disp_cc_mdss_dptx1_usb_router_link_intf_clk.clkr.hw.init->parent_hws[0] =
++			&disp_cc_mdss_dptx1_link_div_clk_src.clkr.hw;
++	} else if (of_device_is_compatible(pdev->dev.of_node, "qcom,sm8650-dispcc")) {
+ 		lucid_ole_vco[0].max_freq = 2100000000;
+ 		disp_cc_mdss_mdp_clk_src.freq_tbl = ftbl_disp_cc_mdss_mdp_clk_src_sm8650;
+ 		disp_cc_mdss_dptx1_usb_router_link_intf_clk.clkr.hw.init->parent_hws[0] =
+-- 
+2.56.0
+

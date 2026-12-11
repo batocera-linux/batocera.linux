@@ -1,0 +1,24 @@
+# Anbernic RG DDS default values
+
+# Preferred output
+global.videooutput=DSI-1
+global.videooutput2=DSI-2
+
+# Splash video on the bottom panel, the logo stays on the top
+splash.screen.output=DSI-2
+
+display.position=top-bottom
+
+# declare some screens to shut off when docking
+display.handheld.DSI-1=1
+display.handheld.DSI-2=1
+
+# Rotate DRM for splash
+display.rotate.DSI=1
+
+# Rotate Wayland LabWC
+display.rotate.DSI-1=1
+display.rotate.DSI-2=1
+
+# default suspend on handled boards
+system.suspendmode=suspend

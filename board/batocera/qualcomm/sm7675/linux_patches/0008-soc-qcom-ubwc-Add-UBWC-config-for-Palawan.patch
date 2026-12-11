@@ -1,0 +1,27 @@
+From 3cec5ca6bcb1934c45a9afa730defbb928b26314 Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Thu, 4 Jun 2026 11:08:58 +0300
+Subject: [PATCH 08/83] soc: qcom: ubwc: Add UBWC config for Palawan
+
+The Palawan shares the same UBWC 4.3 config with SM8550 and SM8650.
+
+Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
+---
+ drivers/soc/qcom/ubwc_config.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/drivers/soc/qcom/ubwc_config.c b/drivers/soc/qcom/ubwc_config.c
+index 23901a4c51..f42c37606b 100644
+--- a/drivers/soc/qcom/ubwc_config.c
++++ b/drivers/soc/qcom/ubwc_config.c
+@@ -127,6 +127,7 @@ static const struct of_device_id qcom_ubwc_configs[] __maybe_unused = {
+ 	{ .compatible = "qcom,msm8976", .data = &no_ubwc_data },
+ 	{ .compatible = "qcom,msm8996", .data = &ubwc_1_0_hbb15 },
+ 	{ .compatible = "qcom,msm8998", .data = &ubwc_1_0_hbb15 },
++	{ .compatible = "qcom,palawan", .data = &ubwc_4_0_hbb16, },
+ 	{ .compatible = "qcom,qcm2290", .data = &ubwc_0_0_hbb15, },
+ 	{ .compatible = "qcom,qcm6490", .data = &ubwc_3_1_hbb14, },
+ 	{ .compatible = "qcom,qcs8300", .data = &ubwc_4_0_hbb16, },
+-- 
+2.56.0
+

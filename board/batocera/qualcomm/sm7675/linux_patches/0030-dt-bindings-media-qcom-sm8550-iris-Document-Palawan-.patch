@@ -1,0 +1,37 @@
+From 002b77d3ed9a94cc77e5b61d02a9c9239f68bd75 Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Sun, 7 Jun 2026 20:00:09 +0300
+Subject: [PATCH 30/83] dt-bindings: media: qcom,sm8550-iris: Document Palawan
+ IRIS accelerator
+
+Document the IRIS video decoder and encoder accelerator found in the
+Palawan platform.
+
+Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
+---
+ Documentation/devicetree/bindings/media/qcom,sm8550-iris.yaml | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/media/qcom,sm8550-iris.yaml b/Documentation/devicetree/bindings/media/qcom,sm8550-iris.yaml
+index 0400ca1bff..6df868848b 100644
+--- a/Documentation/devicetree/bindings/media/qcom,sm8550-iris.yaml
++++ b/Documentation/devicetree/bindings/media/qcom,sm8550-iris.yaml
+@@ -23,6 +23,7 @@ properties:
+               - qcom,x1e80100-iris
+           - const: qcom,sm8550-iris
+       - enum:
++          - qcom,palawan-iris
+           - qcom,qcs8300-iris
+           - qcom,sm8550-iris
+           - qcom,sm8650-iris
+@@ -106,6 +107,7 @@ allOf:
+       properties:
+         compatible:
+           enum:
++            - qcom,palawan-iris
+             - qcom,sm8650-iris
+     then:
+       properties:
+-- 
+2.56.0
+
