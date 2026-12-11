@@ -1,0 +1,257 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * Anbernic RG 47G1 (SM4450 "ravelinp")
+ *
+ * Same board design as the RG 55G1, so this file builds on that one and
+ * only overrides where the hardware differs. Hardware data is from the
+ * live device tree of the stock firmware (Ravelin QRD, board-id
+ * <0x1000b 0>, same as the 55G1): a 1280x960 FocalTech FT8201P video mode
+ * LCD with integrated touch on different rails, the fan tach on gpio97,
+ * X/Y and BACK/F10 on swapped GPIOs, L2/R2 as buttons rather than analog
+ * triggers, two more LEDs, and fixed SD rail levels on the PBS switches.
+ */
+
+#include "sm4450-anbernic-rg55g1.dts"
+
+/ {
+	model = "Anbernic RG 47G1";
+	compatible = "anbernic,rg47g1", "qcom,sm4450";
+
+	leds {
+		/* Start / Select lights, the LED core turns them off in suspend */
+		led-3 {
+			gpios = <&tlmm 66 GPIO_ACTIVE_HIGH>;
+			color = <LED_COLOR_ID_BLUE>;
+			function = LED_FUNCTION_INDICATOR;
+			function-enumerator = <1>;
+			default-state = "on";
+		};
+
+		led-4 {
+			gpios = <&tlmm 71 GPIO_ACTIVE_HIGH>;
+			color = <LED_COLOR_ID_BLUE>;
+			function = LED_FUNCTION_INDICATOR;
+			function-enumerator = <2>;
+			default-state = "on";
+		};
+	};
+
+	/* LCD, no negative bias rail */
+	/delete-node/ regulator-panel-avee;
+
+	/*
+	 * The SD rails (L24B power, L28B I/O) are switched on by AOP through
+	 * the PBS triggers; an RPMh enable vote on the LDOs themselves is never
+	 * acked. These give the MMC core the fixed stock levels to work with.
+	 * No 1.8 V on the I/O rail, so the card runs without UHS.
+	 */
+	vreg_sd_vdd: regulator-sd-vdd {
+		compatible = "regulator-fixed";
+		regulator-name = "vreg_sd_vdd";
+		regulator-min-microvolt = <2960000>;
+		regulator-max-microvolt = <2960000>;
+		vin-supply = <&vreg_pbs_sd>;
+	};
+
+	vreg_sd_vio: regulator-sd-vio {
+		compatible = "regulator-fixed";
+		regulator-name = "vreg_sd_vio";
+		regulator-min-microvolt = <2960000>;
+		regulator-max-microvolt = <2960000>;
+		vin-supply = <&vreg_pbs_px2>;
+	};
+
+	vreg_panel_3p3: regulator-panel-3p3 {
+		compatible = "regulator-fixed";
+		regulator-name = "vreg_panel_3p3";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		gpio = <&tlmm 98 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		regulator-boot-on;
+		startup-delay-us = <1000>;
+		pinctrl-0 = <&panel_3p3_en_default>;
+		pinctrl-names = "default";
+	};
+};
+
+&fan {
+	interrupts-extended = <&tlmm 97 IRQ_TYPE_EDGE_FALLING>;
+};
+
+&framebuffer {
+	reg = <0x0 0xb8000000 0x0 0x4b0000>;
+	width = <1280>;
+	height = <960>;
+	stride = <5120>;
+
+	/* keep the panel lit until the DSI panel driver takes over */
+	vdd-supply = <&vreg_panel_3p3>;
+	vddio-supply = <&vreg_panel_1p8>;
+	avdd-supply = <&vreg_panel_avdd>;
+};
+
+&gpio_joypad {
+	pins = "gpio35", "gpio52", "gpio57", "gpio58",
+	       "gpio26", "gpio8", "gpio9", "gpio91",
+	       "gpio33", "gpio47", "gpio60", "gpio27",
+	       "gpio59", "gpio90", "gpio28", "gpio34",
+	       "gpio83", "gpio84";
+};
+
+&i2c1 {
+	touchscreen@38 {
+		compatible = "focaltech,ft8201";
+		touchscreen-size-x = <1280>;
+		touchscreen-size-y = <960>;
+		/delete-property/ touchscreen-inverted-x;
+		/delete-property/ touchscreen-inverted-y;
+	};
+};
+
+&mdss_dsi0 {
+	panel@0 {
+		compatible = "focaltech,ft8201p";
+		vdd-supply = <&vreg_panel_3p3>;
+		/delete-property/ avee-supply;
+		/delete-property/ rotation;
+	};
+};
+
+&panel_1p8_en_default {
+	pins = "gpio107";
+};
+
+&panel_avdd_en_default {
+	pins = "gpio127";
+};
+
+&sdhc_2 {
+	vmmc-supply = <&vreg_sd_vdd>;
+	vqmmc-supply = <&vreg_sd_vio>;
+
+	pinctrl-0 = <&sdc2_default>, <&sdc2_card_det_n>;
+	pinctrl-1 = <&sdc2_sleep>, <&sdc2_card_det_n>;
+	pinctrl-names = "default", "sleep";
+
+	qcom,dll-config = <0x0007642c>;
+	qcom,ddr-config = <0x80040868>;
+
+	operating-points-v2 = <&sdhc2_opp_table>;
+
+	no-mmc;
+	dma-coherent;
+
+	sdhc2_opp_table: opp-table {
+		compatible = "operating-points-v2";
+
+		opp-100000000 {
+			opp-hz = /bits/ 64 <100000000>;
+			required-opps = <&rpmhpd_opp_low_svs>;
+			opp-peak-kBps = <1600000 280000>;
+			opp-avg-kBps = <50000 0>;
+		};
+
+		opp-202000000 {
+			opp-hz = /bits/ 64 <202000000>;
+			required-opps = <&rpmhpd_opp_svs_l1>;
+			opp-peak-kBps = <5600000 1500000>;
+			opp-avg-kBps = <104000 0>;
+		};
+	};
+};
+
+&singleadc_joypad {
+	joypad-name = "Anbernic RG 47G1 Gamepad";
+
+	/* sticks only, the triggers are buttons */
+	amux-count = <4>;
+	/delete-property/ abs_z-p-tuning;
+	/delete-property/ abs_z-n-tuning;
+	/delete-property/ abs_rz-p-tuning;
+	/delete-property/ abs_rz-n-tuning;
+
+	sw5 {
+		gpios = <&tlmm 9 GPIO_ACTIVE_LOW>;
+	};
+
+	sw7 {
+		gpios = <&tlmm 26 GPIO_ACTIVE_LOW>;
+	};
+
+	sw15 {
+		gpios = <&tlmm 34 GPIO_ACTIVE_LOW>;
+	};
+
+	sw16 {
+		gpios = <&tlmm 28 GPIO_ACTIVE_LOW>;
+	};
+
+	sw17 {
+		label = "GPIO BTN-TL2";
+		gpios = <&tlmm 83 GPIO_ACTIVE_LOW>;
+		linux,code = <BTN_TL2>;
+		linux,input-type = <EV_KEY>;
+		debounce-interval = <2>;
+	};
+
+	sw18 {
+		label = "GPIO BTN-TR2";
+		gpios = <&tlmm 84 GPIO_ACTIVE_LOW>;
+		linux,code = <BTN_TR2>;
+		linux,input-type = <EV_KEY>;
+		debounce-interval = <2>;
+	};
+};
+
+&tlmm {
+	/delete-node/ panel-avee-en-default-state;
+
+	panel_3p3_en_default: panel-3p3-en-default-state {
+		pins = "gpio98";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	sdc2_card_det_n: sd-card-det-n-state {
+		pins = "gpio101";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+	};
+
+	sdc2_sleep: sdc2-sleep-state {
+		clk-pins {
+			pins = "sdc2_clk";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		cmd-pins {
+			pins = "sdc2_cmd";
+			drive-strength = <2>;
+			bias-pull-up;
+		};
+
+		data-pins {
+			pins = "sdc2_data";
+			drive-strength = <2>;
+			bias-pull-up;
+		};
+	};
+};
+
+&vreg_panel_1p8 {
+	gpio = <&tlmm 107 GPIO_ACTIVE_HIGH>;
+	vin-supply = <&vreg_l21b_1p8>;
+};
+
+&vreg_panel_avdd {
+	gpio = <&tlmm 127 GPIO_ACTIVE_HIGH>;
+};
+
+&wcd937x {
+	/* stock qcom,msm-mbhc-gnd-swh = <1>: the ground switch is normally open */
+	/delete-property/ qcom,ground-jack-type-normally-closed;
+};
