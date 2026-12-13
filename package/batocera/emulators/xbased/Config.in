@@ -1,0 +1,20 @@
+config BR2_PACKAGE_XBASED
+    bool "xbased"
+    depends on BR2_x86_64 || BR2_aarch64
+    select BR2_PACKAGE_GLSLANG
+    select BR2_PACKAGE_LIBCHDR
+    select BR2_PACKAGE_NV2A_VSH_CPU
+    select BR2_PACKAGE_SDL3
+    select BR2_PACKAGE_SLIRP
+    select BR2_PACKAGE_SPIRV_REFLECT
+    select BR2_PACKAGE_VULKAN_HEADERS
+    select BR2_PACKAGE_VULKAN_LOADER
+    select BR2_PACKAGE_VULKAN_VOLK
+    select BR2_PACKAGE_XXHASH
+    select BR2_PACKAGE_ZLIB
+    select BR2_PACKAGE_ZYDIS
+    select BR2_PACKAGE_BATOCERA_LAUNCH_XBASED if BR2_PACKAGE_BATOCERA_LAUNCH
+    help
+      Original Xbox emulator
+
+      https://github.com/crazyriddler/xbased

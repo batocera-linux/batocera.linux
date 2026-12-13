@@ -58,6 +58,7 @@
 - Lightguns ordered (by emulationstation gun name in menu, by usb syspath, then by event name)
 - Lightguns color attribution when possible (sinden)
 - Xenia Edge 2x and 3x vertical resolution choices (1280x1440 and 1280x2160), lighter upscales than 2x for mid-range GPUs
+- Xbased, a new original Xbox emulator
 - RomM support: libraries can be synced, with roms and metadata transparently downloaded to Batocera. Saves for libretro cores are supported but require at least RomM 5.5 as they're following the channels/snapshots model.
 ### Fixed
 - 8BitDo M30, Pro 2 and other wired controllers for Xbox were taken by the xpad driver instead of xone, losing their LED and profiles

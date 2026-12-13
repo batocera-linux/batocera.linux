@@ -1,0 +1,390 @@
+From 3326cdee8dea86a34805496bda407eee947cd4fc Mon Sep 17 00:00:00 2001
+From: Daniel Martin <dmanlfc@gmail.com>
+Date: Sun, 13 Dec 2026 21:19:38 +1000
+Subject: [PATCH 1/2] cmake: build against the system's libraries
+ (XBASED_SYSTEM_LIBS)
+
+---
+ hw/xbox/hle/pb/pbdraw.c   |  2 +-
+ hw/xbox/hle/shader/uber.c |  2 +-
+ hw/xbox/hle/shader/vsh.c  |  2 +-
+ native/CMakeLists.txt     | 96 +++++++++++++++++++++++----------------
+ native/cmake/hle.cmake    | 70 +++++++++++++++++++---------
+ native/cmake/linux.cmake  | 49 ++++++++++++--------
+ tests/hle/CMakeLists.txt  |  2 +-
+ 7 files changed, 142 insertions(+), 81 deletions(-)
+
+diff --git a/hw/xbox/hle/pb/pbdraw.c b/hw/xbox/hle/pb/pbdraw.c
+index 9740a7e..f9c7b32 100644
+--- a/hw/xbox/hle/pb/pbdraw.c
++++ b/hw/xbox/hle/pb/pbdraw.c
+@@ -27,7 +27,7 @@
+ #include "hw/xbox/hle/shader/ffhw.h"
+ #include "hw/xbox/hle/shader/vsh.h"
+ 
+-#include "subprojects/nv2a_vsh_cpu/src/nv2a_vsh_emulator.h"
++#include "nv2a_vsh_emulator.h"
+ 
+ #define XXH_INLINE_ALL
+ #include "xxhash.h"                     /* span_hash */
+diff --git a/hw/xbox/hle/shader/uber.c b/hw/xbox/hle/shader/uber.c
+index c37c0a4..0d12aa4 100644
+--- a/hw/xbox/hle/shader/uber.c
++++ b/hw/xbox/hle/shader/uber.c
+@@ -17,7 +17,7 @@
+ #include "hw/xbox/hle/shader/ff.h"
+ #include "hw/xbox/hle/shader/ffhw.h"
+ #include "hw/xbox/hle/shader/uber.h"
+-#include "subprojects/nv2a_vsh_cpu/src/nv2a_vsh_disassembler.h"
++#include "nv2a_vsh_disassembler.h"
+ 
+ typedef struct Buf {
+     char *p;
+diff --git a/hw/xbox/hle/shader/vsh.c b/hw/xbox/hle/shader/vsh.c
+index 9bf8bf2..6927e17 100644
+--- a/hw/xbox/hle/shader/vsh.c
++++ b/hw/xbox/hle/shader/vsh.c
+@@ -18,7 +18,7 @@
+ #include <string.h>
+ #include "hw/xbox/hle/shader/ff.h"
+ #include "hw/xbox/hle/shader/vsh.h"
+-#include "subprojects/nv2a_vsh_cpu/src/nv2a_vsh_disassembler.h"
++#include "nv2a_vsh_disassembler.h"
+ 
+ typedef struct Buf {
+     char *p;
+diff --git a/native/CMakeLists.txt b/native/CMakeLists.txt
+index 925fcb6..345fc35 100644
+--- a/native/CMakeLists.txt
++++ b/native/CMakeLists.txt
+@@ -13,6 +13,9 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
+ # ThinLTO for Release builds: the decoder and the renderer ~2% lighter. The
+ # cache keeps relinking after a change to the files changed.
+ option(XBASED_LTO "ThinLTO in Release builds" ON)
++# A distribution's build: every library from the system (NC_DEPS unused) and
++# its shared C++ runtime.
++option(XBASED_SYSTEM_LIBS "build against the system's libraries" OFF)
+ # The dev tools' control of a run (app/win_devctl.c, hw/xbox/hle/vk/devcap.h;
+ # a local tool drives it): off, and never in a release.
+ option(XBASED_DEVCTL "the dev tools' control of a run (not for releases)" OFF)
+@@ -44,41 +47,48 @@ else()
+ endif()
+ include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/hle.cmake")
+ 
+-# libslirp (NC_DEPS/libslirp, 4.7.0, unmodified): the NAT backend's TCP/IP
+-# stack (net/nat.c), on the GLib subset plus net/slirp/glib.h. Its public
+-# header is copied beside the generated version header, so the core's
+-# include path gets only those two.
+-set(NC_SLIRP "${NC_DEPS}/libslirp/src")
+-set(SLIRP_MAJOR_VERSION 4)
+-set(SLIRP_MINOR_VERSION 7)
+-set(SLIRP_MICRO_VERSION 0)
+-set(SLIRP_VERSION_STRING "\"4.7.0\"")
+-configure_file("${NC_SLIRP}/libslirp-version.h.in" "${CMAKE_BINARY_DIR}/slirp/libslirp-version.h" @ONLY)
+-if(WIN32)
+-  # linked statically: no dllimport/dllexport on its functions
+-  file(READ "${NC_SLIRP}/libslirp.h" nc_slirp_h)
+-  string(REPLACE "__declspec(dllexport)" "" nc_slirp_h "${nc_slirp_h}")
+-  string(REPLACE "__declspec(dllimport)" "" nc_slirp_h "${nc_slirp_h}")
+-  file(WRITE "${CMAKE_BINARY_DIR}/slirp/libslirp.h" "${nc_slirp_h}")
++if(XBASED_SYSTEM_LIBS)
++  find_package(PkgConfig REQUIRED)
++  pkg_check_modules(SLIRP REQUIRED IMPORTED_TARGET slirp)
++  add_library(nc_slirp INTERFACE)
++  target_link_libraries(nc_slirp INTERFACE PkgConfig::SLIRP)
+ else()
+-  configure_file("${NC_SLIRP}/libslirp.h" "${CMAKE_BINARY_DIR}/slirp/libslirp.h" COPYONLY)
+-endif()
+-add_library(nc_slirp STATIC
+-  net/slirp/glib.c
+-  "${NC_SLIRP}/arp_table.c" "${NC_SLIRP}/bootp.c" "${NC_SLIRP}/cksum.c" "${NC_SLIRP}/dhcpv6.c"
+-  "${NC_SLIRP}/dnssearch.c" "${NC_SLIRP}/if.c" "${NC_SLIRP}/ip6_icmp.c" "${NC_SLIRP}/ip6_input.c"
+-  "${NC_SLIRP}/ip6_output.c" "${NC_SLIRP}/ip_icmp.c" "${NC_SLIRP}/ip_input.c" "${NC_SLIRP}/ip_output.c"
+-  "${NC_SLIRP}/mbuf.c" "${NC_SLIRP}/misc.c" "${NC_SLIRP}/ncsi.c" "${NC_SLIRP}/ndp_table.c"
+-  "${NC_SLIRP}/sbuf.c" "${NC_SLIRP}/slirp.c" "${NC_SLIRP}/socket.c" "${NC_SLIRP}/state.c"
+-  "${NC_SLIRP}/stream.c" "${NC_SLIRP}/tcp_input.c" "${NC_SLIRP}/tcp_output.c" "${NC_SLIRP}/tcp_subr.c"
+-  "${NC_SLIRP}/tcp_timer.c" "${NC_SLIRP}/tftp.c" "${NC_SLIRP}/udp.c" "${NC_SLIRP}/udp6.c"
+-  "${NC_SLIRP}/util.c" "${NC_SLIRP}/version.c" "${NC_SLIRP}/vmstate.c")
+-target_include_directories(nc_slirp BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/net/slirp" "${NC_REPO}")
+-target_include_directories(nc_slirp PUBLIC "${CMAKE_BINARY_DIR}/slirp")
+-target_link_libraries(nc_slirp PRIVATE nc_glib)
+-target_compile_options(nc_slirp PRIVATE -w)
+-if(NC_LINUX_X64)
+-  target_compile_options(nc_slirp PRIVATE "SHELL:-include signal.h")   # misc.c's
++  # libslirp (NC_DEPS/libslirp, 4.7.0, unmodified): the NAT backend's TCP/IP
++  # stack (net/nat.c), on the GLib subset plus net/slirp/glib.h. Its public
++  # header is copied beside the generated version header, so the core's
++  # include path gets only those two.
++  set(NC_SLIRP "${NC_DEPS}/libslirp/src")
++  set(SLIRP_MAJOR_VERSION 4)
++  set(SLIRP_MINOR_VERSION 7)
++  set(SLIRP_MICRO_VERSION 0)
++  set(SLIRP_VERSION_STRING "\"4.7.0\"")
++  configure_file("${NC_SLIRP}/libslirp-version.h.in" "${CMAKE_BINARY_DIR}/slirp/libslirp-version.h" @ONLY)
++  if(WIN32)
++    # linked statically: no dllimport/dllexport on its functions
++    file(READ "${NC_SLIRP}/libslirp.h" nc_slirp_h)
++    string(REPLACE "__declspec(dllexport)" "" nc_slirp_h "${nc_slirp_h}")
++    string(REPLACE "__declspec(dllimport)" "" nc_slirp_h "${nc_slirp_h}")
++    file(WRITE "${CMAKE_BINARY_DIR}/slirp/libslirp.h" "${nc_slirp_h}")
++  else()
++    configure_file("${NC_SLIRP}/libslirp.h" "${CMAKE_BINARY_DIR}/slirp/libslirp.h" COPYONLY)
++  endif()
++  add_library(nc_slirp STATIC
++    net/slirp/glib.c
++    "${NC_SLIRP}/arp_table.c" "${NC_SLIRP}/bootp.c" "${NC_SLIRP}/cksum.c" "${NC_SLIRP}/dhcpv6.c"
++    "${NC_SLIRP}/dnssearch.c" "${NC_SLIRP}/if.c" "${NC_SLIRP}/ip6_icmp.c" "${NC_SLIRP}/ip6_input.c"
++    "${NC_SLIRP}/ip6_output.c" "${NC_SLIRP}/ip_icmp.c" "${NC_SLIRP}/ip_input.c" "${NC_SLIRP}/ip_output.c"
++    "${NC_SLIRP}/mbuf.c" "${NC_SLIRP}/misc.c" "${NC_SLIRP}/ncsi.c" "${NC_SLIRP}/ndp_table.c"
++    "${NC_SLIRP}/sbuf.c" "${NC_SLIRP}/slirp.c" "${NC_SLIRP}/socket.c" "${NC_SLIRP}/state.c"
++    "${NC_SLIRP}/stream.c" "${NC_SLIRP}/tcp_input.c" "${NC_SLIRP}/tcp_output.c" "${NC_SLIRP}/tcp_subr.c"
++    "${NC_SLIRP}/tcp_timer.c" "${NC_SLIRP}/tftp.c" "${NC_SLIRP}/udp.c" "${NC_SLIRP}/udp6.c"
++    "${NC_SLIRP}/util.c" "${NC_SLIRP}/version.c" "${NC_SLIRP}/vmstate.c")
++  target_include_directories(nc_slirp BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/net/slirp" "${NC_REPO}")
++  target_include_directories(nc_slirp PUBLIC "${CMAKE_BINARY_DIR}/slirp")
++  target_link_libraries(nc_slirp PRIVATE nc_glib)
++  target_compile_options(nc_slirp PRIVATE -w)
++  if(NC_LINUX_X64)
++    target_compile_options(nc_slirp PRIVATE "SHELL:-include signal.h")   # misc.c's
++  endif()
+ endif()
+ 
+ if(NC_LINUX_X64)
+@@ -156,7 +166,7 @@ add_library(xbased_native STATIC
+ )
+ target_include_directories(xbased_native PUBLIC "${NC_REPO}")
+ # xxhash (single header): the savestates' blob store (state/cache.c)
+-target_include_directories(xbased_native PRIVATE "${NC_XXHASH_DIR}")
++target_include_directories(xbased_native PRIVATE ${NC_XXHASH_DIR})
+ # hw/xbox/hle/core/xbe.c here as in the host tests (hle_pure.h: the C library alone)
+ target_compile_definitions(xbased_native PRIVATE HLE_HOST_TEST)
+ target_link_libraries(xbased_native PUBLIC ${NC_CPU_LIB} xbased_hle xbased_apu nc_slirp ${NC_SYS_LIBS} z)
+@@ -166,7 +176,12 @@ target_sources(xbased_native PRIVATE core/chd_image.c core/fold_image.c core/nbd
+ # libchdr (NC_DEPS/libchdr, BSD-3, unmodified): CHD disc images
+ # (core/chd_image.c), with its own LZMA, Zstandard and FLAC decoders and the
+ # system's zlib. Without it, CHD files aren't read.
+-if(EXISTS "${NC_DEPS}/libchdr/CMakeLists.txt")
++if(XBASED_SYSTEM_LIBS)
++  find_package(PkgConfig REQUIRED)
++  pkg_check_modules(CHDR REQUIRED IMPORTED_TARGET libchdr)
++  target_link_libraries(xbased_native PRIVATE PkgConfig::CHDR)
++  target_compile_definitions(xbased_native PRIVATE NC_HAVE_CHD)
++elseif(EXISTS "${NC_DEPS}/libchdr/CMakeLists.txt")
+   set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+   set(WITH_SYSTEM_ZLIB ON CACHE BOOL "" FORCE)
+   set(CHDR_WANT_TESTS OFF CACHE BOOL "" FORCE)
+@@ -239,7 +254,9 @@ target_sources(xbased_native PRIVATE arcade/gdrom.c arcade/des.c arcade/pic.c ar
+                                      arcade/arcstate.c)
+ 
+ target_link_libraries(xbased_hle PUBLIC xbased_native)
+-target_link_libraries(nc_slirp PRIVATE xbased_native)   # nc_log
++if(NOT XBASED_SYSTEM_LIBS)
++  target_link_libraries(nc_slirp PRIVATE xbased_native)   # nc_log
++endif()
+ 
+ # The xbased executable (native/app/win_main.c, cmake/app_win.cmake).
+ include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/app_win.cmake")
+@@ -281,5 +298,8 @@ if(WIN32)
+     nc_win_compat(xbased)
+   endif()
+ elseif(NC_LINUX_X64)
+-  nc_linux_compat(xbased_native xbased_hle xbased_apu nc_glib nc_slirp xbased)
++  nc_linux_compat(xbased_native xbased_hle xbased_apu nc_glib xbased)
++  if(NOT XBASED_SYSTEM_LIBS)
++    nc_linux_compat(nc_slirp)
++  endif()
+ endif()
+diff --git a/native/cmake/hle.cmake b/native/cmake/hle.cmake
+index 8720701..c57ed83 100644
+--- a/native/cmake/hle.cmake
++++ b/native/cmake/hle.cmake
+@@ -5,8 +5,14 @@
+ # Vulkan dependencies come from NC_DEPS (tools/fetch_deps.sh): volk,
+ # glslang, spirv_reflect, Vulkan-Headers, root/subprojects/nv2a_vsh_cpu.
+ 
+-add_library(nc_volk STATIC "${NC_DEPS}/volk/volk.c")
+-target_include_directories(nc_volk PUBLIC "${NC_DEPS}/volk")
++if(XBASED_SYSTEM_LIBS)
++  # volk's install puts volk.c beside volk.h
++  find_path(NC_VOLK_DIR volk.c REQUIRED)
++  add_library(nc_volk STATIC "${NC_VOLK_DIR}/volk.c")
++else()
++  add_library(nc_volk STATIC "${NC_DEPS}/volk/volk.c")
++  target_include_directories(nc_volk PUBLIC "${NC_DEPS}/volk")
++endif()
+ # Khronos' headers (tools/fetch_deps.sh) when there, else the system's
+ if(EXISTS "${NC_DEPS}/Vulkan-Headers/include/vulkan/vulkan.h")
+   target_include_directories(nc_volk BEFORE PUBLIC "${NC_DEPS}/Vulkan-Headers/include")
+@@ -18,24 +24,47 @@ else()
+   target_compile_definitions(nc_volk PUBLIC VK_NO_PROTOTYPES)
+ endif()
+ 
+-add_library(nc_spirv_reflect STATIC "${NC_DEPS}/spirv_reflect/spirv_reflect.c")
+-target_include_directories(nc_spirv_reflect PUBLIC "${NC_DEPS}/spirv_reflect")
++if(XBASED_SYSTEM_LIBS)
++  find_library(NC_SPIRV_REFLECT_LIB spirv-reflect-static REQUIRED)
++  add_library(nc_spirv_reflect INTERFACE)
++  target_link_libraries(nc_spirv_reflect INTERFACE "${NC_SPIRV_REFLECT_LIB}")
++  target_compile_definitions(nc_spirv_reflect INTERFACE SPIRV_REFLECT_USE_SYSTEM_SPIRV_H)
++else()
++  add_library(nc_spirv_reflect STATIC "${NC_DEPS}/spirv_reflect/spirv_reflect.c")
++  target_include_directories(nc_spirv_reflect PUBLIC "${NC_DEPS}/spirv_reflect")
++endif()
+ 
+-set(ENABLE_OPT OFF CACHE BOOL "" FORCE)
+-set(ENABLE_HLSL OFF CACHE BOOL "" FORCE)
+-set(ENABLE_GLSLANG_BINARIES OFF CACHE BOOL "" FORCE)
+-set(ENABLE_SPVREMAPPER OFF CACHE BOOL "" FORCE)
+-set(ENABLE_CTEST OFF CACHE BOOL "" FORCE)
+-set(GLSLANG_TESTS OFF CACHE BOOL "" FORCE)
+-set(GLSLANG_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+-add_subdirectory("${NC_DEPS}/glslang" glslang-build EXCLUDE_FROM_ALL)
++if(XBASED_SYSTEM_LIBS)
++  find_package(glslang REQUIRED CONFIG)
++  set(NC_GLSLANG_LIBS glslang::glslang glslang::SPIRV glslang::glslang-default-resource-limits)
++else()
++  set(ENABLE_OPT OFF CACHE BOOL "" FORCE)
++  set(ENABLE_HLSL OFF CACHE BOOL "" FORCE)
++  set(ENABLE_GLSLANG_BINARIES OFF CACHE BOOL "" FORCE)
++  set(ENABLE_SPVREMAPPER OFF CACHE BOOL "" FORCE)
++  set(ENABLE_CTEST OFF CACHE BOOL "" FORCE)
++  set(GLSLANG_TESTS OFF CACHE BOOL "" FORCE)
++  set(GLSLANG_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
++  add_subdirectory("${NC_DEPS}/glslang" glslang-build EXCLUDE_FROM_ALL)
++  set(NC_GLSLANG_LIBS glslang SPIRV glslang-default-resource-limits)
++  set(NC_GLSLANG_INC "${NC_DEPS}/glslang")
++endif()
+ 
+ set(NC_HLE "${NC_REPO}/hw/xbox/hle")
+ 
+ # The GLib subset the HLE and the APU use.
+ add_library(nc_glib STATIC "${CMAKE_CURRENT_SOURCE_DIR}/compat/glib/glib.c")
+ target_include_directories(nc_glib PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/compat/glib")
+-set(NC_VSH "${NC_DEPS}/root/subprojects/nv2a_vsh_cpu/src")
++if(XBASED_SYSTEM_LIBS)
++  find_path(NC_VSH_INC nv2a_vsh_emulator.h PATH_SUFFIXES nv2a_vsh_cpu REQUIRED)
++  foreach(l nv2a_vsh_emulator nv2a_vsh_cpu nv2a_vsh_disassembler)
++    find_library(NC_LIB_${l} ${l} REQUIRED)
++    list(APPEND NC_VSH_LIBS "${NC_LIB_${l}}")
++  endforeach()
++else()
++  set(NC_VSH "${NC_DEPS}/root/subprojects/nv2a_vsh_cpu/src")
++  set(NC_VSH_INC "${NC_VSH}")
++endif()
+ 
+ # Every HLE GPU source.
+ add_library(xbased_hle STATIC
+@@ -86,20 +115,19 @@ add_library(xbased_hle STATIC
+   ${NC_HLE}/vk/timeline.c
+   ${NC_HLE}/vk/vkdev.c
+   ${NC_HLE}/vk/zread.c
+-  ${NC_VSH}/nv2a_vsh_disassembler.c
+-  ${NC_VSH}/nv2a_vsh_cpu.c
+-  ${NC_VSH}/nv2a_vsh_emulator.c
+-  ${NC_VSH}/nv2a_vsh_emulator_execution_state.c
+   ${CMAKE_CURRENT_SOURCE_DIR}/hle/glue.c
+   ${CMAKE_CURRENT_SOURCE_DIR}/hle/host_native.c
+   ${CMAKE_CURRENT_SOURCE_DIR}/hle/dirty.c
+ )
+-target_include_directories(xbased_hle PUBLIC "${NC_REPO}" "${NC_DEPS}/root" "${NC_DEPS}/glslang")
++if(NOT XBASED_SYSTEM_LIBS)
++  target_sources(xbased_hle PRIVATE ${NC_VSH}/nv2a_vsh_disassembler.c ${NC_VSH}/nv2a_vsh_cpu.c
++                 ${NC_VSH}/nv2a_vsh_emulator.c ${NC_VSH}/nv2a_vsh_emulator_execution_state.c)
++endif()
++target_include_directories(xbased_hle PUBLIC "${NC_REPO}" "${NC_VSH_INC}" ${NC_GLSLANG_INC})
+ # xxhash (single header): pb/pbdraw.c's span hashes
+-target_include_directories(xbased_hle PRIVATE "${NC_XXHASH_DIR}")
++target_include_directories(xbased_hle PRIVATE ${NC_XXHASH_DIR})
+ target_compile_options(xbased_hle PRIVATE -Wno-unused-parameter -Wno-sign-compare)
+-target_link_libraries(xbased_hle PUBLIC nc_glib nc_volk nc_spirv_reflect glslang SPIRV
+-                      glslang-default-resource-limits)
++target_link_libraries(xbased_hle PUBLIC nc_glib nc_volk nc_spirv_reflect ${NC_GLSLANG_LIBS} ${NC_VSH_LIBS})
+ 
+ # The MCPX APU: xemu's device (hw/xbox/mcpx/apu) ported onto the core's own
+ # services (native/dev/apu/apu_base.h).
+diff --git a/native/cmake/linux.cmake b/native/cmake/linux.cmake
+index ab055cd..fdb98ba 100644
+--- a/native/cmake/linux.cmake
++++ b/native/cmake/linux.cmake
+@@ -4,17 +4,24 @@
+ # is built here for the APU's output and the front end.
+ set(NC_DEPS "${CMAKE_CURRENT_LIST_DIR}/../../../deps" CACHE PATH "native core third-party sources")
+ 
+-set(ZYDIS_BUILD_SHARED_LIB OFF CACHE BOOL "" FORCE)
+-set(ZYDIS_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+-set(ZYDIS_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+-set(ZYDIS_BUILD_DOXYGEN OFF CACHE BOOL "" FORCE)
+-set(ZYDIS_BUILD_MAN OFF CACHE BOOL "" FORCE)
+-set(ZYCORE_BUILD_SHARED_LIB OFF CACHE BOOL "" FORCE)
+-add_subdirectory("${NC_DEPS}/zydis" zydis-build EXCLUDE_FROM_ALL)
+ add_library(nc_zydis INTERFACE)
+-target_link_libraries(nc_zydis INTERFACE Zydis)
++if(XBASED_SYSTEM_LIBS)
++  find_package(Zydis REQUIRED CONFIG)
++  target_link_libraries(nc_zydis INTERFACE Zydis::Zydis)
++else()
++  set(ZYDIS_BUILD_SHARED_LIB OFF CACHE BOOL "" FORCE)
++  set(ZYDIS_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
++  set(ZYDIS_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
++  set(ZYDIS_BUILD_DOXYGEN OFF CACHE BOOL "" FORCE)
++  set(ZYDIS_BUILD_MAN OFF CACHE BOOL "" FORCE)
++  set(ZYCORE_BUILD_SHARED_LIB OFF CACHE BOOL "" FORCE)
++  add_subdirectory("${NC_DEPS}/zydis" zydis-build EXCLUDE_FROM_ALL)
++  target_link_libraries(nc_zydis INTERFACE Zydis)
++endif()
+ 
+-set(NC_XXHASH_DIR "${NC_DEPS}/xxhash")
++if(NOT XBASED_SYSTEM_LIBS)
++  set(NC_XXHASH_DIR "${NC_DEPS}/xxhash")
++endif()
+ 
+ # The guest's 4 GiB live at host address 0 (core/vm.c): pointer arithmetic on
+ # that null base is everyday business, no optimization may assume otherwise.
+@@ -23,7 +30,9 @@ add_compile_options(-fno-delete-null-pointer-checks -msse4.1 -mpopcnt -g1 -fPIE)
+ add_compile_definitions(_GNU_SOURCE)
+ add_link_options(-pie)
+ # C++'s runtime inside: the binary asks the system for glibc (and zlib) only
+-add_link_options(-static-libstdc++ -static-libgcc)
++if(NOT XBASED_SYSTEM_LIBS)
++  add_link_options(-static-libstdc++ -static-libgcc)
++endif()
+ set(NC_LINUX_COMPAT_INC "${CMAKE_CURRENT_LIST_DIR}/../compat/linux/include")
+ function(nc_linux_compat)
+   foreach(t ${ARGN})
+@@ -32,11 +41,15 @@ function(nc_linux_compat)
+   endforeach()
+ endfunction()
+ 
+-set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+-set(SDL_STATIC ON CACHE BOOL "" FORCE)
+-set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
+-set(SDL_TESTS OFF CACHE BOOL "" FORCE)
+-set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
+-set(SDL_INSTALL OFF CACHE BOOL "" FORCE)
+-set(SDL_STATIC_PIC ON CACHE BOOL "" FORCE)
+-add_subdirectory("${NC_DEPS}/SDL3" sdl3 EXCLUDE_FROM_ALL)
++if(XBASED_SYSTEM_LIBS)
++  find_package(SDL3 REQUIRED CONFIG)
++else()
++  set(SDL_SHARED OFF CACHE BOOL "" FORCE)
++  set(SDL_STATIC ON CACHE BOOL "" FORCE)
++  set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
++  set(SDL_TESTS OFF CACHE BOOL "" FORCE)
++  set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
++  set(SDL_INSTALL OFF CACHE BOOL "" FORCE)
++  set(SDL_STATIC_PIC ON CACHE BOOL "" FORCE)
++  add_subdirectory("${NC_DEPS}/SDL3" sdl3 EXCLUDE_FROM_ALL)
++endif()
+diff --git a/tests/hle/CMakeLists.txt b/tests/hle/CMakeLists.txt
+index 8e185fe..e7a01ed 100644
+--- a/tests/hle/CMakeLists.txt
++++ b/tests/hle/CMakeLists.txt
+@@ -7,7 +7,7 @@ get_filename_component(REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
+ set(NC_DEPS "D:/tools/native-deps" CACHE PATH "native core third-party sources")
+ 
+ add_compile_definitions(HLE_HOST_TEST=1)
+-include_directories(${REPO_ROOT} ${NC_DEPS}/root ${CMAKE_CURRENT_SOURCE_DIR})
++include_directories(${REPO_ROOT} ${NC_DEPS}/root/subprojects/nv2a_vsh_cpu/src ${CMAKE_CURRENT_SOURCE_DIR})
+ if(NOT MSVC)
+   add_compile_options(-Wall -Wextra -Werror -Wno-unused-parameter
+                       -Wno-unused-function)
