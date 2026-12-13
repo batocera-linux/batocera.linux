@@ -54,6 +54,9 @@
 - RomM PS3 games and DLC install
 - Save state manager for standalone emulators: states are saved, listed and loaded from EmulationStation and the BCC, loading live in game where the emulator allows it (e.g. PCSX2, PPSSPP and Mupen64Plus)
 - Trackball and spinner support in MAME and libretro MAME 2003-Plus, used for games flagged as trackball or spinner games
+- Trackball and spinner configuration menu from es for unknown devices
+- Lightguns ordered (by emulationstation gun name in menu, by usb syspath, then by event name)
+- Lightguns color attribution when possible (sinden)
 - Xenia Edge 2x and 3x vertical resolution choices (1280x1440 and 1280x2160), lighter upscales than 2x for mid-range GPUs
 - RomM support: libraries can be synced, with roms and metadata transparently downloaded to Batocera. Saves for libretro cores are supported but require at least RomM 5.5 as they're following the channels/snapshots model.
 ### Fixed
