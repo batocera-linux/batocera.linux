@@ -1,0 +1,27 @@
+From ed4b7bf630bf97e5365708847336babd379fb09e Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Wed, 3 Jun 2026 00:00:54 +0300
+Subject: [PATCH 70/83] dt-bindings: thermal: qcom-tsens: Add Palawan SoC TSENS
+
+Document the compatible for Qualcomm Palawan SoC TSENS module.
+
+Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
+---
+ Documentation/devicetree/bindings/thermal/qcom-tsens.yaml | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/Documentation/devicetree/bindings/thermal/qcom-tsens.yaml b/Documentation/devicetree/bindings/thermal/qcom-tsens.yaml
+index 5a8f7673e7..a55caea4fe 100644
+--- a/Documentation/devicetree/bindings/thermal/qcom-tsens.yaml
++++ b/Documentation/devicetree/bindings/thermal/qcom-tsens.yaml
+@@ -64,6 +64,7 @@ properties:
+               - qcom,msm8953-tsens
+               - qcom,msm8996-tsens
+               - qcom,msm8998-tsens
++              - qcom,palawan-tsens
+               - qcom,qcm2290-tsens
+               - qcom,qcs8300-tsens
+               - qcom,qcs615-tsens
+-- 
+2.56.0
+

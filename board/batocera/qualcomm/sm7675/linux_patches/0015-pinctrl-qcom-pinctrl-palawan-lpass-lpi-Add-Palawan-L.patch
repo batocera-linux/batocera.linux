@@ -1,0 +1,285 @@
+From 6bd343cee6a1b1fee028aad7faddbb03b8746260 Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Thu, 4 Jun 2026 11:09:37 +0300
+Subject: [PATCH 15/83] pinctrl: qcom: pinctrl-palawan-lpass-lpi: Add Palawan
+ LPASS
+
+Add driver for the pin controller in Low Power Audio SubSystem (LPASS)
+of Qualcomm Palawan SoC.
+
+Notable difference against SM8650 LPASS pin controller:
+1. Lack of next pin mux functions:
+	- qca_swr_clk and qca_swr_data
+	- i2s4_clk, i2s4_ws and i2s4_data
+	- wsa2_swr_clk and wsa2_swr_data
+2. Palawan LPASS pin controller has 19 pins in use, unlike
+SM8650 LPASS pin controller which uses 23 pins.
+
+Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
+---
+ drivers/pinctrl/qcom/Kconfig                  |  10 +
+ drivers/pinctrl/qcom/Makefile                 |   1 +
+ .../pinctrl/qcom/pinctrl-palawan-lpass-lpi.c  | 218 ++++++++++++++++++
+ 3 files changed, 229 insertions(+)
+ create mode 100644 drivers/pinctrl/qcom/pinctrl-palawan-lpass-lpi.c
+
+diff --git a/drivers/pinctrl/qcom/Kconfig b/drivers/pinctrl/qcom/Kconfig
+index 18db350222..db87e5ee96 100644
+--- a/drivers/pinctrl/qcom/Kconfig
++++ b/drivers/pinctrl/qcom/Kconfig
+@@ -72,6 +72,16 @@ config PINCTRL_MILOS_LPASS_LPI
+ 	  (Low Power Island) found on the Qualcomm Technologies Inc Milos
+ 	  platform.
+ 
++config PINCTRL_PALAWAN_LPASS_LPI
++	tristate "Qualcomm Technologies Inc Palawan LPASS LPI pin controller driver"
++	depends on ARM64 || COMPILE_TEST
++	depends on PINCTRL_LPASS_LPI
++	help
++	  This is the pinctrl, pinmux, pinconf and gpiolib driver for the
++	  Qualcomm Technologies Inc LPASS (Low Power Audio SubSystem) LPI
++	  (Low Power Island) found on the Qualcomm Technologies Inc Palawan
++	  platform.
++
+ config PINCTRL_SC7280_LPASS_LPI
+ 	tristate "Qualcomm SC7280 and SM8350 LPASS LPI pin controller driver"
+ 	depends on ARM64 || COMPILE_TEST
+diff --git a/drivers/pinctrl/qcom/Makefile b/drivers/pinctrl/qcom/Makefile
+index 6159c03313..8a20069695 100644
+--- a/drivers/pinctrl/qcom/Makefile
++++ b/drivers/pinctrl/qcom/Makefile
+@@ -31,6 +31,7 @@ obj-$(CONFIG_PINCTRL_MSM8994)   += pinctrl-msm8994.o
+ obj-$(CONFIG_PINCTRL_MSM8996)   += pinctrl-msm8996.o
+ obj-$(CONFIG_PINCTRL_MSM8998)   += pinctrl-msm8998.o
+ obj-$(CONFIG_PINCTRL_PALAWAN) += pinctrl-palawan.o
++obj-$(CONFIG_PINCTRL_PALAWAN_LPASS_LPI) += pinctrl-palawan-lpass-lpi.o
+ obj-$(CONFIG_PINCTRL_QCM2290)	+= pinctrl-qcm2290.o
+ obj-$(CONFIG_PINCTRL_QCS404)	+= pinctrl-qcs404.o
+ obj-$(CONFIG_PINCTRL_QCS615)    += pinctrl-qcs615.o
+diff --git a/drivers/pinctrl/qcom/pinctrl-palawan-lpass-lpi.c b/drivers/pinctrl/qcom/pinctrl-palawan-lpass-lpi.c
+new file mode 100644
+index 0000000000..cb9bc8ee5e
+--- /dev/null
++++ b/drivers/pinctrl/qcom/pinctrl-palawan-lpass-lpi.c
+@@ -0,0 +1,218 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Copyright (c) 2026, Alexandr Zubtsov <devizure@mainlining.org>
++ */
++
++#include <linux/gpio/driver.h>
++#include <linux/module.h>
++#include <linux/platform_device.h>
++#include <linux/pm_clock.h>
++#include <linux/pm_runtime.h>
++
++#include "pinctrl-lpass-lpi.h"
++
++enum lpass_lpi_functions {
++	LPI_MUX_dmic1_clk,
++	LPI_MUX_dmic1_data,
++	LPI_MUX_dmic2_clk,
++	LPI_MUX_dmic2_data,
++	LPI_MUX_dmic3_clk,
++	LPI_MUX_dmic3_data,
++	LPI_MUX_dmic4_clk,
++	LPI_MUX_dmic4_data,
++	LPI_MUX_i2s0_clk,
++	LPI_MUX_i2s0_data,
++	LPI_MUX_i2s0_ws,
++	LPI_MUX_i2s1_clk,
++	LPI_MUX_i2s1_data,
++	LPI_MUX_i2s1_ws,
++	LPI_MUX_i2s2_clk,
++	LPI_MUX_i2s2_data,
++	LPI_MUX_i2s2_ws,
++	LPI_MUX_i2s3_clk,
++	LPI_MUX_i2s3_data,
++	LPI_MUX_i2s3_ws,
++	LPI_MUX_slimbus_clk,
++	LPI_MUX_slimbus_data,
++	LPI_MUX_swr_rx_clk,
++	LPI_MUX_swr_rx_data,
++	LPI_MUX_swr_tx_clk,
++	LPI_MUX_swr_tx_data,
++	LPI_MUX_wsa_swr_clk,
++	LPI_MUX_wsa_swr_data,
++	LPI_MUX_ext_mclk1_a,
++	LPI_MUX_ext_mclk1_b,
++	LPI_MUX_ext_mclk1_c,
++	LPI_MUX_ext_mclk1_d,
++	LPI_MUX_ext_mclk1_e,
++	LPI_MUX_gpio,
++	LPI_MUX__,
++};
++
++static const struct pinctrl_pin_desc palawan_lpi_pins[] = {
++	PINCTRL_PIN(0, "gpio0"),
++	PINCTRL_PIN(1, "gpio1"),
++	PINCTRL_PIN(2, "gpio2"),
++	PINCTRL_PIN(3, "gpio3"),
++	PINCTRL_PIN(4, "gpio4"),
++	PINCTRL_PIN(5, "gpio5"),
++	PINCTRL_PIN(6, "gpio6"),
++	PINCTRL_PIN(7, "gpio7"),
++	PINCTRL_PIN(8, "gpio8"),
++	PINCTRL_PIN(9, "gpio9"),
++	PINCTRL_PIN(10, "gpio10"),
++	PINCTRL_PIN(11, "gpio11"),
++	PINCTRL_PIN(12, "gpio12"),
++	PINCTRL_PIN(13, "gpio13"),
++	PINCTRL_PIN(14, "gpio14"),
++	PINCTRL_PIN(15, "gpio15"),
++	PINCTRL_PIN(16, "gpio16"),
++	PINCTRL_PIN(17, "gpio17"),
++	PINCTRL_PIN(18, "gpio18"),
++	PINCTRL_PIN(19, "gpio19"),
++	PINCTRL_PIN(20, "gpio20"),
++	PINCTRL_PIN(21, "gpio21"),
++	PINCTRL_PIN(22, "gpio22"),
++};
++
++static const char * const gpio_groups[] = {
++	"gpio0", "gpio1", "gpio2", "gpio3", "gpio4", "gpio5", "gpio6", "gpio7",
++	"gpio8", "gpio9", "gpio10", "gpio11", "gpio12", "gpio13", "gpio14",
++	"gpio15", "gpio16", "gpio17", "gpio18", "gpio19", "gpio20", "gpio21",
++	"gpio22",
++};
++
++static const char * const dmic1_clk_groups[] = { "gpio6" };
++static const char * const dmic1_data_groups[] = { "gpio7" };
++static const char * const dmic2_clk_groups[] = { "gpio8" };
++static const char * const dmic2_data_groups[] = { "gpio9" };
++static const char * const dmic3_clk_groups[] = { "gpio12" };
++static const char * const dmic3_data_groups[] = { "gpio13" };
++static const char * const dmic4_clk_groups[] = { "gpio21" };
++static const char * const dmic4_data_groups[] = { "gpio22" };
++static const char * const i2s0_clk_groups[] = { "gpio0" };
++static const char * const i2s0_ws_groups[] = { "gpio1" };
++static const char * const i2s0_data_groups[] = { "gpio2", "gpio3", "gpio4", "gpio5" };
++static const char * const i2s1_clk_groups[] = { "gpio6" };
++static const char * const i2s1_ws_groups[] = { "gpio7" };
++static const char * const i2s1_data_groups[] = { "gpio8", "gpio9" };
++static const char * const i2s2_clk_groups[] = { "gpio10" };
++static const char * const i2s2_ws_groups[] = { "gpio11" };
++static const char * const i2s2_data_groups[] = { "gpio12", "gpio13" };
++static const char * const i2s3_clk_groups[] = { "gpio19" };
++static const char * const i2s3_ws_groups[] = { "gpio20" };
++static const char * const i2s3_data_groups[] = { "gpio21", "gpio22" };
++static const char * const slimbus_clk_groups[] = { "gpio19" };
++static const char * const slimbus_data_groups[] = { "gpio20" };
++static const char * const swr_rx_clk_groups[] = { "gpio3" };
++static const char * const swr_rx_data_groups[] = { "gpio4", "gpio5" };
++static const char * const swr_tx_clk_groups[] = { "gpio0" };
++static const char * const swr_tx_data_groups[] = { "gpio1", "gpio2", "gpio14" };
++static const char * const wsa_swr_clk_groups[] = { "gpio10" };
++static const char * const wsa_swr_data_groups[] = { "gpio11" };
++static const char * const ext_mclk1_a_groups[] = { "gpio13" };
++static const char * const ext_mclk1_b_groups[] = { "gpio9" };
++static const char * const ext_mclk1_c_groups[] = { "gpio5" };
++static const char * const ext_mclk1_d_groups[] = { "gpio14" };
++static const char * const ext_mclk1_e_groups[] = { "gpio22" };
++
++static const struct lpi_pingroup palawan_groups[] = {
++	LPI_PINGROUP(0, 11, swr_tx_clk, i2s0_clk, _, _),
++	LPI_PINGROUP(1, 11, swr_tx_data, i2s0_ws, _, _),
++	LPI_PINGROUP(2, 11, swr_tx_data, i2s0_data, _, _),
++	LPI_PINGROUP(3, 11, swr_rx_clk, i2s0_data, _, _),
++	LPI_PINGROUP(4, 11, swr_rx_data, i2s0_data, _, _),
++	LPI_PINGROUP(5,	11, swr_rx_data, ext_mclk1_c, i2s0_data, _),
++	LPI_PINGROUP(6, 11, dmic1_clk, i2s1_clk, _, _),
++	LPI_PINGROUP(7, 11, dmic1_data, i2s1_ws, _, _),
++	LPI_PINGROUP(8, 11, dmic2_clk, i2s1_data, _, _),
++	LPI_PINGROUP(9, 11, dmic2_data, i2s1_data, ext_mclk1_b, _),
++	LPI_PINGROUP(10, 11, wsa_swr_clk, i2s2_clk, _, _),
++	LPI_PINGROUP(11, 11, wsa_swr_data, i2s2_ws, _, _),
++	LPI_PINGROUP(12, 11, dmic3_clk, i2s2_data, _, _),
++	LPI_PINGROUP(13, 11, dmic3_data, i2s2_data, ext_mclk1_a, _),
++	LPI_PINGROUP(14, 11, swr_tx_data, ext_mclk1_d, _, _),
++	/* gpio15 - gpio18 do not really exist */
++	LPI_PINGROUP(15, 11, _, _, _, _),
++	LPI_PINGROUP(16, 11, _, _, _, _),
++	LPI_PINGROUP(17, 11, _, _, _, _),
++	LPI_PINGROUP(18, 11, _, _, _, _),
++	LPI_PINGROUP(19, 11, i2s3_clk, slimbus_clk, _, _),
++	LPI_PINGROUP(20, 11, i2s3_ws, slimbus_data, _, _),
++	LPI_PINGROUP(21, 11, i2s3_data, dmic4_clk, _, _),
++	LPI_PINGROUP(22, 11, i2s3_data, dmic4_data, ext_mclk1_e, _),
++};
++
++static const struct lpi_function palawan_functions[] = {
++	LPI_FUNCTION(gpio),
++	LPI_FUNCTION(dmic1_clk),
++	LPI_FUNCTION(dmic1_data),
++	LPI_FUNCTION(dmic2_clk),
++	LPI_FUNCTION(dmic2_data),
++	LPI_FUNCTION(dmic3_clk),
++	LPI_FUNCTION(dmic3_data),
++	LPI_FUNCTION(dmic4_clk),
++	LPI_FUNCTION(dmic4_data),
++	LPI_FUNCTION(i2s0_clk),
++	LPI_FUNCTION(i2s0_data),
++	LPI_FUNCTION(i2s0_ws),
++	LPI_FUNCTION(i2s1_clk),
++	LPI_FUNCTION(i2s1_data),
++	LPI_FUNCTION(i2s1_ws),
++	LPI_FUNCTION(i2s2_clk),
++	LPI_FUNCTION(i2s2_data),
++	LPI_FUNCTION(i2s2_ws),
++	LPI_FUNCTION(i2s3_clk),
++	LPI_FUNCTION(i2s3_data),
++	LPI_FUNCTION(i2s3_ws),
++	LPI_FUNCTION(slimbus_clk),
++	LPI_FUNCTION(slimbus_data),
++	LPI_FUNCTION(swr_rx_clk),
++	LPI_FUNCTION(swr_rx_data),
++	LPI_FUNCTION(swr_tx_clk),
++	LPI_FUNCTION(swr_tx_data),
++	LPI_FUNCTION(wsa_swr_clk),
++	LPI_FUNCTION(wsa_swr_data),
++	LPI_FUNCTION(ext_mclk1_a),
++	LPI_FUNCTION(ext_mclk1_b),
++	LPI_FUNCTION(ext_mclk1_c),
++	LPI_FUNCTION(ext_mclk1_d),
++	LPI_FUNCTION(ext_mclk1_e),
++};
++
++static const struct lpi_pinctrl_variant_data palawan_lpi_data = {
++	.pins = palawan_lpi_pins,
++	.npins = ARRAY_SIZE(palawan_lpi_pins),
++	.groups = palawan_groups,
++	.ngroups = ARRAY_SIZE(palawan_groups),
++	.functions = palawan_functions,
++	.nfunctions = ARRAY_SIZE(palawan_functions),
++	.flags = LPI_FLAG_SLEW_RATE_SAME_REG,
++};
++
++static const struct of_device_id lpi_pinctrl_of_match[] = {
++	{
++	       .compatible = "qcom,palawan-lpass-lpi-pinctrl",
++	       .data = &palawan_lpi_data,
++	},
++	{ }
++};
++MODULE_DEVICE_TABLE(of, lpi_pinctrl_of_match);
++
++static const struct dev_pm_ops lpi_pinctrl_pm_ops = {
++	RUNTIME_PM_OPS(pm_clk_suspend, pm_clk_resume, NULL)
++};
++
++static struct platform_driver lpi_pinctrl_driver = {
++	.driver = {
++		.name = "qcom-palawan-lpass-lpi-pinctrl",
++		.of_match_table = lpi_pinctrl_of_match,
++		.pm = pm_ptr(&lpi_pinctrl_pm_ops),
++	},
++	.probe = lpi_pinctrl_probe,
++	.remove = lpi_pinctrl_remove,
++};
++
++module_platform_driver(lpi_pinctrl_driver);
++MODULE_DESCRIPTION("Qualcomm Palawan LPI GPIO pin control driver");
++MODULE_LICENSE("GPL");
+-- 
+2.56.0
+

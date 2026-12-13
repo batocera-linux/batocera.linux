@@ -1,0 +1,30 @@
+From 1ce49f6492a29b15a6e62aceaaefb214777d53db Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Tue, 2 Jun 2026 23:51:12 +0300
+Subject: [PATCH 60/83] dt-bindings: mailbox: qcom: Add IPCC support for
+ Palawan Platform
+
+Document the Inter-Processor Communication Controller on the Qualcomm
+Palawan Platform, which will be used to route interrupts
+across various subsystems found on the SoC.
+
+Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
+---
+ Documentation/devicetree/bindings/mailbox/qcom-ipcc.yaml | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/Documentation/devicetree/bindings/mailbox/qcom-ipcc.yaml b/Documentation/devicetree/bindings/mailbox/qcom-ipcc.yaml
+index a378fe8c71..d92db43366 100644
+--- a/Documentation/devicetree/bindings/mailbox/qcom-ipcc.yaml
++++ b/Documentation/devicetree/bindings/mailbox/qcom-ipcc.yaml
+@@ -31,6 +31,7 @@ properties:
+           - qcom,maili-ipcc
+           - qcom,milos-ipcc
+           - qcom,nord-ipcc
++          - qcom,palawan-ipcc
+           - qcom,qcs8300-ipcc
+           - qcom,qdu1000-ipcc
+           - qcom,sa8255p-ipcc
+-- 
+2.56.0
+

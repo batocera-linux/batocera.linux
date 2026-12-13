@@ -1,0 +1,28 @@
+From 08722fc2476313af7861885d1c011f6310db4136 Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Tue, 2 Jun 2026 23:51:22 +0300
+Subject: [PATCH 61/83] dt-bindings: mmc: sdhci-msm: Add Palawan compatible
+
+Document the compatible string for the SDHCI controller on the
+Palawan platform.
+
+Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
+---
+ Documentation/devicetree/bindings/mmc/qcom,sdhci-msm.yaml | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/Documentation/devicetree/bindings/mmc/qcom,sdhci-msm.yaml b/Documentation/devicetree/bindings/mmc/qcom,sdhci-msm.yaml
+index b3fcc1673c..79f4edb4c9 100644
+--- a/Documentation/devicetree/bindings/mmc/qcom,sdhci-msm.yaml
++++ b/Documentation/devicetree/bindings/mmc/qcom,sdhci-msm.yaml
+@@ -48,6 +48,7 @@ properties:
+               - qcom,ipq9650-sdhci
+               - qcom,kaanapali-sdhci
+               - qcom,milos-sdhci
++              - qcom,palawan-sdhci
+               - qcom,qcm2290-sdhci
+               - qcom,qcs404-sdhci
+               - qcom,qcs615-sdhci
+-- 
+2.56.0
+

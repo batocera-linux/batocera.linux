@@ -1,0 +1,36 @@
+From abcf26688fac15adabbc86767396169a1bb2fd09 Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Thu, 4 Jun 2026 11:08:35 +0300
+Subject: [PATCH 02/83] dt-bindings: arm: qcom,ids: Add SoC IDs for Palawan
+ family
+
+Add the SoC IDs of the 'Palawan' family, namely SM8635, SM8635P, SM7675, SM7675P.
+
+Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
+---
+ include/dt-bindings/arm/qcom,ids.h | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/include/dt-bindings/arm/qcom,ids.h b/include/dt-bindings/arm/qcom,ids.h
+index 2cf433f61d..29e46dc322 100644
+--- a/include/dt-bindings/arm/qcom,ids.h
++++ b/include/dt-bindings/arm/qcom,ids.h
+@@ -282,11 +282,15 @@
+ #define QCOM_ID_IPQ5302			595
+ #define QCOM_ID_QCS8550			603
+ #define QCOM_ID_QCM8550			604
++#define QCOM_ID_SM8635			614
+ #define QCOM_ID_SM8750			618
+ #define QCOM_ID_IPQ5300			624
++#define QCOM_ID_SM7675			632
+ #define QCOM_ID_SM7635			636
+ #define QCOM_ID_SM6650			640
+ #define QCOM_ID_SM6650P			641
++#define QCOM_ID_SM8635P			642
++#define QCOM_ID_SM7675P			643
+ #define QCOM_ID_IPQ5321			650
+ #define QCOM_ID_IPQ5424			651
+ #define QCOM_ID_QCM6690			657
+-- 
+2.56.0
+

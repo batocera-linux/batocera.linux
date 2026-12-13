@@ -1,0 +1,29 @@
+From e0ac0ed6b455fc1b04dceea57448996cd7387d06 Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Tue, 2 Jun 2026 23:50:44 +0300
+Subject: [PATCH 57/83] dt-bindings: interconnect: OSM L3: Add Palawan EPSS L3
+ compatible
+
+Palawan, similarly to SM8650, uses EPSS hardware for L3 scaling.
+Document it.
+
+Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
+---
+ Documentation/devicetree/bindings/interconnect/qcom,osm-l3.yaml | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/Documentation/devicetree/bindings/interconnect/qcom,osm-l3.yaml b/Documentation/devicetree/bindings/interconnect/qcom,osm-l3.yaml
+index 3b8ebe17a9..be2486dd9f 100644
+--- a/Documentation/devicetree/bindings/interconnect/qcom,osm-l3.yaml
++++ b/Documentation/devicetree/bindings/interconnect/qcom,osm-l3.yaml
+@@ -31,6 +31,7 @@ properties:
+       - items:
+           - enum:
+               - qcom,eliza-epss-l3
++              - qcom,palawan-epss-l3
+               - qcom,sa8775p-epss-l3
+               - qcom,sc7280-epss-l3
+               - qcom,sc8280xp-epss-l3
+-- 
+2.56.0
+

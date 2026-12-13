@@ -1,0 +1,28 @@
+From b6d79cb743ec62806ec61c0651c291141c11d041 Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Tue, 2 Jun 2026 23:49:04 +0300
+Subject: [PATCH 49/83] dt-bindings: crypto: qcom,inline-crypto-engine:
+ Document the Palawan ICE
+
+Document the Inline Crypto Engine (ICE) on the Palawan platform.
+
+Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
+---
+ .../devicetree/bindings/crypto/qcom,inline-crypto-engine.yaml    | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/Documentation/devicetree/bindings/crypto/qcom,inline-crypto-engine.yaml b/Documentation/devicetree/bindings/crypto/qcom,inline-crypto-engine.yaml
+index 23bf98c2b9..5241ad8884 100644
+--- a/Documentation/devicetree/bindings/crypto/qcom,inline-crypto-engine.yaml
++++ b/Documentation/devicetree/bindings/crypto/qcom,inline-crypto-engine.yaml
+@@ -19,6 +19,7 @@ properties:
+           - qcom,maili-inline-crypto-engine
+           - qcom,milos-inline-crypto-engine
+           - qcom,nord-inline-crypto-engine
++          - qcom,palawan-inline-crypto-engine
+           - qcom,qcs8300-inline-crypto-engine
+           - qcom,sa8775p-inline-crypto-engine
+           - qcom,sc7180-inline-crypto-engine
+-- 
+2.56.0
+

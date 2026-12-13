@@ -1,0 +1,36 @@
+From 6c3cb418e5d8873079c05dfa1c60d74d9885e859 Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Thu, 4 Jun 2026 11:08:11 +0300
+Subject: [PATCH 01/83] soc: qcom: socinfo: Add SoC IDs for Palawan family
+
+Add the entries for the 'Palawan' family, namely SM8635, SM8635P, SM7675, SM7675P.
+
+Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
+---
+ drivers/soc/qcom/socinfo.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/drivers/soc/qcom/socinfo.c b/drivers/soc/qcom/socinfo.c
+index 1836e226a2..1c6ec5a255 100644
+--- a/drivers/soc/qcom/socinfo.c
++++ b/drivers/soc/qcom/socinfo.c
+@@ -522,12 +522,16 @@ static const struct soc_id soc_id[] = {
+ 	{ qcom_board_id(IPQ5312) },
+ 	{ qcom_board_id(IPQ5302) },
+ 	{ qcom_board_id(QCS8550) },
++	{ qcom_board_id(SM8635)  },
+ 	{ qcom_board_id(QCM8550) },
+ 	{ qcom_board_id(SM8750)  },
+ 	{ qcom_board_id(IPQ5300) },
++	{ qcom_board_id(SM7675)  },
+ 	{ qcom_board_id(SM7635) },
+ 	{ qcom_board_id(SM6650) },
+ 	{ qcom_board_id(SM6650P) },
++	{ qcom_board_id(SM8635P) },
++	{ qcom_board_id(SM7675P) },
+ 	{ qcom_board_id(IPQ5321) },
+ 	{ qcom_board_id(IPQ5424) },
+ 	{ qcom_board_id(QCM6690) },
+-- 
+2.56.0
+

@@ -1,0 +1,28 @@
+From 379cb00521b4e8e5352b2002cf7ee620003ddb00 Mon Sep 17 00:00:00 2001
+From: Daniel Martin <dmanlfc@gmail.com>
+Date: Fri, 11 Dec 2026 21:14:11 +1000
+Subject: [PATCH 82/83] dt-bindings: arm: qcom: document the Lamma QRD board
+
+---
+ Documentation/devicetree/bindings/arm/qcom.yaml | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/arm/qcom.yaml b/Documentation/devicetree/bindings/arm/qcom.yaml
+index d720e5bd8b..1be4f2a127 100644
+--- a/Documentation/devicetree/bindings/arm/qcom.yaml
++++ b/Documentation/devicetree/bindings/arm/qcom.yaml
+@@ -175,6 +175,11 @@ properties:
+               - qcom,kaanapali-qrd
+           - const: qcom,kaanapali
+ 
++      - items:
++          - enum:
++              - qcom,lamma-qrd
++          - const: qcom,lamma
++
+       - items:
+           - enum:
+               - qcom,mahua-crd
+-- 
+2.56.0
+

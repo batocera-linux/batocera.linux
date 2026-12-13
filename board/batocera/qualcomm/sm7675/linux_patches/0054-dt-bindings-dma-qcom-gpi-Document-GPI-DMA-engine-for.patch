@@ -1,0 +1,28 @@
+From bad8cae27425abea6f9bdd6d4bc3f2be1e4d9dd9 Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Tue, 2 Jun 2026 23:50:12 +0300
+Subject: [PATCH 54/83] dt-bindings: dma: qcom,gpi: Document GPI DMA engine for
+ Palawan SoC
+
+Document the GPI DMA engine on the Palawan platform.
+
+Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
+---
+ Documentation/devicetree/bindings/dma/qcom,gpi.yaml | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/Documentation/devicetree/bindings/dma/qcom,gpi.yaml b/Documentation/devicetree/bindings/dma/qcom,gpi.yaml
+index 54dca62322..ab1f2610f0 100644
+--- a/Documentation/devicetree/bindings/dma/qcom,gpi.yaml
++++ b/Documentation/devicetree/bindings/dma/qcom,gpi.yaml
+@@ -29,6 +29,7 @@ properties:
+               - qcom,hawi-gpi-dma
+               - qcom,kaanapali-gpi-dma
+               - qcom,milos-gpi-dma
++              - qcom,palawan-gpi-dma
+               - qcom,qcm2290-gpi-dma
+               - qcom,qcs8300-gpi-dma
+               - qcom,qdu1000-gpi-dma
+-- 
+2.56.0
+

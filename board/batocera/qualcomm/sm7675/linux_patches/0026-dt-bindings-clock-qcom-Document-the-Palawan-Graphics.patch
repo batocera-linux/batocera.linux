@@ -1,0 +1,101 @@
+From c2335736816dcb6239fc87f9828efbeaedcc822c Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Thu, 4 Jun 2026 11:10:16 +0300
+Subject: [PATCH 26/83] dt-bindings: clock: qcom: Document the Palawan Graphics
+ Clock Controller
+
+Add bindings documentation for the Palawan Graphics Clock
+Controller (GPUCC).
+
+Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
+---
+ .../bindings/clock/qcom,sm8450-gpucc.yaml     |  2 +
+ .../dt-bindings/clock/qcom,palawan-gpucc.h    | 56 +++++++++++++++++++
+ 2 files changed, 58 insertions(+)
+ create mode 100644 include/dt-bindings/clock/qcom,palawan-gpucc.h
+
+diff --git a/Documentation/devicetree/bindings/clock/qcom,sm8450-gpucc.yaml b/Documentation/devicetree/bindings/clock/qcom,sm8450-gpucc.yaml
+index 2a2d37c594..761adeb4d3 100644
+--- a/Documentation/devicetree/bindings/clock/qcom,sm8450-gpucc.yaml
++++ b/Documentation/devicetree/bindings/clock/qcom,sm8450-gpucc.yaml
+@@ -20,6 +20,7 @@ description: |
+     include/dt-bindings/clock/qcom,milos-gpucc.h
+     include/dt-bindings/clock/qcom,nord-gpu2cc.h
+     include/dt-bindings/clock/qcom,nord-gpucc.h
++    include/dt-bindings/clock/qcom,palawan-gpucc.h
+     include/dt-bindings/clock/qcom,sar2130p-gpucc.h
+     include/dt-bindings/clock/qcom,sm4450-gpucc.h
+     include/dt-bindings/clock/qcom,sm8450-gpucc.h
+@@ -37,6 +38,7 @@ properties:
+       - qcom,milos-gpucc
+       - qcom,nord-gpu2cc
+       - qcom,nord-gpucc
++      - qcom,palawan-gpucc
+       - qcom,sar2130p-gpucc
+       - qcom,sm4450-gpucc
+       - qcom,sm8450-gpucc
+diff --git a/include/dt-bindings/clock/qcom,palawan-gpucc.h b/include/dt-bindings/clock/qcom,palawan-gpucc.h
+new file mode 100644
+index 0000000000..ca55ef162f
+--- /dev/null
++++ b/include/dt-bindings/clock/qcom,palawan-gpucc.h
+@@ -0,0 +1,56 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++ * Copyright (c) 2023, Qualcomm Innovation Center, Inc. All rights reserved.
++ * Copyright (c) 2026, Alexandr Zubtsov <devizure@mainlining.org>
++ */
++
++#ifndef _DT_BINDINGS_CLK_QCOM_GPU_CC_PALAWAN_H
++#define _DT_BINDINGS_CLK_QCOM_GPU_CC_PALAWAN_H
++
++/* GPU_CC clocks */
++#define GPU_CC_AHB_CLK  					0
++#define GPU_CC_CB_CLK	    				1
++#define GPU_CC_CRC_AHB_CLK	    			2
++#define GPU_CC_CX_ACCU_SHIFT_CLK    		3
++#define GPU_CC_CX_FF_CLK			    	4
++#define GPU_CC_CX_GFX3D_CLK			    	5
++#define GPU_CC_CX_GFX3D_SLV_CLK		    	6
++#define GPU_CC_CX_GMU_CLK			    	7
++#define GPU_CC_CXO_AON_CLK			    	8
++#define GPU_CC_CXO_CLK				    	9
++#define GPU_CC_DEMET_CLK			    	10
++#define GPU_CC_DEMET_DIV_CLK_SRC	    	11
++#define GPU_CC_FF_CLK_SRC			    	12
++#define GPU_CC_FREQ_MEASURE_CLK		    	13
++#define GPU_CC_GMU_CLK_SRC			    	14
++#define GPU_CC_HLOS1_VOTE_GPU_SMMU_CLK  	15
++#define GPU_CC_HUB_AON_CLK			    	16
++#define GPU_CC_HUB_CLK_SRC			    	17
++#define GPU_CC_HUB_CX_INT_CLK		    	18
++#define GPU_CC_MEMNOC_GFX_CLK		    	19
++#define GPU_CC_MND1X_0_GFX3D_CLK		    20
++#define GPU_CC_MND1X_1_GFX3D_CLK		    21
++#define GPU_CC_PLL0					        22
++#define GPU_CC_PLL1					        23
++#define GPU_CC_SLEEP_CLK				    24
++#define GPU_CC_XO_CLK_SRC				    25
++#define GPU_CC_XO_DIV_CLK_SRC			    26
++
++/* GPU_CC resets */
++#define GPU_CC_ACD_BCR			    0
++#define GPU_CC_CB_BCR				1
++#define GPU_CC_CX_BCR				2
++#define GPU_CC_FAST_HUB_BCR         3
++#define GPU_CC_FF_BCR				4
++#define GPU_CC_GFX3D_AON_BCR		5
++#define GPU_CC_GMU_BCR			    6
++#define GPU_CC_GX_BCR				7
++#define GPU_CC_RBCPR_BCR			8
++#define GPU_CC_XO_BCR				9
++#define GPU_CC_GX_ACD_IROOT_BCR     10
++
++/* GDSCs */
++#define GPU_CC_CX_GDSC      0
++#define GPU_CC_GX_GDSC		1
++
++#endif
+-- 
+2.56.0
+

@@ -1,0 +1,387 @@
+From 94bdb7a465dacc43281944adbdb96ff86264abcc Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Fri, 11 Dec 2026 21:12:26 +1000
+Subject: [PATCH 78/83] arm64: dts: qcom: palawan: sync with peridot
+
+Add the swr0/swr1/swr2 SoundWire controllers, keep only the WPSS smp2p
+entries WCN6750 uses, add the UFS OPP table with the LN_BB_CLK3 reference
+clock and the SM8650 UFS PHY fallback, and drop the SM8550 IPA fallback.
+Also add the GCC CX and videocc MXC power domains, the apps_rsc cluster
+power domain, the SM8650 IPA modem tables offset, the two-cell PDC SPMI
+interrupt and the WPSS ready/handover interrupt order.
+
+Source: https://github.com/redzrush101/linux peridot/devel
+commit 8085e9f1827ea3b04a43f08c967826e5399c058d
+---
+ arch/arm64/boot/dts/qcom/palawan.dtsi | 229 +++++++++++++++++++++-----
+ 1 file changed, 186 insertions(+), 43 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/palawan.dtsi b/arch/arm64/boot/dts/qcom/palawan.dtsi
+index a49fc54e59..e321fc67a9 100644
+--- a/arch/arm64/boot/dts/qcom/palawan.dtsi
++++ b/arch/arm64/boot/dts/qcom/palawan.dtsi
+@@ -1118,32 +1118,16 @@ smp2p_wpss_in: slave-kernel {
+ 			#interrupt-cells = <2>;
+ 		};
+ 
+-		smp2p_wlan_1_in: qcom,smp2p-wlan-1-in {
+-			qcom,entry-name = "wlan";
+-			interrupt-controller;
+-			#interrupt-cells = <2>;
+-		};
+-
+-		smp2p_wlan_1_out: qcom,smp2p-wlan-1-out {
++		smp2p_wlan_1_out: wlan-ap-to-wpss {
+ 			qcom,entry-name = "wlan";
+ 			#qcom,smem-state-cells = <1>;
+ 		};
+ 
+-		smp2p_wlan_2_in: qcom,smp2p-wlan-2-in {
+-			qcom,entry-name = "wlan_soc_wake";
++		smp2p_wlan_1_in: wlan-wpss-to-ap {
++			qcom,entry-name = "wlan";
+ 			interrupt-controller;
+ 			#interrupt-cells = <2>;
+ 		};
+-
+-		smp2p_wlan_2_out: qcom,smp2p-wlan-2-out {
+-			qcom,entry-name = "wlan_soc_wake";
+-			#qcom,smem-state-cells = <1>;
+-		};
+-
+-		smp2p_wlan_3_out: qcom,smp2p-wlan-3-out {
+-			qcom,entry-name = "wlan_ep_power_save";
+-			#qcom,smem-state-cells = <1>;
+-		};
+ 	};
+ 
+ 	soc: soc@0 {
+@@ -1167,6 +1151,8 @@ gcc: clock-controller@100000 {
+ 				 <&ufs_mem_phy 2>,
+ 				 <&usb_dp_qmpphy QMP_USB43DP_USB3_PIPE_CLK>;
+ 
++			power-domains = <&rpmhpd RPMHPD_CX>;
++
+ 			#clock-cells = <1>;
+ 			#reset-cells = <1>;
+ 			#power-domain-cells = <1>;
+@@ -2243,7 +2229,7 @@ crypto: crypto@1dfa000 {
+ 		};
+ 
+ 		ufs_mem_phy: phy@1d80000 {
+-			compatible = "qcom,palawan-qmp-ufs-phy";
++			compatible = "qcom,palawan-qmp-ufs-phy", "qcom,sm8650-qmp-ufs-phy";
+ 			reg = <0 0x01d80000 0 0x2000>;
+ 
+ 			clocks = <&rpmhcc RPMH_CXO_CLK>,
+@@ -2274,7 +2260,7 @@ ufs_mem_hc: ufshc@1d84000 {
+ 				 <&gcc GCC_AGGRE_UFS_PHY_AXI_CLK>,
+ 				 <&gcc GCC_UFS_PHY_AHB_CLK>,
+ 				 <&gcc GCC_UFS_PHY_UNIPRO_CORE_CLK>,
+-				 <&tcsr TCSR_UFS_PAD_CLKREF_EN>,
++				 <&rpmhcc RPMH_LN_BB_CLK3>,
+ 				 <&gcc GCC_UFS_PHY_TX_SYMBOL_0_CLK>,
+ 				 <&gcc GCC_UFS_PHY_RX_SYMBOL_0_CLK>,
+ 				 <&gcc GCC_UFS_PHY_RX_SYMBOL_1_CLK>;
+@@ -2287,15 +2273,6 @@ ufs_mem_hc: ufshc@1d84000 {
+ 				      "rx_lane0_sync_clk",
+ 				      "rx_lane1_sync_clk";
+ 
+-			freq-table-hz = <100000000 403000000>,
+-					<0 0>,
+-					<0 0>,
+-					<100000000 403000000>,
+-					<100000000 403000000>,
+-					<0 0>,
+-					<0 0>,
+-					<0 0>;
+-
+ 			resets = <&gcc GCC_UFS_PHY_BCR>;
+ 			reset-names = "rst";
+ 
+@@ -2309,6 +2286,8 @@ &mc_virt SLAVE_EBI1 QCOM_ICC_TAG_ALWAYS>,
+ 			power-domains = <&gcc UFS_PHY_GDSC>;
+ 			required-opps = <&rpmhpd_opp_nom>;
+ 
++			operating-points-v2 = <&ufs_opp_table>;
++
+ 			iommus = <&apps_smmu 0x60 0>;
+ 
+ 			dma-coherent;
+@@ -2322,6 +2301,46 @@ &mc_virt SLAVE_EBI1 QCOM_ICC_TAG_ALWAYS>,
+ 			#reset-cells = <1>;
+ 
+ 			status = "disabled";
++
++			ufs_opp_table: opp-table {
++				compatible = "operating-points-v2";
++
++				opp-100000000 {
++					opp-hz = /bits/ 64 <100000000>,
++						 /bits/ 64 <0>,
++						 /bits/ 64 <0>,
++						 /bits/ 64 <100000000>,
++						 /bits/ 64 <0>,
++						 /bits/ 64 <0>,
++						 /bits/ 64 <0>,
++						 /bits/ 64 <0>;
++					required-opps = <&rpmhpd_opp_low_svs>;
++				};
++
++				opp-201500000 {
++					opp-hz = /bits/ 64 <201500000>,
++						 /bits/ 64 <0>,
++						 /bits/ 64 <0>,
++						 /bits/ 64 <201500000>,
++						 /bits/ 64 <0>,
++						 /bits/ 64 <0>,
++						 /bits/ 64 <0>,
++						 /bits/ 64 <0>;
++					required-opps = <&rpmhpd_opp_svs>;
++				};
++
++				opp-403000000 {
++					opp-hz = /bits/ 64 <403000000>,
++						 /bits/ 64 <0>,
++						 /bits/ 64 <0>,
++						 /bits/ 64 <403000000>,
++						 /bits/ 64 <0>,
++						 /bits/ 64 <0>,
++						 /bits/ 64 <0>,
++						 /bits/ 64 <0>;
++					required-opps = <&rpmhpd_opp_nom>;
++				};
++			};
+ 		};
+ 
+ 		ice: crypto@1d88000 {
+@@ -2562,7 +2581,7 @@ adreno_smmu: iommu@3da0000 {
+ 		};
+ 
+ 		ipa: ipa@3f40000 {
+-			compatible = "qcom,palawan-ipa", "qcom,sm8550-ipa";
++			compatible = "qcom,palawan-ipa";
+ 
+ 			iommus = <&apps_smmu 0x4a0 0x0>,
+ 				<&apps_smmu 0x4a2 0x0>;
+@@ -2600,6 +2619,9 @@ &mc_virt SLAVE_EBI1 QCOM_ICC_TAG_ALWAYS>,
+ 					"ipa-clock-enabled";
+ 
+ 			sram = <&ipa_modem_tables>;
++			memory-region = <&ipa_fw_mem>;
++
++			qcom,gsi-loader = "self";
+ 
+ 			status = "disabled";
+ 		};
+@@ -2821,6 +2843,46 @@ lpass_rxmacro: codec@6ac0000 {
+ 			#sound-dai-cells = <1>;
+ 		};
+ 
++		swr1: soundwire@6ad0000 {
++			compatible = "qcom,soundwire-v2.0.0";
++			reg = <0 0x06ad0000 0 0x10000>;
++			interrupts = <GIC_SPI 155 IRQ_TYPE_LEVEL_HIGH 0>;
++			clocks = <&lpass_rxmacro>;
++			clock-names = "iface";
++			label = "RX";
++
++			pinctrl-0 = <&rx_swr_active>;
++			pinctrl-names = "default";
++
++			qcom,din-ports = <1>;
++			qcom,dout-ports = <11>;
++
++			qcom,ports-sinterval = /bits/ 16 <0x03 0x1f 0x1f 0x07 0x03 0xff
++							  0xff 0x31 0xff 0xff 0xff 0xff>;
++			qcom,ports-offset1 = /bits/ 8 <0x00 0x00 0x0b 0x09 0x01 0xff
++						       0xff 0x00 0xff 0xff 0xff 0xff>;
++			qcom,ports-offset2 = /bits/ 8 <0x00 0x00 0x0b 0x00 0x00 0xff
++						       0xff 0x00 0xff 0xff 0xff 0xff>;
++			qcom,ports-hstart = /bits/ 8 <0xff 0x03 0xff 0xff 0xff 0xff
++						      0xff 0x00 0xff 0xff 0xff 0xff>;
++			qcom,ports-hstop = /bits/ 8 <0xff 0x06 0xff 0xff 0xff 0xff
++						     0xff 0x0f 0xff 0xff 0xff 0xff>;
++			qcom,ports-word-length = /bits/ 8 <0x01 0x07 0x04 0xff 0xff 0xff
++							   0xff 0x18 0xff 0xff 0xff 0xff>;
++			qcom,ports-block-pack-mode = /bits/ 8 <0xff 0x00 0x01 0xff 0xff 0xff
++							       0xff 0x01 0xff 0xff 0xff 0xff>;
++			qcom,ports-block-group-count = /bits/ 8 <0xff 0xff 0xff 0x01 0x03 0xff
++								 0xff 0x00 0xff 0xff 0xff 0xff>;
++			qcom,ports-lane-control = /bits/ 8 <0x01 0x00 0x00 0x00 0x00 0xff
++							    0xff 0x01 0xff 0xff 0xff 0xff>;
++
++			#address-cells = <2>;
++			#size-cells = <0>;
++			#sound-dai-cells = <1>;
++
++			status = "disabled";
++		};
++
+ 		lpass_txmacro: codec@6ae0000 {
+ 			compatible = "qcom,palawan-lpass-tx-macro", "qcom,sm8550-lpass-tx-macro";
+ 			reg = <0 0x06ae0000 0 0x1000>;
+@@ -2855,6 +2917,88 @@ lpass_wsamacro: codec@6b00000 {
+ 			#sound-dai-cells = <1>;
+ 		};
+ 
++		swr0: soundwire@6b10000 {
++			compatible = "qcom,soundwire-v2.0.0";
++			reg = <0 0x06b10000 0 0x10000>;
++			interrupts = <GIC_SPI 170 IRQ_TYPE_LEVEL_HIGH 0>;
++			clocks = <&lpass_wsamacro>;
++			clock-names = "iface";
++			label = "WSA";
++
++			pinctrl-0 = <&wsa_swr_active>;
++			pinctrl-names = "default";
++
++			qcom,din-ports = <4>;
++			qcom,dout-ports = <9>;
++
++			qcom,ports-sinterval = /bits/ 16 <0x07 0x1f 0x3f 0x07 0x1f 0x3f
++							  0x18f 0xff 0xff 0x0f 0x0f 0xff
++							  0x31f>;
++			qcom,ports-offset1 = /bits/ 8 <0x01 0x03 0x05 0x02 0x04 0x15
++						       0x00 0xff 0xff 0x06 0x0d 0xff
++						       0x00>;
++			qcom,ports-offset2 = /bits/ 8 <0xff 0x07 0x1f 0xff 0x07 0x1f
++						       0xff 0xff 0xff 0xff 0xff 0xff
++						       0xff>;
++			qcom,ports-hstart = /bits/ 8 <0xff 0xff 0xff 0xff 0xff 0xff
++						      0x08 0xff 0xff 0xff 0xff 0xff
++						      0x0f>;
++			qcom,ports-hstop = /bits/ 8 <0xff 0xff 0xff 0xff 0xff 0xff
++						     0x08 0xff 0xff 0xff 0xff 0xff
++						     0x0f>;
++			qcom,ports-word-length = /bits/ 8 <0xff 0xff 0xff 0xff 0xff 0xff
++							   0x08 0xff 0xff 0xff 0xff 0xff
++							   0x18>;
++			qcom,ports-block-pack-mode = /bits/ 8 <0x00 0x01 0x01 0x00 0x01 0x01
++							       0x00 0x00 0x00 0x01 0x01 0x00
++							       0x00>;
++			qcom,ports-block-group-count = /bits/ 8 <0xff 0xff 0xff 0xff 0xff 0xff
++								 0xff 0xff 0xff 0xff 0xff 0xff
++								 0xff>;
++			qcom,ports-lane-control = /bits/ 8 <0xff 0xff 0xff 0xff 0xff 0xff
++							    0xff 0xff 0xff 0xff 0xff 0xff
++							    0xff>;
++
++			#address-cells = <2>;
++			#size-cells = <0>;
++			#sound-dai-cells = <1>;
++
++			status = "disabled";
++		};
++
++		swr2: soundwire@6d30000 {
++			compatible = "qcom,soundwire-v2.0.0";
++			reg = <0 0x06d30000 0 0x10000>;
++			interrupts = <GIC_SPI 496 IRQ_TYPE_LEVEL_HIGH 0>,
++				     <GIC_SPI 520 IRQ_TYPE_LEVEL_HIGH 0>;
++			interrupt-names = "core", "wakeup";
++			clocks = <&lpass_txmacro>;
++			clock-names = "iface";
++			label = "TX";
++
++			pinctrl-0 = <&tx_swr_active>;
++			pinctrl-names = "default";
++
++			qcom,din-ports = <4>;
++			qcom,dout-ports = <1>;
++
++			qcom,ports-sinterval-low = /bits/ 8 <0x00 0x01 0x01 0x03 0x03>;
++			qcom,ports-offset1 = /bits/ 8 <0x00 0x00 0x00 0x01 0x01>;
++			qcom,ports-offset2 = /bits/ 8 <0x00 0x00 0x00 0x00 0x00>;
++			qcom,ports-hstart = /bits/ 8 <0xff 0xff 0xff 0xff 0xff>;
++			qcom,ports-hstop = /bits/ 8 <0xff 0xff 0xff 0xff 0xff>;
++			qcom,ports-word-length = /bits/ 8 <0xff 0xff 0xff 0xff 0xff>;
++			qcom,ports-block-pack-mode = /bits/ 8 <0xff 0xff 0xff 0xff 0xff>;
++			qcom,ports-block-group-count = /bits/ 8 <0xff 0xff 0xff 0xff 0xff>;
++			qcom,ports-lane-control = /bits/ 8 <0xff 0x01 0x02 0x00 0x00>;
++
++			#address-cells = <2>;
++			#size-cells = <0>;
++			#sound-dai-cells = <1>;
++
++			status = "disabled";
++		};
++
+ 		lpass_vamacro: codec@6d44000 {
+ 			compatible = "qcom,palawan-lpass-va-macro", "qcom,sm8550-lpass-va-macro";
+ 			reg = <0 0x06d44000 0 0x1000>;
+@@ -3319,7 +3463,8 @@ videocc: clock-controller@aaf0000 {
+ 			reg = <0 0x0aaf0000 0 0x10000>;
+ 			clocks = <&bi_tcxo_div2>,
+ 				 <&gcc GCC_VIDEO_AHB_CLK>;
+-			power-domains = <&rpmhpd RPMHPD_MMCX>;
++			power-domains = <&rpmhpd RPMHPD_MMCX>,
++					<&rpmhpd RPMHPD_MXC>;
+ 			#clock-cells = <1>;
+ 			#reset-cells = <1>;
+ 			#power-domain-cells = <1>;
+@@ -3838,7 +3983,7 @@ spmi_bus: spmi@c400000 {
+ 				    "intr",
+ 				    "cnfg";
+ 
+-			interrupts-extended = <&pdc 1 IRQ_TYPE_LEVEL_HIGH 0>;
++			interrupts-extended = <&pdc 1 IRQ_TYPE_LEVEL_HIGH>;
+ 			interrupt-names = "periph_irq";
+ 
+ 			qcom,ee = <0>;
+@@ -4311,8 +4456,8 @@ sram@14680000 {
+ 
+ 			ranges = <0 0 0x14680000 0x2c000>;
+ 
+-			ipa_modem_tables: modem-tables@8000 {
+-				reg = <0x8000 0x2000>;
++			ipa_modem_tables: modem-tables@3000 {
++				reg = <0x3000 0x2000>;
+ 			};
+ 		};
+ 
+@@ -4506,12 +4651,8 @@ wifi: wifi@17110040 {
+ 			memory-region = <&wlan_msa_mem>;
+ 			status = "disabled";
+ 
+-			qcom,smem-states = <&smp2p_wlan_1_out 0>,
+-				<&smp2p_wlan_2_out 0>,
+-				<&smp2p_wlan_3_out 0>;
+-			qcom,smem-state-names = "wlan-smp2p-out",
+-				"wlan-soc-wake-smp2p-out",
+-				"wlan-ep-powersave-smp2p-out";
++			qcom,smem-states = <&smp2p_wlan_1_out 0>;
++			qcom,smem-state-names = "wlan-smp2p-out";
+ 		};
+ 
+ 		timer@17420000 {
+@@ -4612,6 +4753,8 @@ apps_rsc: rsc@17a00000 {
+ 			qcom,tcs-config = <ACTIVE_TCS    3>, <SLEEP_TCS     2>,
+ 					  <WAKE_TCS      2>, <CONTROL_TCS   0>;
+ 
++			power-domains = <&cluster_pd>;
++
+ 			label = "apps_rsc";
+ 
+ 			apps_bcm_voter: bcm-voter {
+@@ -5018,15 +5161,15 @@ remoteproc_wpss: remoteproc@9bb00000 {
+ 
+ 			interrupts-extended = <&intc GIC_SPI 200 IRQ_TYPE_EDGE_RISING 0>,
+                 <&smp2p_wpss_in 0 IRQ_TYPE_EDGE_RISING>,
+-                <&smp2p_wpss_in 2 IRQ_TYPE_EDGE_RISING>,
+                 <&smp2p_wpss_in 1 IRQ_TYPE_EDGE_RISING>,
++                <&smp2p_wpss_in 2 IRQ_TYPE_EDGE_RISING>,
+                 <&smp2p_wpss_in 3 IRQ_TYPE_EDGE_RISING>,
+                 <&smp2p_wpss_in 7 IRQ_TYPE_EDGE_RISING>;
+ 
+ 			interrupt-names = "wdog",
+ 				"fatal",
+-				"handover",
+ 				"ready",
++				"handover",
+ 				"stop-ack",
+ 				"shutdown-ack";
+ 
+-- 
+2.56.0
+

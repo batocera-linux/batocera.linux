@@ -1,0 +1,42 @@
+From 882bc7ad36a0a5edcc25a04190c92daa6e10e94f Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Fri, 11 Dec 2026 21:08:46 +1000
+Subject: [PATCH 74/83] interconnect: qcom: palawan: sync with peridot
+
+Add the icc_sync_state callback and limit the driver to ARM64, as the
+other RPMh interconnect drivers do.
+
+Source: https://github.com/redzrush101/linux peridot/devel
+commit 9dca33df2f952fd241152e43aa0c7fefc5b1f531
+---
+ drivers/interconnect/qcom/Kconfig   | 1 +
+ drivers/interconnect/qcom/palawan.c | 1 +
+ 2 files changed, 2 insertions(+)
+
+diff --git a/drivers/interconnect/qcom/Kconfig b/drivers/interconnect/qcom/Kconfig
+index 44a1027981..806c7310b8 100644
+--- a/drivers/interconnect/qcom/Kconfig
++++ b/drivers/interconnect/qcom/Kconfig
+@@ -60,6 +60,7 @@ config INTERCONNECT_QCOM_MAILI
+ config INTERCONNECT_QCOM_PALAWAN
+ 	tristate "Qualcomm Palawan interconnect driver"
+ 	depends on INTERCONNECT_QCOM_RPMH_POSSIBLE
++	depends on ARM64 || COMPILE_TEST
+ 	select INTERCONNECT_QCOM_RPMH
+ 	select INTERCONNECT_QCOM_BCM_VOTER
+ 	help
+diff --git a/drivers/interconnect/qcom/palawan.c b/drivers/interconnect/qcom/palawan.c
+index 018adc4573..1bf5eb3a8c 100644
+--- a/drivers/interconnect/qcom/palawan.c
++++ b/drivers/interconnect/qcom/palawan.c
+@@ -1832,6 +1832,7 @@ static struct platform_driver qnoc_driver = {
+ 	.driver = {
+ 		.name = "qnoc-palawan",
+ 		.of_match_table = qnoc_of_match,
++		.sync_state = icc_sync_state,
+ 	},
+ };
+ 
+-- 
+2.56.0
+

@@ -1,0 +1,67 @@
+From 7ad4ffef83a3a433589b0e768e2679d31840b02c Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Tue, 2 Jun 2026 23:56:46 +0300
+Subject: [PATCH 68/83] ASoC: dt-bindings: qcom: Add Palawan LPASS macro codecs
+
+Document compatibles for Qualcomm Palawan SoC macro digital codecs
+(RX, TX, VA and WSA), compatible with SM8550 and SM8650.
+
+Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
+---
+ Documentation/devicetree/bindings/sound/qcom,lpass-rx-macro.yaml | 1 +
+ Documentation/devicetree/bindings/sound/qcom,lpass-tx-macro.yaml | 1 +
+ Documentation/devicetree/bindings/sound/qcom,lpass-va-macro.yaml | 1 +
+ .../devicetree/bindings/sound/qcom,lpass-wsa-macro.yaml          | 1 +
+ 4 files changed, 4 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/sound/qcom,lpass-rx-macro.yaml b/Documentation/devicetree/bindings/sound/qcom,lpass-rx-macro.yaml
+index 4988e7ed6e..20d77b3195 100644
+--- a/Documentation/devicetree/bindings/sound/qcom,lpass-rx-macro.yaml
++++ b/Documentation/devicetree/bindings/sound/qcom,lpass-rx-macro.yaml
+@@ -23,6 +23,7 @@ properties:
+           - enum:
+               - qcom,eliza-lpass-rx-macro
+               - qcom,kaanapali-lpass-rx-macro
++              - qcom,palawan-lpass-rx-macro
+               - qcom,sm8650-lpass-rx-macro
+               - qcom,sm8750-lpass-rx-macro
+               - qcom,x1e80100-lpass-rx-macro
+diff --git a/Documentation/devicetree/bindings/sound/qcom,lpass-tx-macro.yaml b/Documentation/devicetree/bindings/sound/qcom,lpass-tx-macro.yaml
+index d8682ff2e8..fc8e5d0907 100644
+--- a/Documentation/devicetree/bindings/sound/qcom,lpass-tx-macro.yaml
++++ b/Documentation/devicetree/bindings/sound/qcom,lpass-tx-macro.yaml
+@@ -23,6 +23,7 @@ properties:
+           - enum:
+               - qcom,eliza-lpass-tx-macro
+               - qcom,kaanapali-lpass-tx-macro
++              - qcom,palawan-lpass-tx-macro
+               - qcom,sm8650-lpass-tx-macro
+               - qcom,sm8750-lpass-tx-macro
+               - qcom,x1e80100-lpass-tx-macro
+diff --git a/Documentation/devicetree/bindings/sound/qcom,lpass-va-macro.yaml b/Documentation/devicetree/bindings/sound/qcom,lpass-va-macro.yaml
+index aea31fbdad..4eeaa7efd3 100644
+--- a/Documentation/devicetree/bindings/sound/qcom,lpass-va-macro.yaml
++++ b/Documentation/devicetree/bindings/sound/qcom,lpass-va-macro.yaml
+@@ -24,6 +24,7 @@ properties:
+               - qcom,eliza-lpass-va-macro
+               - qcom,glymur-lpass-va-macro
+               - qcom,kaanapali-lpass-va-macro
++              - qcom,palawan-lpass-va-macro
+               - qcom,sm8650-lpass-va-macro
+               - qcom,sm8750-lpass-va-macro
+               - qcom,x1e80100-lpass-va-macro
+diff --git a/Documentation/devicetree/bindings/sound/qcom,lpass-wsa-macro.yaml b/Documentation/devicetree/bindings/sound/qcom,lpass-wsa-macro.yaml
+index 9fedd80532..1565610318 100644
+--- a/Documentation/devicetree/bindings/sound/qcom,lpass-wsa-macro.yaml
++++ b/Documentation/devicetree/bindings/sound/qcom,lpass-wsa-macro.yaml
+@@ -23,6 +23,7 @@ properties:
+               - qcom,eliza-lpass-wsa-macro
+               - qcom,glymur-lpass-wsa-macro
+               - qcom,kaanapali-lpass-wsa-macro
++              - qcom,palawan-lpass-wsa-macro
+               - qcom,sm8650-lpass-wsa-macro
+               - qcom,sm8750-lpass-wsa-macro
+               - qcom,x1e80100-lpass-wsa-macro
+-- 
+2.56.0
+

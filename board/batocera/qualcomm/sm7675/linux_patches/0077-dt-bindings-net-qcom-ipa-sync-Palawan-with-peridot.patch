@@ -1,0 +1,37 @@
+From 969ac8294687a84ba12389fe44abf7c0f6fe4371 Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Fri, 11 Dec 2026 21:10:58 +1000
+Subject: [PATCH 77/83] dt-bindings: net: qcom,ipa: sync Palawan with peridot
+
+Document Palawan IPA as a standalone compatible. Its endpoint numbering
+differs from SM8550, so the SM8550 compatible is not a valid fallback.
+
+Source: https://github.com/redzrush101/linux peridot/devel
+commit 91c4ea4157698a5e019b22395e5fb8f03a4b0a10
+---
+ Documentation/devicetree/bindings/net/qcom,ipa.yaml | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/Documentation/devicetree/bindings/net/qcom,ipa.yaml b/Documentation/devicetree/bindings/net/qcom,ipa.yaml
+index 37a8a923eb..2300498985 100644
+--- a/Documentation/devicetree/bindings/net/qcom,ipa.yaml
++++ b/Documentation/devicetree/bindings/net/qcom,ipa.yaml
+@@ -46,6 +46,7 @@ properties:
+       - enum:
+           - qcom,milos-ipa
+           - qcom,msm8998-ipa
++          - qcom,palawan-ipa
+           - qcom,sc7180-ipa
+           - qcom,sc7280-ipa
+           - qcom,sdm845-ipa
+@@ -60,7 +61,6 @@ properties:
+           - const: qcom,sc7180-ipa
+       - items:
+           - enum:
+-              - qcom,palawan-ipa
+               - qcom,sm8650-ipa
+           - const: qcom,sm8550-ipa
+ 
+-- 
+2.56.0
+

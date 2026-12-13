@@ -1,0 +1,29 @@
+From 53b1ae36b394a62ad6a062a765f0fefe8a42d20a Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Tue, 2 Jun 2026 23:52:03 +0300
+Subject: [PATCH 65/83] dt-bindings: phy: qcom,snps-eusb2: Document the Palawan
+ Synopsys eUSB2 PHY
+
+Document the Synopsys eUSB2 PHY on the Palawan SoC by using the SM8550 as
+fallback.
+
+Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
+---
+ Documentation/devicetree/bindings/phy/qcom,snps-eusb2-phy.yaml | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/Documentation/devicetree/bindings/phy/qcom,snps-eusb2-phy.yaml b/Documentation/devicetree/bindings/phy/qcom,snps-eusb2-phy.yaml
+index 096f6b5466..688c1299bc 100644
+--- a/Documentation/devicetree/bindings/phy/qcom,snps-eusb2-phy.yaml
++++ b/Documentation/devicetree/bindings/phy/qcom,snps-eusb2-phy.yaml
+@@ -19,6 +19,7 @@ properties:
+           - enum:
+               - qcom,eliza-snps-eusb2-phy
+               - qcom,milos-snps-eusb2-phy
++              - qcom,palawan-snps-eusb2-phy
+               - qcom,sar2130p-snps-eusb2-phy
+               - qcom,sdx75-snps-eusb2-phy
+               - qcom,sm8650-snps-eusb2-phy
+-- 
+2.56.0
+

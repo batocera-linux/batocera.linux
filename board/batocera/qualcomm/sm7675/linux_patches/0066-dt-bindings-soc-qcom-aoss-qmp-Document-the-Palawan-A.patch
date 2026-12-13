@@ -1,0 +1,30 @@
+From 61e9211571a57a6f3e0de209df201dcd1e4075ae Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Tue, 2 Jun 2026 23:52:12 +0300
+Subject: [PATCH 66/83] dt-bindings: soc: qcom,aoss-qmp: Document the Palawan
+ AOSS channel
+
+Document the Always-On SubSystem side channel on the Qualcomm Palawan
+platform for communication with client found on the SoC such as
+remoteprocs.
+
+Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
+---
+ Documentation/devicetree/bindings/soc/qcom/qcom,aoss-qmp.yaml | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/Documentation/devicetree/bindings/soc/qcom/qcom,aoss-qmp.yaml b/Documentation/devicetree/bindings/soc/qcom/qcom,aoss-qmp.yaml
+index d2ae2ae87a..1ef229ef7f 100644
+--- a/Documentation/devicetree/bindings/soc/qcom/qcom,aoss-qmp.yaml
++++ b/Documentation/devicetree/bindings/soc/qcom/qcom,aoss-qmp.yaml
+@@ -32,6 +32,7 @@ properties:
+           - qcom,maili-aoss-qmp
+           - qcom,milos-aoss-qmp
+           - qcom,nord-aoss-qmp
++          - qcom,palawan-aoss-qmp
+           - qcom,qcs615-aoss-qmp
+           - qcom,qcs8300-aoss-qmp
+           - qcom,qdu1000-aoss-qmp
+-- 
+2.56.0
+

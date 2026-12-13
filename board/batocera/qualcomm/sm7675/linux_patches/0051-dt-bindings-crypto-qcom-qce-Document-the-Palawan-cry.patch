@@ -1,0 +1,28 @@
+From 632995796636f331bb21dbc5ed18ed10ed668ab8 Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Tue, 2 Jun 2026 23:49:23 +0300
+Subject: [PATCH 51/83] dt-bindings: crypto: qcom-qce: Document the Palawan
+ crypto engine
+
+Document the crypto engine on the Palawan platform.
+
+Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
+---
+ Documentation/devicetree/bindings/crypto/qcom-qce.yaml | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/Documentation/devicetree/bindings/crypto/qcom-qce.yaml b/Documentation/devicetree/bindings/crypto/qcom-qce.yaml
+index 5a653757ee..3ed3e10139 100644
+--- a/Documentation/devicetree/bindings/crypto/qcom-qce.yaml
++++ b/Documentation/devicetree/bindings/crypto/qcom-qce.yaml
+@@ -50,6 +50,7 @@ properties:
+               - qcom,kaanapali-qce
+               - qcom,milos-qce
+               - qcom,nord-qce
++              - qcom,palawan-qce
+               - qcom,qcs615-qce
+               - qcom,qcs8300-qce
+               - qcom,sa8775p-qce
+-- 
+2.56.0
+

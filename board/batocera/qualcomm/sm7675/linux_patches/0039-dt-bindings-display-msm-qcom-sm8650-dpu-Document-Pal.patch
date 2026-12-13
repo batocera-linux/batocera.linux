@@ -1,0 +1,30 @@
+From c4d5e2af1d0797d4dfe89bc292bdf03f29f1ae9b Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Tue, 2 Jun 2026 23:49:52 +0300
+Subject: [PATCH 39/83] dt-bindings: display/msm: qcom,sm8650-dpu: Document
+ Palawan DPU
+
+Add DPU version 10.1 for Qualcomm Palawan SoC. The Palawan
+DPU and SM8650 have some differences, including additions
+and removals of registers, as well as changes in register addresses.
+
+Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
+---
+ .../devicetree/bindings/display/msm/qcom,sm8650-dpu.yaml         | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/Documentation/devicetree/bindings/display/msm/qcom,sm8650-dpu.yaml b/Documentation/devicetree/bindings/display/msm/qcom,sm8650-dpu.yaml
+index aa0cf0ec5b..bfa97de8e2 100644
+--- a/Documentation/devicetree/bindings/display/msm/qcom,sm8650-dpu.yaml
++++ b/Documentation/devicetree/bindings/display/msm/qcom,sm8650-dpu.yaml
+@@ -19,6 +19,7 @@ properties:
+           - qcom,glymur-dpu
+           - qcom,kaanapali-dpu
+           - qcom,milos-dpu
++          - qcom,palawan-dpu
+           - qcom,sa8775p-dpu
+           - qcom,sm8650-dpu
+           - qcom,sm8750-dpu
+-- 
+2.56.0
+

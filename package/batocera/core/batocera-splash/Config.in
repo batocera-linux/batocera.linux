@@ -123,7 +123,8 @@ endif
 # Snapdragon Profile:
 # High-end Qualcomm Snapdragon mobile systems requiring specific v4l2m2m-copy 
 # hardware decoding rules.
-if BR2_PACKAGE_BATOCERA_TARGET_SM8250 || \
+if BR2_PACKAGE_BATOCERA_TARGET_SM7675 || \
+   BR2_PACKAGE_BATOCERA_TARGET_SM8250 || \
    BR2_PACKAGE_BATOCERA_TARGET_SM8550 || \
    BR2_PACKAGE_BATOCERA_TARGET_SM8650 || \
    BR2_PACKAGE_BATOCERA_TARGET_SM8750

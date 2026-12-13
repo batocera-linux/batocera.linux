@@ -1,0 +1,29 @@
+From 604d2143b5745dac6446fcb56f0286990fd33341 Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Tue, 2 Jun 2026 23:52:31 +0300
+Subject: [PATCH 67/83] dt-bindings: soc: qcom: qcom,pmic-glink: Document
+ Palawan compatible
+
+Document the Palawan compatible used to describe the pmic glink on this
+SoC.
+
+Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
+---
+ Documentation/devicetree/bindings/soc/qcom/qcom,pmic-glink.yaml | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/Documentation/devicetree/bindings/soc/qcom/qcom,pmic-glink.yaml b/Documentation/devicetree/bindings/soc/qcom/qcom,pmic-glink.yaml
+index 16ad4f5698..21ccbaa954 100644
+--- a/Documentation/devicetree/bindings/soc/qcom/qcom,pmic-glink.yaml
++++ b/Documentation/devicetree/bindings/soc/qcom/qcom,pmic-glink.yaml
+@@ -47,6 +47,7 @@ properties:
+           - enum:
+               - qcom,eliza-pmic-glink
+               - qcom,milos-pmic-glink
++              - qcom,palawan-pmic-glink
+               - qcom,sm8650-pmic-glink
+               - qcom,sm8750-pmic-glink
+               - qcom,x1e80100-pmic-glink
+-- 
+2.56.0
+

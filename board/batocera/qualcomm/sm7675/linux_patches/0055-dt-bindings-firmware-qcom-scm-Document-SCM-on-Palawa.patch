@@ -1,0 +1,36 @@
+From 1c97a4c8532a72f314e5ee4dc0994f0d7993be1c Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Tue, 2 Jun 2026 23:50:21 +0300
+Subject: [PATCH 55/83] dt-bindings: firmware: qcom,scm: Document SCM on
+ Palawan SOC
+
+Document Secure Channel Manager(SCM) for Qualcomm Palawan SoC.
+
+Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
+---
+ Documentation/devicetree/bindings/firmware/qcom,scm.yaml | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/firmware/qcom,scm.yaml b/Documentation/devicetree/bindings/firmware/qcom,scm.yaml
+index 037d4ad8f7..0b2eff2159 100644
+--- a/Documentation/devicetree/bindings/firmware/qcom,scm.yaml
++++ b/Documentation/devicetree/bindings/firmware/qcom,scm.yaml
+@@ -52,6 +52,7 @@ properties:
+           - qcom,scm-msm8996
+           - qcom,scm-msm8998
+           - qcom,scm-nord
++          - qcom,scm-palawan
+           - qcom,scm-qcm2290
+           - qcom,scm-qcs615
+           - qcom,scm-qcs8300
+@@ -225,6 +226,7 @@ allOf:
+                 - qcom,scm-kaanapali
+                 - qcom,scm-maili
+                 - qcom,scm-milos
++                - qcom,scm-palawan
+                 - qcom,scm-sm8450
+                 - qcom,scm-sm8550
+                 - qcom,scm-sm8650
+-- 
+2.56.0
+

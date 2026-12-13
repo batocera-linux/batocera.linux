@@ -1,0 +1,37 @@
+From 82c07c79596856415fe9435a989bb05c306a8581 Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Tue, 2 Jun 2026 23:50:34 +0300
+Subject: [PATCH 56/83] dt-bindings: interconnect: qcom,msm8998-bwmon: Document
+ Palawan BWMON instances
+
+Document Palawan BWMONs which has - just like SM8650 - a BWMONv4 for
+CPU-LLCC and a BWMONv5 for DDR-LLCC paths.
+
+Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
+---
+ .../devicetree/bindings/interconnect/qcom,msm8998-bwmon.yaml    | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/interconnect/qcom,msm8998-bwmon.yaml b/Documentation/devicetree/bindings/interconnect/qcom,msm8998-bwmon.yaml
+index 21b4e04727..9e56939fc4 100644
+--- a/Documentation/devicetree/bindings/interconnect/qcom,msm8998-bwmon.yaml
++++ b/Documentation/devicetree/bindings/interconnect/qcom,msm8998-bwmon.yaml
+@@ -30,6 +30,7 @@ properties:
+               - qcom,hawi-cpu-bwmon
+               - qcom,kaanapali-cpu-bwmon
+               - qcom,maili-cpu-bwmon
++              - qcom,palawan-cpu-bwmon
+               - qcom,qcm2290-cpu-bwmon
+               - qcom,qcs615-cpu-bwmon
+               - qcom,qcs8300-cpu-bwmon
+@@ -50,6 +51,7 @@ properties:
+           - enum:
+               - qcom,eliza-llcc-bwmon
+               - qcom,hawi-llcc-bwmon
++              - qcom,palawan-llcc-bwmon
+               - qcom,qcs615-llcc-bwmon
+               - qcom,qcs8300-llcc-bwmon
+               - qcom,sa8775p-llcc-bwmon
+-- 
+2.56.0
+

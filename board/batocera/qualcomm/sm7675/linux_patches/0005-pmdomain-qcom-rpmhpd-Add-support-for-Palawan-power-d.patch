@@ -1,0 +1,58 @@
+From f6d19f751c6bd3e314190c10c12275c80cbd86c2 Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Thu, 4 Jun 2026 11:08:47 +0300
+Subject: [PATCH 05/83] pmdomain: qcom: rpmhpd: Add support for Palawan power
+ domains
+
+Add power domains exposed by RPMh in the Palawan (e.g. SM8635) SoC.
+
+Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
+---
+ drivers/pmdomain/qcom/rpmhpd.c | 24 ++++++++++++++++++++++++
+ 1 file changed, 24 insertions(+)
+
+diff --git a/drivers/pmdomain/qcom/rpmhpd.c b/drivers/pmdomain/qcom/rpmhpd.c
+index 9074327594..e6a209ddfc 100644
+--- a/drivers/pmdomain/qcom/rpmhpd.c
++++ b/drivers/pmdomain/qcom/rpmhpd.c
+@@ -270,6 +270,29 @@ static const struct rpmhpd_desc milos_desc = {
+ 	.num_pds = ARRAY_SIZE(milos_rpmhpds),
+ };
+ 
++/* Palawan RPMH powerdomains */
++static struct rpmhpd *palawan_rpmhpds[] = {
++	[RPMHPD_CX] = &cx,
++	[RPMHPD_CX_AO] = &cx_ao,
++	[RPMHPD_EBI] = &ebi,
++	[RPMHPD_GFX] = &gfx,
++	[RPMHPD_LCX] = &lcx,
++	[RPMHPD_LMX] = &lmx,
++	[RPMHPD_MMCX] = &mmcx_w_cx_parent,
++	[RPMHPD_MMCX_AO] = &mmcx_ao_w_cx_parent,
++	[RPMHPD_MSS] = &mss,
++	[RPMHPD_MX] = &mx,
++	[RPMHPD_MX_AO] = &mx_ao,
++	[RPMHPD_MXC] = &mxc,
++	[RPMHPD_MXC_AO] = &mxc_ao,
++	[RPMHPD_NSP] = &nsp,
++};
++
++static const struct rpmhpd_desc palawan_desc = {
++	.rpmhpds = palawan_rpmhpds,
++	.num_pds = ARRAY_SIZE(palawan_rpmhpds),
++};
++
+ /* SA8540P RPMH powerdomains */
+ static struct rpmhpd *sa8540p_rpmhpds[] = {
+ 	[SC8280XP_CX] = &cx,
+@@ -887,6 +910,7 @@ static const struct of_device_id rpmhpd_match_table[] = {
+ 	{ .compatible = "qcom,kaanapali-rpmhpd", .data = &kaanapali_desc },
+ 	{ .compatible = "qcom,milos-rpmhpd", .data = &milos_desc },
+ 	{ .compatible = "qcom,nord-rpmhpd", .data = &nord_desc },
++	{ .compatible = "qcom,palawan-rpmhpd", .data = &palawan_desc },
+ 	{ .compatible = "qcom,qcs615-rpmhpd", .data = &qcs615_desc },
+ 	{ .compatible = "qcom,qcs8300-rpmhpd", .data = &qcs8300_desc },
+ 	{ .compatible = "qcom,qdu1000-rpmhpd", .data = &qdu1000_desc },
+-- 
+2.56.0
+

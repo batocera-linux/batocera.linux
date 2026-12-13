@@ -1,0 +1,15 @@
+# Anbernic RG DDS dual screen touch mapping
+
+# Top screen (DSI-1)
+SUBSYSTEM=="input", KERNEL=="event*", \
+  ENV{ID_INPUT_TOUCHSCREEN}=="1", \
+  ATTRS{name}=="top_touchscreen", \
+  ENV{WL_OUTPUT}="DSI-1", \
+  ENV{LIBINPUT_CALIBRATION_MATRIX}="-1 0 1 0 -1 1"
+
+# Bottom screen (DSI-2)
+SUBSYSTEM=="input", KERNEL=="event*", \
+  ENV{ID_INPUT_TOUCHSCREEN}=="1", \
+  ATTRS{name}=="bottom_touchscreen", \
+  ENV{WL_OUTPUT}="DSI-2", \
+  ENV{LIBINPUT_CALIBRATION_MATRIX}="-1 0 1 0 -1 1"

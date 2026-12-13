@@ -1,0 +1,46 @@
+From daf470e121e6eb573a3f900ffeb8cb04629bacd4 Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Wed, 3 Jun 2026 00:02:41 +0300
+Subject: [PATCH 71/83] dt-bindings: usb: qcom,snps-dwc3: Add Palawan
+ compatible
+
+Palawan uses a single-node USB controller architecture with the Synopsys
+DWC3 controller. Add this to the compatibles list to utilize the DWC3 QCOM
+and DWC3 core framework.
+
+Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
+---
+ Documentation/devicetree/bindings/usb/qcom,snps-dwc3.yaml | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/usb/qcom,snps-dwc3.yaml b/Documentation/devicetree/bindings/usb/qcom,snps-dwc3.yaml
+index ea60f7220a..f2e249e279 100644
+--- a/Documentation/devicetree/bindings/usb/qcom,snps-dwc3.yaml
++++ b/Documentation/devicetree/bindings/usb/qcom,snps-dwc3.yaml
+@@ -43,6 +43,7 @@ properties:
+           - qcom,msm8994-dwc3
+           - qcom,msm8996-dwc3
+           - qcom,msm8998-dwc3
++          - qcom,palawan-dwc3
+           - qcom,qcm2290-dwc3
+           - qcom,qcs404-dwc3
+           - qcom,qcs615-dwc3
+@@ -359,6 +360,7 @@ allOf:
+             enum:
+               - qcom,eliza-dwc3
+               - qcom,milos-dwc3
++              - qcom,palawan-dwc3
+               - qcom,qcm2290-dwc3
+               - qcom,qcs615-dwc3
+               - qcom,sar2130p-dwc3
+@@ -551,6 +553,7 @@ allOf:
+               - qcom,ipq8064-dwc3
+               - qcom,kaanapali-dwc3
+               - qcom,maili-dwc3
++              - qcom,palawan-dwc3
+               - qcom,qcs615-dwc3
+               - qcom,qcs8300-dwc3
+               - qcom,qdu1000-dwc3
+-- 
+2.56.0
+

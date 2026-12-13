@@ -1,0 +1,27 @@
+From e538a6d11b1b7f8d15b19288b80468527c98daf7 Mon Sep 17 00:00:00 2001
+From: Alexandr Zubtsov <devizure@mainlining.org>
+Date: Tue, 2 Jun 2026 23:49:14 +0300
+Subject: [PATCH 50/83] dt-bindings: crypto: qcom,prng: Document Palawan
+
+Document Palawan SoC compatible for the True Random Number Generator.
+
+Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
+---
+ Documentation/devicetree/bindings/crypto/qcom,prng.yaml | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/Documentation/devicetree/bindings/crypto/qcom,prng.yaml b/Documentation/devicetree/bindings/crypto/qcom,prng.yaml
+index de323969fe..31937d646a 100644
+--- a/Documentation/devicetree/bindings/crypto/qcom,prng.yaml
++++ b/Documentation/devicetree/bindings/crypto/qcom,prng.yaml
+@@ -26,6 +26,7 @@ properties:
+               - qcom,maili-trng
+               - qcom,milos-trng
+               - qcom,nord-trng
++              - qcom,palawan-trng
+               - qcom,qcs615-trng
+               - qcom,qcs8300-trng
+               - qcom,sa8255p-trng
+-- 
+2.56.0
+

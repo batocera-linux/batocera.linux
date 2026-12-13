@@ -2,16 +2,16 @@
 # SPDX-License-Identifier: GPL-2.0
 # Copyright (C) 2026 ROCKNIX (https://github.com/ROCKNIX)
 # Modified for Batocera by dmanlfc
-# Battery LED status monitor for RK3566 devices (Anbernic RG DS)
+# Battery LED status monitor for the Anbernic RG DS family
 #
-# Upper LED (green:power + red:status):
+# Status LED (green:power + red:status, the upper LED on the RG DS, lower on the RG DDS):
 #   Green  = normal (>20%)
 #   Red    = low battery (<=20%)
 #   Blink  = critical battery (<=5%)
 #   Amber  = fake suspend active
 #
-# Lower LED (amber:charging):
-#   Amber  = charging
+# Charging LED (amber:charging, or blue:charging on the RG DDS):
+#   On     = charging
 #   Off    = discharging / full
 #
 # Thresholds and poll interval can be overridden via environment variables, e.g.:
@@ -20,6 +20,7 @@
 export LC_ALL=C
 
 LED_PATH="/sys/class/leds"
+LED_LOWER=$(ls -d ${LED_PATH}/*:charging 2>/dev/null | head -1)
 
 THRESHOLD_LOW=${THRESHOLD_LOW:-20}
 THRESHOLD_CRITICAL=${THRESHOLD_CRITICAL:-5}
@@ -66,8 +67,8 @@ led_upper() {
 
 led_lower() {
   local bri=$(get_brightness)
-  [ "${1}" = "0" ] && echo 0      >${LED_PATH}/amber:charging/brightness \
-                   || echo ${bri} >${LED_PATH}/amber:charging/brightness
+  [ "${1}" = "0" ] && echo 0      >${LED_LOWER}/brightness \
+                   || echo ${bri} >${LED_LOWER}/brightness
 }
 
 get_upper_state() {
@@ -94,8 +95,10 @@ PREV_LOWER=""
 PREV_BRI=""
 
 while true; do
-  CAP=$(cat /sys/class/power_supply/battery/capacity)
-  STAT=$(cat /sys/class/power_supply/battery/status)
+  # the battery driver can register after this daemon starts
+  [ -e "${BAT}/capacity" ] || BAT=$(dirname "$(grep -lx Battery /sys/class/power_supply/*/type 2>/dev/null | head -1)")
+  CAP=$(cat ${BAT}/capacity)
+  STAT=$(cat ${BAT}/status)
   UPPER=$(get_upper_state ${CAP})
   LOWER=0
   BRI=$(get_brightness)
