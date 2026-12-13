@@ -7,6 +7,7 @@ export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/var/run}"
 export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-$(getLocalWaylandDisplay)}"
 
 log="/userdata/system/logs/display.log"
+RC_XML="/userdata/system/.config/labwc/rc.xml"
 WLR_RANDR="wlr-randr"
 
 _log() {
@@ -85,14 +86,13 @@ _hdr_capable() {
 
 # labwc keeps the previous hdr state on reload when the tag is absent, so always write it
 _set_hdr() {
-    local rc_xml="${HOME}/.config/labwc/rc.xml"
     local hdr="no"
 
-    [ -f "${rc_xml}" ] || return
+    [ -f "${RC_XML}" ] || return
     if [ "$(batocera-settings-get display.hdr)" = "1" ] && _hdr_capable; then
         hdr="yes"
     fi
-    sed -i -e '/<hdr>/d' -e "s|</core>|  <hdr>${hdr}</hdr>\n  </core>|" "${rc_xml}"
+    sed -i -e '/<hdr>/d' -e "s|</core>|  <hdr>${hdr}</hdr>\n  </core>|" "${RC_XML}"
     _log "labwc HDR: ${hdr}"
 }
 
@@ -113,12 +113,11 @@ _vrr_capable() {
 
 # labwc only applies adaptiveSync when an output is set up, so this has to run before it starts
 _set_vrr() {
-    local rc_xml="${HOME}/.config/labwc/rc.xml"
     local vrr="yes"
 
-    [ -f "${rc_xml}" ] || return
+    [ -f "${RC_XML}" ] || return
     [ "$(batocera-settings-get display.vrr)" = "0" ] && vrr="no"
-    sed -i "s|<adaptiveSync>[a-z]*</adaptiveSync>|<adaptiveSync>${vrr}</adaptiveSync>|" "${rc_xml}"
+    sed -i "s|<adaptiveSync>[a-z]*</adaptiveSync>|<adaptiveSync>${vrr}</adaptiveSync>|" "${RC_XML}"
     _log "labwc adaptive sync: ${vrr}"
 }
 
@@ -403,7 +402,7 @@ f_minTomaxResolution() {
 # Detect primary screen
 _detect_primary_screen_from_configuration() {
     # from config
-    FROM_CONFIG=$(xmllint  --xpath "/labwc_config/windowRules/windowRule[@identifier='emulationstation']/action[@name='FocusOutput']/output/text()" "${HOME}/.config/labwc/rc.xml" 2>/dev/null)
+    FROM_CONFIG=$(xmllint  --xpath "/labwc_config/windowRules/windowRule[@identifier='emulationstation']/action[@name='FocusOutput']/output/text()" "${RC_XML}" 2>/dev/null)
     if test -n "${FROM_CONFIG}"
     then
 	echo "${FROM_CONFIG}"
@@ -630,7 +629,6 @@ case "${ACTION}" in
         # We receive TARGETS as positional parameters $1, $2, $3...
         _log "setOutput: Received desired outputs (in order): $*"
 
-        RC_XML="${HOME}/.config/labwc/rc.xml"
         if [ -f "${RC_XML}" ]; then
             _log "Updating labwc window rules in ${RC_XML}"
             PRIMARY_OUT=$1
