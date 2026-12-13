@@ -12,7 +12,7 @@ POWER_EN_PIN = 27  # GPIO 27 in BCM mode
 
 def init_gpio():
     try:
-        gpiod.request_lines(POWER_CHIP,
+        request = gpiod.request_lines(POWER_CHIP,
             config={
                 POWER_EN_PIN: gpiod.LineSettings(
                     direction=Direction.OUTPUT, 
@@ -21,6 +21,7 @@ def init_gpio():
             }
         )
         print("GPIO initialized successfully.")
+        return request
     except Exception as e:
         print(f"Failed to initialize GPIO: {e}")
         exit(1)
@@ -58,9 +59,9 @@ def watch_gpio_events():
         exit(1)
 
 def main():
-    init_gpio()
-    while True:
-        watch_gpio_events()
+    with init_gpio():
+        while True:
+            watch_gpio_events()
 
 if __name__ == "__main__":
     main()
