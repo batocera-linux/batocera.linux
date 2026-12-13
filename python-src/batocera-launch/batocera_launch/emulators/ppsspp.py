@@ -141,7 +141,6 @@ def _generate_controller_config(controls_ini: Path, controls_init: Path, control
         config.add_section(section)
 
     inputs = controller.inputs.values() if controller else ()
-    padnum = controller.index if controller else 0
     for input_ in inputs:
         if input_.name not in _PPSSPP_MAPPING or input_.type not in _PPSSPP_MAPPING[input_.name]:
             continue
@@ -150,14 +149,14 @@ def _generate_controller_config(controls_ini: Path, controls_init: Path, control
 
         if input_.type == 'button':
             pspcode = _SDL_NAME_TO_NKCODE[input_.name]
-            val = f'{DEVICE_ID_PAD_0 + padnum}-{pspcode}'
+            val = f'{DEVICE_ID_PAD_0}-{pspcode}'
             val = _option_value(config, section, var, val)
             config.set(section, var, val)
 
         elif input_.type == 'axis':
             nk_axis_id = _SDL_JOY_AXIS_MAP[input_.id]
             pspcode = _axis_to_code(nk_axis_id, int(input_.value))
-            val = f'{DEVICE_ID_PAD_0 + padnum}-{pspcode}'
+            val = f'{DEVICE_ID_PAD_0}-{pspcode}'
             val = _option_value(config, section, var, val)
             _logger.debug('Adding %s to %s', var, val)
             config.set(section, var, val)
@@ -177,14 +176,14 @@ def _generate_controller_config(controls_ini: Path, controls_init: Path, control
                 var = _PPSSPP_MAPPING['joystick2right'][input_.type]
 
             pspcode = _axis_to_code(nk_axis_id, -int(input_.value))
-            val = f'{DEVICE_ID_PAD_0 + padnum}-{pspcode}'
+            val = f'{DEVICE_ID_PAD_0}-{pspcode}'
             val = _option_value(config, section, var, val)
             config.set(section, var, val)
 
         elif input_.type == 'hat' and input_.name in _SDL_HAT_MAP:
             var = _PPSSPP_MAPPING[input_.name][input_.type]
             pspcode = _SDL_HAT_MAP[input_.name]
-            val = f'{DEVICE_ID_PAD_0 + padnum}-{pspcode}'
+            val = f'{DEVICE_ID_PAD_0}-{pspcode}'
             val = _option_value(config, section, var, val)
             config.set(section, var, val)
 
@@ -308,26 +307,11 @@ class PPSSPP(Emulator):
         # Skip GPU Readbacks
         ini_config.set('Graphics', 'SkipGPUReadbackMode', self.config.get_str('skip_gpu_readbacks', '0'))
 
-        # Lazy texture caching
-        ini_config.set('Graphics', 'TextureBackoffCache', str(self.config.get_bool('lazy_texture_caching', False)))
-
-        # Spline / Bezier curves quality
-        ini_config.set('Graphics', 'SplineBezierQuality', self.config.get_str('curves_quality', '2'))
-
         # Duplicate Frames
         ini_config.set('Graphics', 'RenderDuplicateFrames', str(self.config.get_bool('duplicate_frames', False)))
 
         # Buffer Graphics Commands
         ini_config.set('Graphics', 'InflightFrames', self.config.get_str('buffer_graphics', '3'))
-
-        # Hardware transform - always true
-        ini_config.set('Graphics', 'HardwareTransform', 'True')
-
-        # Software skinning
-        ini_config.set('Graphics', 'SoftwareSkinning', str(self.config.get_bool('software_skinning', True)))
-
-        # Hardware Tessellation
-        ini_config.set('Graphics', 'HardwareTessellation', str(self.config.get_bool('hardware_tessellation', False)))
 
         # Texture Scaling Type
         ini_config.set('Graphics', 'TexScalingType', self.config.get_str('texture_scaling_type', '0'))
