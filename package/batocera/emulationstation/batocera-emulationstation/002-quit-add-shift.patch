@@ -1,10 +1,10 @@
 diff --git a/es-app/src/main.cpp b/es-app/src/main.cpp
-index 7ca5573..45f28ae 100644
+index 62ed69d..c58edb4 100644
 --- a/es-app/src/main.cpp
 +++ b/es-app/src/main.cpp
-@@ -679,8 +679,9 @@ int main(int argc, char* argv[])
- 			{
- 				TRYCATCH("InputManager::parseEvent", InputManager::getInstance()->parseEvent(event, &window));
+@@ -823,8 +823,9 @@ int main(int argc, char* argv[])
+ 					}
+ 				}				
  
 -				if (event.type == SDL_QUIT)
 -					running = false;
@@ -15,10 +15,10 @@ index 7ca5573..45f28ae 100644
  			while(SDL_PollEvent(&event));
  
 diff --git a/es-core/src/InputManager.cpp b/es-core/src/InputManager.cpp
-index 3579fa8..4973c42 100644
+index 83d4f19..4f2a2d5 100644
 --- a/es-core/src/InputManager.cpp
 +++ b/es-core/src/InputManager.cpp
-@@ -581,22 +581,16 @@ bool InputManager::parseEvent(const SDL_Event& ev, Window* window)
+@@ -783,22 +783,16 @@ bool InputManager::parseEvent(const SDL_Event& ev, Window* window)
  		return true;
  
  	case SDL_KEYDOWN:
@@ -42,23 +42,23 @@ index 3579fa8..4973c42 100644
 -		}
 -#endif
 -
- 		window->input(getInputConfigByDevice(DEVICE_KEYBOARD), Input(DEVICE_KEYBOARD, TYPE_KEY, ev.key.keysym.sym, 1, false));
+ 		window->input(getInputConfigByDevice(DEVICE_KEYBOARD), Input(DEVICE_KEYBOARD, TYPE_KEY, getKeyboardKeyId(getInputConfigByDevice(DEVICE_KEYBOARD), ev.key.keysym.sym), 1, false));
  		return true;
  
 diff --git a/es-core/src/utils/Platform.cpp b/es-core/src/utils/Platform.cpp
-index 9d31250..e801292 100644
+index 55ad292..16b1278 100644
 --- a/es-core/src/utils/Platform.cpp
 +++ b/es-core/src/utils/Platform.cpp
-@@ -30,6 +30,8 @@ namespace Utils
+@@ -34,6 +34,8 @@ namespace Utils
  {
  	namespace Platform
  	{
 +	  int ExitRequest::user = 0;
 +
  		ProcessStartInfo::ProcessStartInfo()
- 		{ 			
- 			window = nullptr; 
-@@ -219,6 +221,8 @@ namespace Utils
+ 		{
+ 			window = nullptr;
+@@ -232,6 +234,8 @@ namespace Utils
  				break;
  			}
  
@@ -68,7 +68,7 @@ index 9d31250..e801292 100644
  			quit->type = SDL_QUIT;
  			SDL_PushEvent(quit);
 diff --git a/es-core/src/utils/Platform.h b/es-core/src/utils/Platform.h
-index 50bb7d2..fb1a411 100644
+index b4b2373..c894a7e 100644
 --- a/es-core/src/utils/Platform.h
 +++ b/es-core/src/utils/Platform.h
 @@ -17,6 +17,11 @@ namespace Utils
