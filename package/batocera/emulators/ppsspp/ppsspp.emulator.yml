@@ -87,21 +87,6 @@ custom_features:
       No (Default): 0
       Skip: 1
       Copy to texture: 2
-  lazy_texture_caching:
-    submenu: SPEED HACKS
-    prompt: LAZY TEXTURE CACHING
-    description: Faster but can cause text problems in some games.
-    choices:
-      'Off': 0
-      'On': 1
-  curves_quality:
-    submenu: SPEED HACKS
-    prompt: SPLINE/BEZIER CURVES QUALITY
-    description: Allows reducing the visual quality of these curves for higher performance.
-    choices:
-      Low: 0
-      Medium: 1
-      High: 2
   duplicate_frames:
     submenu: PERFORMANCE
     prompt: RENDER DUPLICATE FRAMES TO 60 HZ
@@ -117,20 +102,6 @@ custom_features:
       No Buffer: 1
       Up to 1: 2
       Up to 2 (Default): 3
-  software_skinning:
-    submenu: PERFORMANCE
-    prompt: SOFTWARE SKINNING
-    description: Runs "skinning" on the CPU instead of the GPU, means that draw calls from the game can more easily be combined, which often improves things.
-    choices:
-      'Off': 0
-      'On': 1
-  hardware_tessellation:
-    submenu: PERFORMANCE
-    prompt: HARDWARE TESSELLATION
-    description: Uses hardware to make curves.
-    choices:
-      'Off': 0
-      'On': 1
   texture_scaling_type:
     submenu: TEXTURE SCALING
     prompt: TEXTURE UPSCALING TYPE

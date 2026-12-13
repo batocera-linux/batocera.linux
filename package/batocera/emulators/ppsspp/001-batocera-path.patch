@@ -1,19 +1,13 @@
 diff --git a/Core/Util/PathUtil.cpp b/Core/Util/PathUtil.cpp
-index 96be0ea..38b19a9 100644
+index caa91ba8b..c9c443e4f 100644
 --- a/Core/Util/PathUtil.cpp
 +++ b/Core/Util/PathUtil.cpp
-@@ -43,38 +43,33 @@ Path FindConfigFile(const Path &searchPath, std::string_view baseFilename, bool
+@@ -103,32 +103,33 @@ Path GetPSPFolderOf(const Path &memStickDirectory) {
  }
  
  Path GetSysDirectory(PSPDirectories directoryType) {
 -	const Path &memStickDirectory = g_Config.memStickDirectory;
--	Path pspDirectory;
--	if (!strcasecmp(memStickDirectory.GetFilename().c_str(), "PSP")) {
--		// Let's strip this off, to easily allow choosing a root directory named "PSP" on Android.
--		pspDirectory = memStickDirectory;
--	} else {
--		pspDirectory = memStickDirectory / "PSP";
--	}
+-	const Path pspDirectory = GetPSPFolderOf(memStickDirectory);
 +	// batocera - set config directories
 +	Path memStickDirectory = Path("/userdata/saves/psp/");
 +	Path pspDirectory = Path("/userdata/system/configs/ppsspp/PSP/");
@@ -51,7 +45,7 @@ index 96be0ea..38b19a9 100644
  	case DIRECTORY_TEXTURES:
  		return pspDirectory / "TEXTURES";
  	case DIRECTORY_PLUGINS:
-@@ -83,22 +78,21 @@ Path GetSysDirectory(PSPDirectories directoryType) {
+@@ -137,11 +138,11 @@ Path GetSysDirectory(PSPDirectories directoryType) {
  		if (!g_Config.appCacheDirectory.empty()) {
  			return g_Config.appCacheDirectory;
  		}
@@ -63,9 +57,10 @@ index 96be0ea..38b19a9 100644
 -		return pspDirectory / "AUDIO";
 +		return Path("/userdata/music/");
  	case DIRECTORY_CUSTOM_SHADERS:
- 		return pspDirectory / "shaders";
+ 		return PreferUpperCaseDir(pspDirectory, "SHADERS", "shaders");
  	case DIRECTORY_CUSTOM_THEMES:
- 		return pspDirectory / "themes";
+@@ -152,11 +153,10 @@ Path GetSysDirectory(PSPDirectories directoryType) {
+ 		return pspDirectory / "NAND";
  
  	case DIRECTORY_MEMSTICK_ROOT:
 -		return g_Config.memStickDirectory;
@@ -79,37 +74,37 @@ index 96be0ea..38b19a9 100644
  }
  
 diff --git a/SDL/SDLJoystick.cpp b/SDL/SDLJoystick.cpp
-index 290cf57..82378bd 100644
+index 1dee44956..0a9536f0c 100644
 --- a/SDL/SDLJoystick.cpp
 +++ b/SDL/SDLJoystick.cpp
-@@ -24,7 +24,7 @@ SDLJoystick::SDLJoystick(bool init_SDL ) : registeredAsEventHandler(false) {
- 		SDL_Init(SDL_INIT_JOYSTICK | SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER);
+@@ -23,7 +23,7 @@ SDLJoystick::SDLJoystick(bool init_SDL ) : registeredAsEventHandler(false) {
+ 		SDL_Init(SDL_INIT_JOYSTICK | SDL_INIT_VIDEO | SDL_INIT_GAMEPAD);
  	}
  
 -	const char *dbPath = "gamecontrollerdb.txt";
 +	const char *dbPath = "/userdata/system/configs/ppsspp/gamecontrollerdb.txt";
- 	INFO_LOG(Log::System, "loading control pad mappings from %s:", dbPath);
- 
  	size_t size;
+ 	u8 *mappingData = g_VFS.ReadFile(dbPath, &size);
+ 	if (mappingData) {
 diff --git a/UI/NativeApp.cpp b/UI/NativeApp.cpp
-index 4a26924..69373dd 100644
+index c02f16ee5..2f06818fe 100644
 --- a/UI/NativeApp.cpp
 +++ b/UI/NativeApp.cpp
-@@ -367,7 +367,7 @@ void NativeInit(int argc, const char *argv[], const char *savegame_dir, const ch
+@@ -700,7 +700,7 @@ void NativeInit(int argc, const char *argv[], const CommandLineOptions &cmdLineO
  	g_VFS.Register("", new DirectoryReader(File::GetExeDirectory()));
  	g_VFS.Register("", new DirectoryReader(Path("/usr/local/share/ppsspp/assets")));
  	g_VFS.Register("", new DirectoryReader(Path("/usr/local/share/games/ppsspp/assets")));
 -	g_VFS.Register("", new DirectoryReader(Path("/usr/share/ppsspp/assets")));
 +	g_VFS.Register("", new DirectoryReader(Path("/usr/share/ppsspp/PPSSPP")));
  	g_VFS.Register("", new DirectoryReader(Path("/usr/share/games/ppsspp/assets")));
- #endif
- 
-@@ -479,7 +479,7 @@ void NativeInit(int argc, const char *argv[], const char *savegame_dir, const ch
- 	else // Just in case
- 		config = "./config";
- 
--	g_Config.memStickDirectory = Path(config) / "ppsspp";
+ #elif defined(_WIN32) && !PPSSPP_PLATFORM(UWP)
+ 	const Path &exePath = File::GetExeDirectory();
+@@ -802,7 +802,7 @@ void NativeInit(int argc, const char *argv[], const CommandLineOptions &cmdLineO
+ #elif PPSSPP_PLATFORM(WINDOWS)
+ 	// ...
+ #else
+-	g_Config.memStickDirectory = GetDefaultDesktopMemStickDirectory();
 +	g_Config.memStickDirectory = Path("/userdata/saves/psp/");
- 	g_Config.flash0Directory = File::GetExeDirectory() / "assets/flash0";
  	if (getenv("HOME") != nullptr) {
  		g_Config.defaultCurrentDirectory = Path(getenv("HOME"));
+ 	} else {

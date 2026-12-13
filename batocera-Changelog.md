@@ -247,6 +247,7 @@
 - Libretro-PD777 to Oct 30, 2026 build
 - Libretro-Picodrive to Sep 26, 2026 build
 - Libretro-Pocketsnes to Sep 21, 2026 build
+- Libretro-PPSSPP to v2.0
 - Libretro-Prboom to Nov 22, 2026 build
 - Libretro-PS2 to Dec 9, 2026 build
 - Libretro-PUAE to Dec 2, 2026 build
@@ -276,6 +277,7 @@
 - OpenMSX to Release 22
 - OpenTyrian to v2.1.20260913
 - PCSX2 to 2.9.185
+- PPSSPP to v2.0
 - Python Pyxel to v3.0.3
 - Raze to Nov 1, 2026 build
 - RPCS3 to v0.0.44

@@ -4,12 +4,12 @@
 #
 ################################################################################
 
-PPSSPP_VERSION = v1.20.4
+PPSSPP_VERSION = v2.0
 PPSSPP_SITE = https://github.com/hrydgard/ppsspp.git
 PPSSPP_SITE_METHOD=git
 PPSSPP_GIT_SUBMODULES=YES
 PPSSPP_LICENSE = GPLv2
-PPSSPP_DEPENDENCIES = sdl2 sdl2_ttf libzip
+PPSSPP_DEPENDENCIES = sdl3 sdl3_ttf libzip
 PPSSPP_SUPPORTS_IN_SOURCE_BUILD = NO
 
 $(eval $(call register,ppsspp.emulator.yml))
