@@ -29,15 +29,6 @@ VICE_CONF_ENV += LDFLAGS=-lSDL2
 VICE_DEPENDENCIES += sdl2 sdl2_image
 endif
 
-ifeq ($(BR2_PACKAGE_FFMPEG4),y)
-VICE_CONF_OPTS += --enable-ffmpeg
-VICE_DEPENDENCIES += ffmpeg4
-# batocera - add ffmpeg4 config path
-VICE_CONF_ENV += PKG_CONFIG_PATH="$(STAGING_DIR)/usr/lib/ffmpeg4.4/pkgconfig"
-VICE_CONF_ENV += CFLAGS="-I$(STAGING_DIR)/usr/include/ffmpeg4.4:$(TARGET_CFLAGS) -O0"
-VICE_CONF_ENV += LDFLAGS="-L$(STAGING_DIR)/usr/lib/ffmpeg4.4"
-endif
-
 ifeq ($(BR2_PACKAGE_FLAC),y)
 VICE_CONF_OPTS += --with-flac
 VICE_DEPENDENCIES += flac

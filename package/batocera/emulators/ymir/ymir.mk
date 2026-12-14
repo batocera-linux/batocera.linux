@@ -46,6 +46,8 @@ YMIR_CONF_OPTS += -DYmir_ENABLE_TESTS=OFF
 YMIR_CONF_OPTS += -DYmir_ENABLE_YMDASM=OFF
 YMIR_CONF_OPTS += -DYmir_ENABLE_IPO=ON
 YMIR_CONF_OPTS += -DYmir_ENABLE_UPDATE_CHECKS=OFF
+# no C++ modules; clang-scan-deps misses the wrapper's -fstack-protector and rejects the PCH
+YMIR_CONF_OPTS += -DCMAKE_CXX_SCAN_FOR_MODULES=OFF
 # the vulkan backend is unimplemented but becomes the default when found, and needs dxc
 YMIR_CONF_OPTS += -DCMAKE_DISABLE_FIND_PACKAGE_Vulkan=ON
 

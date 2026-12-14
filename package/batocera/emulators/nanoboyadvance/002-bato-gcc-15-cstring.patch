@@ -1,0 +1,32 @@
+GCC 15 no longer pulls <cstring> in through other standard headers.
+
+--- a/src/nba/src/hw/ppu/sprite.cpp
++++ b/src/nba/src/hw/ppu/sprite.cpp
+@@ -2,6 +2,7 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
+ 
+ #include <algorithm>
++#include <cstring>
+ 
+ #include "ppu.hpp"
+ 
+--- a/src/nba/src/hw/apu/hle/mp2k.cpp
++++ b/src/nba/src/hw/apu/hle/mp2k.cpp
+@@ -1,6 +1,7 @@
+ // SPDX-FileCopyrightText: Copyright 2026 The NanoBoyAdvance Authors
+ // SPDX-License-Identifier: GPL-3.0-or-later
+ 
++#include <cstring>
+ #include <nba/log.hpp>
+ 
+ #include "bus/bus.hpp"
+--- a/src/platform/core/src/loader/rom.cpp
++++ b/src/platform/core/src/loader/rom.cpp
+@@ -1,6 +1,7 @@
+ // SPDX-FileCopyrightText: Copyright 2026 The NanoBoyAdvance Authors
+ // SPDX-License-Identifier: GPL-3.0-or-later
+ 
++#include <cstring>
+ #include <nba/rom/backup/eeprom.hpp>
+ #include <nba/rom/backup/flash.hpp>
+ #include <nba/rom/backup/sram.hpp>

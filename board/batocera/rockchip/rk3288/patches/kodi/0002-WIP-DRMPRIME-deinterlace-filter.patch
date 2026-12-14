@@ -1,30 +1,39 @@
-From 2e2964365ed7b38080ee0f590512868257891397 Mon Sep 17 00:00:00 2001
+From 7df6ed3d9759dda941a774671c7c98675325a40e Mon Sep 17 00:00:00 2001
 From: Jernej Skrabec <jernej.skrabec@siol.net>
 Date: Thu, 26 Dec 2019 11:01:51 +0100
 Subject: [PATCH 2/2] WIP: DRMPRIME deinterlace filter
 
----
- .../DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp | 378 +++++++++++++++---
- .../DVDCodecs/Video/DVDVideoCodecDRMPRIME.h   |   9 +-
- 2 files changed, 327 insertions(+), 60 deletions(-)
+DVDVideoCodecDRMPRIME: Avoid exception with AV_PIX_FMT_NONE
 
+DVDVideoCodecDRMPRIME: Leave deinterlace filter active on a progressive frame
+
+Interlaced content often has strange mixtures of interlace and progressive frames (e.g. IIPPPPIIPPPP)
+and currently we can be creating and destroying the deinterlace filter graph almost every frame.
+
+If it's been created, then leave it active until end of file. The frames marked as progressive should
+be just copied by deinterlace filter
+
+SetVideoInterlaced: Set and unset deinterlace method name reported
+
+DVDVideoCodecDRMPRIME: Close deinterlace filter on error
+
+Otherwise we crash later with an invalid m_pFilterGraph pointer
+
+DVDVideoCodecDRMPRIME: Move FilterTest from open to first frame returned
+
+The pixel format is not accurate until the first frame is returned
+and it may (later) influence the choice of deinterlacers available.
+---
 diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp b/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp
+index 62042d0..36ed741 100644
 --- a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp
 +++ b/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp
-@@ -20,6 +20,7 @@
- #include "utils/CPUInfo.h"
- #include "utils/StringUtils.h"
- #include "utils/log.h"
-+#include "utils/StringUtils.h"
- 
- #if defined(HAVE_GBM)
- #include "windowing/gbm/WinSystemGbm.h"
-@@ -100,12 +101,15 @@
+@@ -101,12 +101,15 @@ CDVDVideoCodecDRMPRIME::CDVDVideoCodecDRMPRIME(CProcessInfo& processInfo)
    : CDVDVideoCodec(processInfo)
  {
    m_pFrame = av_frame_alloc();
 +  m_pFilterFrame = av_frame_alloc();
-   m_videoBufferPool = std::make_shared<CVideoBufferPoolDRMPRIMEFFmpeg>();
+   m_hwVideoBufferPool = std::make_shared<CVideoBufferPoolDRMPRIMEFFmpeg>();
  }
  
  CDVDVideoCodecDRMPRIME::~CDVDVideoCodecDRMPRIME()
@@ -35,7 +44,7 @@ diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp b/
    avcodec_free_context(&m_pCodecContext);
  }
  
-@@ -522,8 +526,19 @@
+@@ -522,8 +525,11 @@ bool CDVDVideoCodecDRMPRIME::Open(CDVDStreamInfo& hints, CDVDCodecOptions& optio
    }
  
    UpdateProcessInfo(m_pCodecContext, m_pCodecContext->pix_fmt);
@@ -44,19 +53,11 @@ diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp b/
    m_processInfo.SetVideoDAR(hints.aspect);
 +  m_processInfo.SetVideoDeintMethod("none");
 +
-+  FilterTest();
-+
-+  if (!m_deintFilterName.empty())
-+  {
-+    std::list<EINTERLACEMETHOD> methods;
-+    methods.push_back(EINTERLACEMETHOD::VS_INTERLACEMETHOD_DEINTERLACE);
-+    m_processInfo.UpdateDeinterlacingMethods(methods);
-+    m_processInfo.SetDeinterlacingMethodDefault(EINTERLACEMETHOD::VS_INTERLACEMETHOD_DEINTERLACE);
-+  }
++  m_checkedDeinterlace = false;
  
    return true;
  }
-@@ -599,6 +614,8 @@
+@@ -598,6 +604,8 @@ void CDVDVideoCodecDRMPRIME::Reset()
      return;
  
    Drain();
@@ -65,7 +66,7 @@ diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp b/
  
    do
    {
-@@ -646,7 +663,7 @@
+@@ -645,7 +653,7 @@ void CDVDVideoCodecDRMPRIME::Drain()
    av_packet_free(&avpkt);
  }
  
@@ -74,7 +75,7 @@ diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp b/
  {
    pVideoPicture->iWidth = m_pFrame->width;
    pVideoPicture->iHeight = m_pFrame->height;
-@@ -741,13 +758,243 @@
+@@ -757,13 +765,257 @@ void CDVDVideoCodecDRMPRIME::SetPictureParams(VideoPicture* pVideoPicture)
                             ? DVD_NOPTS_VALUE
                             : static_cast<double>(pts) * DVD_TIME_BASE / AV_TIME_BASE;
    pVideoPicture->dts = DVD_NOPTS_VALUE;
@@ -87,8 +88,7 @@ diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp b/
 +
 +  if (IsSupportedHwFormat(static_cast<AVPixelFormat>(m_pFrame->format)))
 +  {
-+    CVideoBufferDRMPRIMEFFmpeg* buffer =
-+        dynamic_cast<CVideoBufferDRMPRIMEFFmpeg*>(m_videoBufferPool->Get());
++    CVideoBufferDRMPRIMEFFmpeg* buffer = m_hwVideoBufferPool->Get();
 +    buffer->SetPictureParams(*pVideoPicture);
 +    buffer->SetRef(m_pFrame);
 +    pVideoPicture->videoBuffer = buffer;
@@ -113,7 +113,7 @@ diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp b/
 +  if (!pVideoPicture->videoBuffer)
 +  {
 +    CLog::Log(LOGERROR, "CDVDVideoCodecDRMPRIME::{} - videoBuffer:nullptr format:{}", __FUNCTION__,
-+              av_get_pix_fmt_name(static_cast<AVPixelFormat>(m_pFrame->format)));
++              m_pFrame->format == AV_PIX_FMT_NONE ? "AV_PIX_FMT_NONE" : av_get_pix_fmt_name(static_cast<AVPixelFormat>(m_pFrame->format)));
 +    av_frame_unref(m_pFrame);
 +    return false;
 +  }
@@ -152,7 +152,7 @@ diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp b/
 +}
 +
 +bool CDVDVideoCodecDRMPRIME::FilterOpen(const std::string& filters, bool test)
-+{
+ {
 +  int result;
 +
 +  if (m_pFilterGraph)
@@ -167,46 +167,34 @@ diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp b/
 +    return false;
 +  }
 +
-+  const AVFilter* srcFilter = avfilter_get_by_name("buffer");
-+  const AVFilter* outFilter = avfilter_get_by_name("buffersink");
-+  enum AVPixelFormat pix_fmts[] = { AV_PIX_FMT_DRM_PRIME, AV_PIX_FMT_NONE };
-+
-+  std::string args = StringUtils::Format("video_size=%dx%d:pix_fmt=%d:time_base=%d/%d:"
-+                                         "pixel_aspect=%d/%d:sws_param=flags=2",
-+                                         m_pCodecContext->width,
-+                                         m_pCodecContext->height,
-+                                         m_pCodecContext->pix_fmt,
-+                                         m_pCodecContext->time_base.num ?
-+                                           m_pCodecContext->time_base.num : 1,
-+                                         m_pCodecContext->time_base.num ?
-+                                           m_pCodecContext->time_base.den : 1,
-+                                         m_pCodecContext->sample_aspect_ratio.num != 0 ?
-+                                           m_pCodecContext->sample_aspect_ratio.num : 1,
-+                                         m_pCodecContext->sample_aspect_ratio.num != 0 ?
-+                                           m_pCodecContext->sample_aspect_ratio.den : 1);
-+
-+  result = avfilter_graph_create_filter(&m_pFilterIn, srcFilter, "src",
-+                                        args.c_str(), NULL, m_pFilterGraph);
-+  if (result < 0)
-+  {
-+    char err[AV_ERROR_MAX_STRING_SIZE] = {};
-+    av_strerror(result, err, AV_ERROR_MAX_STRING_SIZE);
-+    CLog::Log(LOGERROR,
-+              "CDVDVideoCodecDRMPRIME::FilterOpen - avfilter_graph_create_filter: src: {} ({})",
-+              err, result);
-+    return false;
-+  }
-+
 +  AVBufferSrcParameters *par = av_buffersrc_parameters_alloc();
 +  if (!par)
 +  {
-+    CLog::Log(LOGERROR, "CDVDVideoCodecDRMPRIME::FilterOpen - unable to alloc buffersrc");
++    CLog::Log(LOGERROR, "CDVDVideoCodecDRMPRIME::FilterOpen - unable to alloc buffersrc params");
++    FilterClose();
 +    return false;
 +  }
 +
-+  memset(par, 0, sizeof(*par));
-+  par->format = AV_PIX_FMT_NONE;
-+  par->hw_frames_ctx = m_pCodecContext->hw_device_ctx;
++  const AVFilter* srcFilter = avfilter_get_by_name("buffer");
++  m_pFilterIn = avfilter_graph_alloc_filter(m_pFilterGraph, srcFilter, "in");
+   if (!m_pFilterIn)
+-    return VC_PICTURE;
++  {
++    CLog::Log(LOGERROR, "CDVDVideoCodecDRMPRIME::FilterOpen - unable to alloc in buffer");
++    FilterClose();
++    return false;
++  }
++
++  par->format = AV_PIX_FMT_DRM_PRIME;
++  par->hw_frames_ctx = m_pFrame->hw_frames_ctx;
++  par->time_base = m_pCodecContext->time_base;
++  par->width = m_pCodecContext->width;
++  par->height = m_pCodecContext->height;
++  par->sample_aspect_ratio = m_pCodecContext->sample_aspect_ratio;
++#if LIBAVFILTER_BUILD >= AV_VERSION_INT(10, 1, 100)
++  par->color_range = m_pCodecContext->color_range;
++  par->color_space = m_pCodecContext->colorspace;
++#endif
 +
 +  result = av_buffersrc_parameters_set(m_pFilterIn, par);
 +  if (result < 0)
@@ -216,27 +204,59 @@ diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp b/
 +    CLog::Log(LOGERROR,
 +              "CDVDVideoCodecDRMPRIME::FilterOpen - av_buffersrc_parameters_set:  {} ({})",
 +              err, result);
++    FilterClose();
 +    return false;
 +  }
 +  av_freep(&par);
 +
-+  result = avfilter_graph_create_filter(&m_pFilterOut, outFilter, "out",
-+                                        NULL, NULL, m_pFilterGraph);
++  result = avfilter_init_dict(m_pFilterIn, NULL);
 +  if (result < 0)
 +  {
 +    char err[AV_ERROR_MAX_STRING_SIZE] = {};
 +    av_strerror(result, err, AV_ERROR_MAX_STRING_SIZE);
 +    CLog::Log(LOGERROR,
-+              "CDVDVideoCodecDRMPRIME::FilterOpen - avfilter_graph_create_filter: out: {} ({})",
++              "CDVDVideoCodecDRMPRIME::FilterOpen - avfilter_init_dict: src: {} ({})",
 +              err, result);
++    FilterClose();
 +    return false;
 +  }
 +
++  const AVFilter* outFilter = avfilter_get_by_name("buffersink");
++  m_pFilterOut = avfilter_graph_alloc_filter(m_pFilterGraph, outFilter, "out");
++  if (!m_pFilterOut)
++  {
++    CLog::Log(LOGERROR, "CDVDVideoCodecDRMPRIME::FilterOpen - unable to alloc out buffer");
++    FilterClose();
++    return false;
++  }
++
++  enum AVPixelFormat pix_fmts[] = { AV_PIX_FMT_DRM_PRIME, AV_PIX_FMT_NONE };
++#if LIBAVFILTER_BUILD >= AV_VERSION_INT(10, 6, 100)
++  result = av_opt_set_array(m_pFilterOut, "pixel_formats",
++                            AV_OPT_SEARCH_CHILDREN | AV_OPT_ARRAY_REPLACE,
++                            0, sizeof(pix_fmts)/sizeof(pix_fmts[0]) - 1,
++                            AV_OPT_TYPE_PIXEL_FMT, pix_fmts);
++#else
 +  result = av_opt_set_int_list(m_pFilterOut, "pix_fmts", &pix_fmts[0],
 +                               AV_PIX_FMT_NONE, AV_OPT_SEARCH_CHILDREN);
++#endif
 +  if (result < 0)
 +  {
-+    CLog::Log(LOGERROR, "CDVDVideoCodecDRMPRIME::FilterOpen - failed settings pix formats");
++    CLog::Log(LOGERROR, "CDVDVideoCodecDRMPRIME::FilterOpen - failed settings pix formats ({})",
++              result);
++    FilterClose();
++    return false;
++  }
++
++  result = avfilter_init_dict(m_pFilterOut, NULL);
++  if (result < 0)
++  {
++    char err[AV_ERROR_MAX_STRING_SIZE] = {};
++    av_strerror(result, err, AV_ERROR_MAX_STRING_SIZE);
++    CLog::Log(LOGERROR,
++              "CDVDVideoCodecDRMPRIME::FilterOpen - avfilter_init_dict: out: {} ({})",
++              err, result);
++    FilterClose();
 +    return false;
 +  }
 +
@@ -260,6 +280,7 @@ diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp b/
 +  if (result < 0)
 +  {
 +    CLog::Log(LOGERROR, "CDVDVideoCodecDRMPRIME::FilterOpen - avfilter_graph_parse");
++    FilterClose();
 +    return false;
 +  }
 +
@@ -267,8 +288,9 @@ diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp b/
 +  {
 +    char err[AV_ERROR_MAX_STRING_SIZE] = {};
 +    av_strerror(result, err, AV_ERROR_MAX_STRING_SIZE);
-+    CLog::Log(LOGDEBUG, "CDVDVideoCodecDRMPRIME::FilterOpen - avfilter_graph_config:  {} ({})",
++    CLog::Log(LOGERROR, "CDVDVideoCodecDRMPRIME::FilterOpen - avfilter_graph_config:  {} ({})",
 +              err, result);
++    FilterClose();
 +    return false;
 +  }
 +
@@ -278,21 +300,14 @@ diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp b/
 +    return true;
 +  }
 +
-+  if (filters.find("deinterlace") != std::string::npos)
-+  {
-+    m_processInfo.SetVideoDeintMethod(filters);
-+  }
-+  else
-+  {
-+    m_processInfo.SetVideoDeintMethod("none");
-+  }
-+
++  m_processInfo.SetVideoDeintMethod(filters);
+ 
 +  if (CServiceBroker::GetLogging().CanLogComponent(LOGVIDEO))
 +  {
 +    char* graphDump = avfilter_graph_dump(m_pFilterGraph, nullptr);
 +    if (graphDump)
 +    {
-+      CLog::Log(LOGDEBUG, "CDVDVideoCodecDRMPRIME::FilterOpen - Final filter graph:\n%s",
++      CLog::Log(LOGDEBUG, "CDVDVideoCodecDRMPRIME::FilterOpen - Final filter graph:\n{}",
 +                graphDump);
 +      av_freep(&graphDump);
 +    }
@@ -302,14 +317,13 @@ diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp b/
 +}
 +
 +void CDVDVideoCodecDRMPRIME::FilterClose()
- {
--  if (!m_pFilterIn)
--    return VC_PICTURE;
++{
++  m_processInfo.SetVideoDeintMethod("none");
 +  if (m_pFilterGraph)
 +  {
 +    CLog::Log(LOGDEBUG, LOGVIDEO, "CDVDVideoCodecDRMPRIME::FilterClose - Freeing filter graph");
 +    avfilter_graph_free(&m_pFilterGraph);
- 
++
 +    // Disposed by above code
 +    m_pFilterIn = nullptr;
 +    m_pFilterOut = nullptr;
@@ -321,7 +335,7 @@ diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp b/
    int ret = av_buffersrc_add_frame(m_pFilterIn, m_pFrame);
    if (ret < 0)
    {
-@@ -763,21 +1010,14 @@
+@@ -779,21 +1031,14 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecDRMPRIME::ProcessFilterIn()
  
  CDVDVideoCodec::VCReturn CDVDVideoCodecDRMPRIME::ProcessFilterOut()
  {
@@ -347,7 +361,7 @@ diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp b/
    }
    else if (ret)
    {
-@@ -788,76 +1028,97 @@
+@@ -804,81 +1049,129 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecDRMPRIME::ProcessFilterOut()
      return VC_ERROR;
    }
  
@@ -365,6 +379,10 @@ diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp b/
 +
 +  if (!m_processInfo.Supports(mInt))
 +    mInt = m_processInfo.GetFallbackDeintMethod();
++
++  // avoid disabling deinterlace graph for occasional progressive frames - they will be copied by deinterlace
++  if (!m_filters.empty())
++    interlaced = true;
 +
 +  if (mInt != VS_INTERLACEMETHOD_NONE && interlaced && !m_deintFilterName.empty())
 +    filterChain += m_deintFilterName;
@@ -409,6 +427,12 @@ diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp b/
 -      return result;
    }
  
+-  // ffmpeg's v4l2m2m resizes without re-invoking our GetFormat callback; republish from the frames
+-  int piWidth, piHeight;
+-  m_processInfo.GetVideoDimensions(piWidth, piHeight);
+-  if (m_pFrame->width != piWidth || m_pFrame->height != piHeight)
+-    m_processInfo.SetVideoDimensions(m_pFrame->width, m_pFrame->height);
+-
 -  SetPictureParams(pVideoPicture);
 -
 -  if (pVideoPicture->videoBuffer)
@@ -416,11 +440,19 @@ diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp b/
 +  if (ret == AVERROR(EAGAIN))
 +    return VC_BUFFER;
 +  else if (ret == AVERROR_EOF)
-+    return VC_EOF;
-+  else if (ret)
    {
 -    pVideoPicture->videoBuffer->Release();
 -    pVideoPicture->videoBuffer = nullptr;
++    if (m_codecControlFlags & DVD_CODEC_CTRL_DRAIN)
++    {
++      CLog::Log(LOGDEBUG, "CDVDVideoCodecDRMPRIME::{} - flush buffers", __FUNCTION__);
++      avcodec_flush_buffers(m_pCodecContext);
++      SetCodecControl(m_codecControlFlags & ~DVD_CODEC_CTRL_DRAIN);
++    }
++    return VC_EOF;
++  }
++  else if (ret)
++  {
 +    char err[AV_ERROR_MAX_STRING_SIZE] = {};
 +    av_strerror(ret, err, AV_ERROR_MAX_STRING_SIZE);
 +    CLog::Log(LOGERROR, "CDVDVideoCodecDRMPRIME::{} - receive frame failed: {} ({})",
@@ -429,18 +461,29 @@ diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp b/
    }
  
 -  if (IsSupportedHwFormat(static_cast<AVPixelFormat>(m_pFrame->format)))
--  {
--    CVideoBufferDRMPRIMEFFmpeg* buffer =
--        dynamic_cast<CVideoBufferDRMPRIMEFFmpeg*>(m_videoBufferPool->Get());
++  if (!m_checkedDeinterlace)
+   {
+-    CVideoBufferDRMPRIMEFFmpeg* buffer = m_hwVideoBufferPool->Get();
 -    buffer->SetPictureParams(*pVideoPicture);
 -    buffer->SetRef(m_pFrame);
 -    pVideoPicture->videoBuffer = buffer;
--  }
++    FilterTest();
++
++    if (!m_deintFilterName.empty())
++    {
++      std::list<EINTERLACEMETHOD> methods;
++      methods.push_back(EINTERLACEMETHOD::VS_INTERLACEMETHOD_DEINTERLACE);
++      m_processInfo.UpdateDeinterlacingMethods(methods);
++      m_processInfo.SetDeinterlacingMethodDefault(EINTERLACEMETHOD::VS_INTERLACEMETHOD_DEINTERLACE);
++    }
++    m_checkedDeinterlace = true;
+   }
 -  else if (m_pFrame->opaque)
-+  if (!m_processInfo.GetVideoInterlaced() && (m_pFrame->flags & AV_FRAME_FLAG_INTERLACED))
++
++  if (!m_processInfo.GetVideoInterlaced() && (m_pFrame->flags & AV_FRAME_FLAG_INTERLACED) != 0)
 +    m_processInfo.SetVideoInterlaced(true);
 +
-+  std::string filterChain = GetFilterChain(m_pFrame->flags & AV_FRAME_FLAG_INTERLACED);
++  std::string filterChain = GetFilterChain((m_pFrame->flags & AV_FRAME_FLAG_INTERLACED) != 0);
 +  if (!filterChain.empty())
    {
 -    CVideoBufferDMA* buffer = static_cast<CVideoBufferDMA*>(m_pFrame->opaque);
@@ -451,14 +494,14 @@ diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp b/
 +    bool reopenFilter = false;
 +    if (m_filters != filterChain)
 +      reopenFilter = true;
-+
+ 
+-    pVideoPicture->videoBuffer = buffer;
+-    av_frame_unref(m_pFrame);
 +    if (m_pFilterGraph &&
 +        (m_pFilterIn->outputs[0]->w != m_pCodecContext->width ||
 +         m_pFilterIn->outputs[0]->h != m_pCodecContext->height))
 +      reopenFilter = true;
- 
--    pVideoPicture->videoBuffer = buffer;
--    av_frame_unref(m_pFrame);
++
 +    if (reopenFilter)
 +    {
 +      m_filters = filterChain;
@@ -485,6 +528,12 @@ diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp b/
 -    CLog::Log(LOGERROR, "CDVDVideoCodecDRMPRIME::{} - videoBuffer:nullptr format:{}", __FUNCTION__,
 -              av_get_pix_fmt_name(static_cast<AVPixelFormat>(m_pFrame->format)));
 -    av_frame_unref(m_pFrame);
++  // ffmpeg's v4l2m2m resizes without re-invoking our GetFormat callback; republish from the frames
++  int piWidth, piHeight;
++  m_processInfo.GetVideoDimensions(piWidth, piHeight);
++  if (m_pFrame->width != piWidth || m_pFrame->height != piHeight)
++    m_processInfo.SetVideoDimensions(m_pFrame->width, m_pFrame->height);
++
 +  if (!SetPictureParams(pVideoPicture))
      return VC_ERROR;
 -  }
@@ -492,9 +541,10 @@ diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp b/
    return VC_PICTURE;
  }
 diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.h b/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.h
+index a452212..585bba2 100644
 --- a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.h
 +++ b/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.h
-@@ -38,19 +38,26 @@
+@@ -41,19 +41,27 @@ public:
  
  protected:
    void Drain();
@@ -516,12 +566,10 @@ diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.h b/xb
    int m_codecControlFlags = 0;
    CDVDStreamInfo m_hints;
    double m_DAR = 1.0;
++  bool m_checkedDeinterlace = false;
    AVCodecContext* m_pCodecContext = nullptr;
    AVFrame* m_pFrame = nullptr;
 +  AVFrame* m_pFilterFrame = nullptr;
    AVFilterGraph* m_pFilterGraph = nullptr;
    AVFilterContext* m_pFilterIn = nullptr;
    AVFilterContext* m_pFilterOut = nullptr;
--- 
-2.34.1
-

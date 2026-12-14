@@ -1,0 +1,61 @@
+FFmpeg 9 removed AVCodec.pix_fmts and AVCodec.sample_fmts; read them
+with avcodec_get_supported_config() as upstream DuckStation does.
+
+--- a/src/util/media_capture.cpp
++++ b/src/util/media_capture.cpp
+@@ -1811,6 +1811,7 @@
+   X(avcodec_receive_packet)                                                                                            \
+   X(avcodec_parameters_from_context)                                                                                   \
+   X(avcodec_get_hw_config)                                                                                             \
++  X(avcodec_get_supported_config)                                                                                      \
+   X(av_codec_iterate)                                                                                                  \
+   X(av_packet_alloc)                                                                                                   \
+   X(av_packet_free)                                                                                                    \
+@@ -2162,15 +2163,18 @@
+ 
+     // Default to YUV 4:2:0 if the codec doesn't specify a pixel format.
+     AVPixelFormat sw_pix_fmt = AV_PIX_FMT_YUV420P;
+-    if (vcodec->pix_fmts)
++    const AVPixelFormat* pix_fmts = nullptr;
++    wrap_avcodec_get_supported_config(m_video_codec_context, vcodec, AV_CODEC_CONFIG_PIX_FORMAT, 0,
++                                      reinterpret_cast<const void**>(&pix_fmts), nullptr);
++    if (pix_fmts)
+     {
+       // Prefer YUV420 given the choice, but otherwise fall back to whatever it supports.
+-      sw_pix_fmt = vcodec->pix_fmts[0];
+-      for (u32 i = 0; vcodec->pix_fmts[i] != AV_PIX_FMT_NONE; i++)
++      sw_pix_fmt = pix_fmts[0];
++      for (u32 i = 0; pix_fmts[i] != AV_PIX_FMT_NONE; i++)
+       {
+-        if (vcodec->pix_fmts[i] == AV_PIX_FMT_YUV420P)
++        if (pix_fmts[i] == AV_PIX_FMT_YUV420P)
+         {
+-          sw_pix_fmt = vcodec->pix_fmts[i];
++          sw_pix_fmt = pix_fmts[i];
+           break;
+         }
+       }
+@@ -2365,8 +2369,12 @@
+     wrap_av_channel_layout_default(&m_audio_codec_context->ch_layout, AUDIO_CHANNELS);
+ #endif
+ 
+-    bool supports_format = false;
+-    for (const AVSampleFormat* p = acodec->sample_fmts; *p != AV_SAMPLE_FMT_NONE; p++)
++    // A NULL list means the codec accepts any sample format.
++    const AVSampleFormat* sample_fmts = nullptr;
++    wrap_avcodec_get_supported_config(m_audio_codec_context, acodec, AV_CODEC_CONFIG_SAMPLE_FORMAT, 0,
++                                      reinterpret_cast<const void**>(&sample_fmts), nullptr);
++    bool supports_format = !sample_fmts;
++    for (const AVSampleFormat* p = sample_fmts; p && *p != AV_SAMPLE_FMT_NONE; p++)
+     {
+       if (*p == m_audio_codec_context->sample_fmt)
+       {
+@@ -2377,7 +2385,7 @@
+     if (!supports_format)
+     {
+       WARNING_LOG("Audio codec '{}' does not support S16 samples, using default.", acodec->name);
+-      m_audio_codec_context->sample_fmt = acodec->sample_fmts[0];
++      m_audio_codec_context->sample_fmt = sample_fmts[0];
+       m_swr_context = wrap_swr_alloc();
+       if (!m_swr_context)
+       {

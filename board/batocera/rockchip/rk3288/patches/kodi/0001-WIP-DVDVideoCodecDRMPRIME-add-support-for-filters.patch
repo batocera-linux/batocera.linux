@@ -1,4 +1,4 @@
-From b106cf859379c6edb00f1cbb1cd9ca4607201e1e Mon Sep 17 00:00:00 2001
+From 171d505a4756d78f491029f6e55e4eb278988dbb Mon Sep 17 00:00:00 2001
 From: Jonas Karlman <jonas@kwiboo.se>
 Date: Sun, 20 Oct 2019 17:10:07 +0000
 Subject: [PATCH 1/2] WIP: DVDVideoCodecDRMPRIME: add support for filters
@@ -9,10 +9,10 @@ Subject: [PATCH 1/2] WIP: DVDVideoCodecDRMPRIME: add support for filters
  2 files changed, 66 insertions(+), 6 deletions(-)
 
 diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp b/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp
-index a7407e76af..01ee7e7fe6 100644
+index fbb9f49..eedae98 100644
 --- a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp
 +++ b/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp
-@@ -27,6 +27,8 @@
+@@ -29,6 +29,8 @@
  extern "C"
  {
  #include <libavcodec/avcodec.h>
@@ -21,7 +21,7 @@ index a7407e76af..01ee7e7fe6 100644
  #include <libavutil/error.h>
  #include <libavutil/imgutils.h>
  #include <libavutil/opt.h>
-@@ -531,12 +533,30 @@ void CDVDVideoCodecDRMPRIME::SetPictureParams(VideoPicture* pVideoPicture)
+@@ -612,12 +614,30 @@ void CDVDVideoCodecDRMPRIME::SetPictureParams(VideoPicture* pVideoPicture)
    pVideoPicture->dts = DVD_NOPTS_VALUE;
  }
  
@@ -56,7 +56,7 @@ index a7407e76af..01ee7e7fe6 100644
    if (ret == AVERROR(EAGAIN))
      return VC_BUFFER;
    else if (ret == AVERROR_EOF)
-@@ -553,11 +573,41 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecDRMPRIME::GetPicture(VideoPicture* pVideo
+@@ -634,11 +654,41 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecDRMPRIME::GetPicture(VideoPicture* pVideo
    {
      char err[AV_ERROR_MAX_STRING_SIZE] = {};
      av_strerror(ret, err, AV_ERROR_MAX_STRING_SIZE);
@@ -97,11 +97,11 @@ index a7407e76af..01ee7e7fe6 100644
 +      return result;
 +  }
 +
-   SetPictureParams(pVideoPicture);
- 
-   if (pVideoPicture->videoBuffer)
+   // ffmpeg's v4l2m2m resizes without re-invoking our GetFormat callback; republish from the frames
+   int piWidth, piHeight;
+   m_processInfo.GetVideoDimensions(piWidth, piHeight);
 diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.h b/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.h
-index 9d70893b70..48bbae40fc 100644
+index 4c78c58..a452212 100644
 --- a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.h
 +++ b/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.h
 @@ -14,6 +14,11 @@
@@ -113,10 +113,10 @@ index 9d70893b70..48bbae40fc 100644
 +#include <libavfilter/avfilter.h>
 +}
 +
- class CDVDVideoCodecDRMPRIME : public CDVDVideoCodec
- {
- public:
-@@ -35,6 +40,8 @@ protected:
+ class CVideoBufferPoolDMA;
+ class CVideoBufferPoolDRMPRIMEFFmpeg;
+ 
+@@ -38,6 +43,8 @@ protected:
    void Drain();
    void SetPictureParams(VideoPicture* pVideoPicture);
    void UpdateProcessInfo(struct AVCodecContext* avctx, const enum AVPixelFormat fmt);
@@ -125,15 +125,16 @@ index 9d70893b70..48bbae40fc 100644
    static enum AVPixelFormat GetFormat(struct AVCodecContext* avctx, const enum AVPixelFormat* fmt);
    static int GetBuffer(struct AVCodecContext* avctx, AVFrame* frame, int flags);
  
-@@ -43,5 +50,8 @@ protected:
-   CDVDStreamInfo m_hints;
+@@ -47,6 +54,9 @@ protected:
+   double m_DAR = 1.0;
    AVCodecContext* m_pCodecContext = nullptr;
    AVFrame* m_pFrame = nullptr;
 +  AVFilterGraph* m_pFilterGraph = nullptr;
 +  AVFilterContext* m_pFilterIn = nullptr;
 +  AVFilterContext* m_pFilterOut = nullptr;
-   std::shared_ptr<IVideoBufferPool> m_videoBufferPool;
+   std::shared_ptr<CVideoBufferPoolDRMPRIMEFFmpeg> m_hwVideoBufferPool;
+   std::shared_ptr<CVideoBufferPoolDMA> m_swVideoBufferPool;
  };
 -- 
-2.34.1
+2.47.1
 

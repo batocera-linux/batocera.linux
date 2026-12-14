@@ -21,6 +21,8 @@ DEVILUTIONX_CONF_OPTS += -DPREFILL_PLAYER_NAME=ON
 # They should all be present in the source package.
 DEVILUTIONX_CONF_OPTS += -DFETCHCONTENT_FULLY_DISCONNECTED=ON
 DEVILUTIONX_CONF_OPTS += -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+# fmt 12.2 <fmt/core.h> no longer provides fmt::format
+DEVILUTIONX_CONF_OPTS += -DCMAKE_CXX_FLAGS="$(TARGET_CXXFLAGS) -DFMT_DEPRECATED_HEAVY_CORE"
 
 # ZeroTier on aarch64 uses ARMv8 Cryptography Extensions.
 # These extension are optional and only certain Armv8-A CPUs support them.

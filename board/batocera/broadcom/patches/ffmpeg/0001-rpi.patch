@@ -1,8 +1,8 @@
 diff --git a/configure b/configure
-index 17596942749a..7ec28a2e081f 100755
+index 03b3c4d..088a3b5 100755
 --- a/configure
 +++ b/configure
-@@ -203,6 +203,7 @@ External library support:
+@@ -204,6 +204,7 @@ External library support:
    --enable-cairo           enable cairo [no]
    --disable-coreimage      disable Apple CoreImage framework [autodetect]
    --enable-chromaprint     enable audio fingerprinting with chromaprint [no]
@@ -10,7 +10,7 @@ index 17596942749a..7ec28a2e081f 100755
    --enable-frei0r          enable frei0r video filtering [no]
    --enable-gcrypt          enable gcrypt, needed for rtmp(t)e support
                             if openssl, librtmp or gmp is not used [no]
-@@ -292,6 +293,7 @@ External library support:
+@@ -291,6 +292,7 @@ External library support:
    --enable-libtorch        enable Torch as one DNN backend [no]
    --enable-libtwolame      enable MP2 encoding via libtwolame [no]
    --enable-libuavs3d       enable AVS3 decoding via libuavs3d [no]
@@ -18,24 +18,22 @@ index 17596942749a..7ec28a2e081f 100755
    --enable-libv4l2         enable libv4l2/v4l-utils [no]
    --enable-libvidstab      enable video stabilization using vid.stab [no]
    --enable-libvmaf         enable vmaf filter via libvmaf [no]
-@@ -362,12 +364,16 @@ External library support:
+@@ -360,10 +362,14 @@ External library support:
+   --enable-libmfx          enable Intel MediaSDK (AKA Quick Sync Video) code via libmfx [no]
    --enable-libvpl          enable Intel oneVPL code via libvpl if libmfx is not used [no]
-   --enable-libnpp          enable Nvidia Performance Primitives-based code [no]
    --enable-mmal            enable Broadcom Multi-Media Abstraction Layer (Raspberry Pi) via MMAL [no]
 +  --enable-sand            enable sand video formats [rpi]
 +  --enable-vout-drm        enable the vout_drm module - for internal testing only [no]
 +  --enable-vout-egl        enable the vout_egl module - for internal testing only [no]
    --disable-nvdec          disable Nvidia video decoding acceleration (via hwaccel) [autodetect]
    --disable-nvenc          disable Nvidia video encoding code [autodetect]
-   --enable-omx             enable OpenMAX IL code [no]
-   --enable-omx-rpi         enable OpenMAX IL code for Raspberry Pi [no]
    --enable-rkmpp           enable Rockchip Media Process Platform code [no]
    --disable-v4l2-m2m       disable V4L2 mem2mem code [autodetect]
 +  --enable-v4l2-request    enable V4L2 request API code [no]
    --disable-vaapi          disable Video Acceleration API (mainly Unix/Intel) code [autodetect]
    --disable-vdpau          disable Nvidia Video Decode and Presentation API for Unix code [autodetect]
    --disable-videotoolbox   disable VideoToolbox code [autodetect]
-@@ -1969,7 +1975,9 @@ EXTERNAL_AUTODETECT_LIBRARY_LIST="
+@@ -2010,7 +2016,9 @@ EXTERNAL_AUTODETECT_LIBRARY_LIST="
      avfoundation
      bzlib
      coreimage
@@ -45,7 +43,7 @@ index 17596942749a..7ec28a2e081f 100755
      libxcb
      libxcb_shm
      libxcb_shape
-@@ -2044,6 +2052,7 @@ EXTERNAL_LIBRARY_LIST="
+@@ -2084,6 +2092,7 @@ EXTERNAL_LIBRARY_LIST="
      libcodec2
      libdav1d
      libdc1394
@@ -53,16 +51,16 @@ index 17596942749a..7ec28a2e081f 100755
      libflite
      libfontconfig
      libfreetype
-@@ -2162,6 +2171,7 @@ HWACCEL_LIBRARY_LIST="
+@@ -2200,6 +2209,7 @@ HWACCEL_LIBRARY_LIST="
+     libvpl
      mmal
-     omx
      opencl
 +    v4l2_request
  "
  
  DOCUMENT_LIST="
-@@ -2179,11 +2189,15 @@ FEATURE_LIST="
-     omx_rpi
+@@ -2217,11 +2227,15 @@ FEATURE_LIST="
+     hardcoded_tables
      runtime_cpudetect
      safe_bitstream_reader
 +    sand
@@ -77,7 +75,7 @@ index 17596942749a..7ec28a2e081f 100755
  "
  
  # this list should be kept in linking order
-@@ -2781,6 +2795,7 @@ CONFIG_EXTRA="
+@@ -2834,6 +2848,7 @@ CONFIG_EXTRA="
      rtpdec
      rtpenc_chain
      rv34dsp
@@ -85,7 +83,7 @@ index 17596942749a..7ec28a2e081f 100755
      scene_sad
      sinewin
      smpte_436m
-@@ -3341,6 +3356,7 @@ dxva2_deps="dxva2api_h DXVA2_ConfigPictureDecode ole32 user32"
+@@ -3398,6 +3413,7 @@ dxva2_deps="dxva2api_h DXVA2_ConfigPictureDecode ole32 user32"
  ffnvcodec_deps_any="libdl LoadLibrary"
  mediacodec_deps="android mediandk pthreads"
  nvdec_deps="ffnvcodec"
@@ -93,7 +91,7 @@ index 17596942749a..7ec28a2e081f 100755
  vaapi_x11_deps="xlib_x11"
  videotoolbox_hwaccel_deps="videotoolbox pthreads"
  videotoolbox_hwaccel_extralibs="-framework QuartzCore"
-@@ -3401,6 +3417,8 @@ hevc_dxva2_hwaccel_deps="dxva2 DXVA_PicParams_HEVC"
+@@ -3460,6 +3476,8 @@ hevc_dxva2_hwaccel_deps="dxva2 DXVA_PicParams_HEVC"
  hevc_dxva2_hwaccel_select="hevc_decoder"
  hevc_nvdec_hwaccel_deps="nvdec"
  hevc_nvdec_hwaccel_select="hevc_decoder"
@@ -102,7 +100,7 @@ index 17596942749a..7ec28a2e081f 100755
  hevc_vaapi_hwaccel_deps="vaapi VAPictureParameterBufferHEVC"
  hevc_vaapi_hwaccel_select="hevc_decoder"
  hevc_vdpau_hwaccel_deps="vdpau VdpPictureInfoHEVC"
-@@ -3563,6 +3581,7 @@ av1_nvenc_encoder_select="atsc_a53"
+@@ -3620,6 +3638,7 @@ av1_nvenc_encoder_select="atsc_a53"
  av1_qsv_decoder_select="qsvdec"
  av1_qsv_encoder_deps="libvpl"
  av1_qsv_encoder_select="qsvenc"
@@ -110,7 +108,7 @@ index 17596942749a..7ec28a2e081f 100755
  av1_vaapi_encoder_deps="VAEncPictureParameterBufferAV1"
  av1_vaapi_encoder_select="cbs_av1 vaapi_encode"
  av1_vulkan_encoder_deps="vulkan_1_4"
-@@ -4000,8 +4019,11 @@ sndio_indev_deps="sndio"
+@@ -4058,8 +4077,11 @@ sndio_indev_deps="sndio"
  sndio_outdev_deps="sndio"
  v4l2_indev_deps_any="linux_videodev2_h sys_videoio_h"
  v4l2_indev_suggest="libv4l2"
@@ -122,7 +120,7 @@ index 17596942749a..7ec28a2e081f 100755
  vfwcap_indev_deps="vfw32 vfwcap_defines"
  xcbgrab_indev_deps="libxcb"
  xcbgrab_indev_suggest="libxcb_shm libxcb_shape libxcb_xfixes"
-@@ -4112,6 +4134,7 @@ cropdetect_filter_deps="gpl"
+@@ -4171,6 +4193,7 @@ cropdetect_filter_deps="gpl"
  deinterlace_qsv_filter_deps="libmfx"
  deinterlace_qsv_filter_select="qsvvpp"
  deinterlace_vaapi_filter_deps="vaapi"
@@ -130,23 +128,23 @@ index 17596942749a..7ec28a2e081f 100755
  delogo_filter_deps="gpl"
  denoise_vaapi_filter_deps="vaapi"
  derain_filter_select="dnn"
-@@ -4227,6 +4250,7 @@ transpose_opencl_filter_deps="opencl"
+@@ -4287,6 +4310,7 @@ transpose_opencl_filter_deps="opencl"
  transpose_vaapi_filter_deps="vaapi VAProcPipelineCaps_rotation_flags"
  transpose_vt_filter_deps="videotoolbox VTPixelRotationSessionCreate"
- transpose_vulkan_filter_deps="vulkan spirv_library"
+ transpose_vulkan_filter_deps="vulkan spirv_compiler"
 +unsand_filter_select="sand"
  unsharp_opencl_filter_deps="opencl"
  uspp_filter_deps="gpl avcodec"
- vaguedenoiser_filter_deps="gpl"
-@@ -4238,6 +4262,7 @@ libvmaf_cuda_filter_deps="libvmaf libvmaf_cuda ffnvcodec"
+ v360_vulkan_filter_deps="vulkan spirv_compiler"
+@@ -4299,6 +4323,7 @@ libvmaf_cuda_filter_deps="libvmaf libvmaf_cuda ffnvcodec"
  zmq_filter_deps="libzmq"
  zoompan_filter_deps="swscale"
  zscale_filter_deps="libzimg const_nan"
 +scale_v4l2m2m_filter_deps="libdrm v4l2_m2m"
  scale_vaapi_filter_deps="vaapi"
  scale_vt_filter_deps="videotoolbox VTPixelTransferSessionCreate"
- scale_vulkan_filter_deps="vulkan spirv_compiler spirv_library"
-@@ -6966,6 +6991,12 @@ if enabled xlib; then
+ scale_vulkan_filter_deps="vulkan spirv_compiler swscale"
+@@ -7054,6 +7079,12 @@ if enabled xlib; then
          disable xlib
  fi
  
@@ -159,7 +157,7 @@ index 17596942749a..7ec28a2e081f 100755
  check_headers direct.h
  check_headers dirent.h
  check_headers dxgidebug.h
-@@ -7501,8 +7532,16 @@ enabled rkmpp             && { require_pkg_config rkmpp "rockchip_mpp >= 1.3.8"
+@@ -7560,8 +7591,16 @@ enabled rkmpp             && { require_pkg_config rkmpp "rockchip_mpp >= 1.3.8"
                                 { enabled libdrm ||
                                   die "ERROR: rkmpp requires --enable-libdrm"; }
                               }
@@ -176,7 +174,7 @@ index 17596942749a..7ec28a2e081f 100755
  if enabled gcrypt; then
      GCRYPT_CONFIG="${cross_prefix}libgcrypt-config"
      if "${GCRYPT_CONFIG}" --version > /dev/null 2>&1; then
-@@ -7586,8 +7625,13 @@ if enabled v4l2_m2m; then
+@@ -7649,8 +7688,13 @@ if enabled v4l2_m2m; then
      check_cc h264_v4l2_m2m linux/videodev2.h "int i = V4L2_PIX_FMT_H264;"
      check_cc vp8_v4l2_m2m linux/videodev2.h "int i = V4L2_PIX_FMT_VP8;"
      check_cc vp9_v4l2_m2m linux/videodev2.h "int i = V4L2_PIX_FMT_VP9;"
@@ -190,7 +188,7 @@ index 17596942749a..7ec28a2e081f 100755
  check_headers sys/videoio.h
  test_code cc sys/videoio.h "struct v4l2_frmsizeenum vfse; vfse.discrete.width = 0;" && enable_sanitized struct_v4l2_frmivalenum_discrete
  
-@@ -8196,6 +8240,9 @@ enabled threads || warn \
+@@ -8270,6 +8314,9 @@ enabled threads || warn \
      "that the libraries from this build MUST NOT be used in a multi-threaded"\
      "environment."
  
@@ -201,10 +199,10 @@ index 17596942749a..7ec28a2e081f 100755
  *-dos|freedos|opendos)
      if test_cpp_condition sys/version.h "defined(__DJGPP__) && __DJGPP__ == 2 && __DJGPP_MINOR__ == 5"; then
 diff --git a/fftools/ffmpeg.h b/fftools/ffmpeg.h
-index 3e3343817182..f052e77dc6f0 100644
+index c44aaf6..72ad5ed 100644
 --- a/fftools/ffmpeg.h
 +++ b/fftools/ffmpeg.h
-@@ -765,6 +765,8 @@ extern enum VideoSyncMethod video_sync_method;
+@@ -735,6 +735,8 @@ extern enum VideoSyncMethod video_sync_method;
  extern float frame_drop_threshold;
  extern int do_benchmark;
  extern int do_benchmark_all;
@@ -214,19 +212,19 @@ index 3e3343817182..f052e77dc6f0 100644
  extern int do_pkt_dump;
  extern int copy_ts;
 diff --git a/fftools/ffmpeg_dec.c b/fftools/ffmpeg_dec.c
-index e424c0b17db1..f0e934edec4a 100644
+index 1b37d39..25bdca0 100644
 --- a/fftools/ffmpeg_dec.c
 +++ b/fftools/ffmpeg_dec.c
-@@ -394,7 +394,7 @@ static int video_frame_process(DecoderPriv *dp, AVFrame *frame,
-     }
- #endif
- 
+@@ -387,7 +387,7 @@ fail:
+ static int video_frame_process(DecoderPriv *dp, AVFrame *frame,
+                                unsigned *outputs_mask)
+ {
 -    if (frame->format == dp->hwaccel_pix_fmt) {
 +    if (!no_cvt_hw && frame->format == dp->hwaccel_pix_fmt) {
          int err = hwaccel_retrieve_data(dp->dec_ctx, frame);
          if (err < 0)
              return err;
-@@ -1338,12 +1338,15 @@ static enum AVPixelFormat get_format(AVCodecContext *s, const enum AVPixelFormat
+@@ -1331,12 +1331,15 @@ static enum AVPixelFormat get_format(AVCodecContext *s, const enum AVPixelFormat
              break;
  
          if (dp->hwaccel_id == HWACCEL_GENERIC ||
@@ -245,10 +243,10 @@ index e424c0b17db1..f0e934edec4a 100644
                      continue;
                  if (config->pix_fmt == *p)
 diff --git a/fftools/ffmpeg_filter.c b/fftools/ffmpeg_filter.c
-index 765b65d0ec2a..7ee9b0f6ea37 100644
+index da67c43..522929b 100644
 --- a/fftools/ffmpeg_filter.c
 +++ b/fftools/ffmpeg_filter.c
-@@ -3094,8 +3094,8 @@ static int send_frame(FilterGraph *fg, FilterGraphThread *fgt,
+@@ -3093,8 +3093,8 @@ static int send_frame(FilterGraph *fg, FilterGraphThread *fgt,
          break;
      case AVMEDIA_TYPE_VIDEO:
          if (ifp->format != frame->format ||
@@ -259,7 +257,7 @@ index 765b65d0ec2a..7ee9b0f6ea37 100644
              ifp->color_space != frame->colorspace ||
              ifp->color_range != frame->color_range ||
              ifp->alpha_mode != frame->alpha_mode)
-@@ -3131,6 +3131,9 @@ static int send_frame(FilterGraph *fg, FilterGraphThread *fgt,
+@@ -3130,6 +3130,9 @@ static int send_frame(FilterGraph *fg, FilterGraphThread *fgt,
          (ifp->hw_frames_ctx && ifp->hw_frames_ctx->data != frame->hw_frames_ctx->data))
          need_reinit |= HWACCEL_CHANGED;
  
@@ -270,7 +268,7 @@ index 765b65d0ec2a..7ee9b0f6ea37 100644
          ret = ifilter_parameters_from_frame(ifilter, frame);
          if (ret < 0)
 diff --git a/fftools/ffmpeg_hw.c b/fftools/ffmpeg_hw.c
-index 5d4c06c28e85..f39bd29b6e4a 100644
+index 5d4c06c..f39bd29 100644
 --- a/fftools/ffmpeg_hw.c
 +++ b/fftools/ffmpeg_hw.c
 @@ -73,6 +73,8 @@ static char *hw_device_default_name(enum AVHWDeviceType type)
@@ -283,10 +281,10 @@ index 5d4c06c28e85..f39bd29b6e4a 100644
      name = av_malloc(index_pos + 4);
      if (!name)
 diff --git a/fftools/ffmpeg_opt.c b/fftools/ffmpeg_opt.c
-index a2566193b90a..4707f1161fa6 100644
+index 2c362c6..889cbb9 100644
 --- a/fftools/ffmpeg_opt.c
 +++ b/fftools/ffmpeg_opt.c
-@@ -62,6 +62,7 @@ enum VideoSyncMethod video_sync_method = VSYNC_AUTO;
+@@ -59,6 +59,7 @@ float dts_error_threshold   = 3600*30;
  float frame_drop_threshold = 0;
  int do_benchmark      = 0;
  int do_benchmark_all  = 0;
@@ -294,7 +292,7 @@ index a2566193b90a..4707f1161fa6 100644
  int do_hex_dump       = 0;
  int do_pkt_dump       = 0;
  int copy_ts           = 0;
-@@ -1719,8 +1720,11 @@ const OptionDef options[] = {
+@@ -1647,8 +1648,11 @@ const OptionDef options[] = {
      { "benchmark_all",          OPT_TYPE_BOOL, OPT_EXPERT,
          { &do_benchmark_all },
        "add timings for each task" },
@@ -309,7 +307,7 @@ index a2566193b90a..4707f1161fa6 100644
      { "stdin",                  OPT_TYPE_BOOL, OPT_EXPERT,
          { &stdin_interaction },
 diff --git a/libavcodec/Makefile b/libavcodec/Makefile
-index 1410bd814267..e7e5e7b1a245 100644
+index 95ba308..1974819 100644
 --- a/libavcodec/Makefile
 +++ b/libavcodec/Makefile
 @@ -184,7 +184,10 @@ OBJS-$(CONFIG_VC1DSP)                  += vc1dsp.o
@@ -324,7 +322,7 @@ index 1410bd814267..e7e5e7b1a245 100644
  OBJS-$(CONFIG_WMA_FREQS)               += wma_freqs.o
  OBJS-$(CONFIG_WMV2DSP)                 += wmv2dsp.o
  
-@@ -1072,6 +1075,8 @@ OBJS-$(CONFIG_HEVC_DXVA2_HWACCEL)         += dxva2_hevc.o
+@@ -1070,6 +1073,8 @@ OBJS-$(CONFIG_HEVC_DXVA2_HWACCEL)         += dxva2_hevc.o
  OBJS-$(CONFIG_HEVC_D3D12VA_HWACCEL)       += dxva2_hevc.o d3d12va_hevc.o
  OBJS-$(CONFIG_HEVC_NVDEC_HWACCEL)         += nvdec_hevc.o
  OBJS-$(CONFIG_HEVC_QSV_HWACCEL)           += qsvdec.o
@@ -334,10 +332,10 @@ index 1410bd814267..e7e5e7b1a245 100644
  OBJS-$(CONFIG_HEVC_VDPAU_HWACCEL)         += vdpau_hevc.o h265_profile_level.o
  OBJS-$(CONFIG_HEVC_VULKAN_HWACCEL)        += vulkan_decode.o vulkan_hevc.o
 diff --git a/libavcodec/allcodecs.c b/libavcodec/allcodecs.c
-index 695214f19248..08cccc2e815c 100644
+index 47eded2..0018391 100644
 --- a/libavcodec/allcodecs.c
 +++ b/libavcodec/allcodecs.c
-@@ -871,6 +871,7 @@ extern const FFCodec ff_av1_qsv_encoder;
+@@ -857,6 +857,7 @@ extern const FFCodec ff_av1_qsv_encoder;
  extern const FFCodec ff_av1_amf_encoder;
  extern const FFCodec ff_av1_amf_decoder;
  extern const FFCodec ff_av1_mf_encoder;
@@ -347,7 +345,7 @@ index 695214f19248..08cccc2e815c 100644
  extern const FFCodec ff_libopenh264_encoder;
 diff --git a/libavcodec/hevc-ctrls-v1.h b/libavcodec/hevc-ctrls-v1.h
 new file mode 100644
-index 000000000000..72cbba0953dc
+index 0000000..72cbba0
 --- /dev/null
 +++ b/libavcodec/hevc-ctrls-v1.h
 @@ -0,0 +1,229 @@
@@ -582,7 +580,7 @@ index 000000000000..72cbba0953dc
 +#endif
 diff --git a/libavcodec/hevc-ctrls-v2.h b/libavcodec/hevc-ctrls-v2.h
 new file mode 100644
-index 000000000000..7cbbbf055f47
+index 0000000..7cbbbf0
 --- /dev/null
 +++ b/libavcodec/hevc-ctrls-v2.h
 @@ -0,0 +1,257 @@
@@ -845,7 +843,7 @@ index 000000000000..7cbbbf055f47
 +#endif
 diff --git a/libavcodec/hevc-ctrls-v3.h b/libavcodec/hevc-ctrls-v3.h
 new file mode 100644
-index 000000000000..4e35bd583d58
+index 0000000..4e35bd5
 --- /dev/null
 +++ b/libavcodec/hevc-ctrls-v3.h
 @@ -0,0 +1,255 @@
@@ -1106,7 +1104,7 @@ index 000000000000..4e35bd583d58
 +#endif
 diff --git a/libavcodec/hevc-ctrls-v4.h b/libavcodec/hevc-ctrls-v4.h
 new file mode 100644
-index 000000000000..c02fdbe5a8e9
+index 0000000..c02fdbe
 --- /dev/null
 +++ b/libavcodec/hevc-ctrls-v4.h
 @@ -0,0 +1,524 @@
@@ -1635,10 +1633,10 @@ index 000000000000..c02fdbe5a8e9
 +
 +#endif
 diff --git a/libavcodec/hevc/hevcdec.c b/libavcodec/hevc/hevcdec.c
-index ae5f0fe69d89..cb1051b0039d 100644
+index 2a32abf..8c40d42 100644
 --- a/libavcodec/hevc/hevcdec.c
 +++ b/libavcodec/hevc/hevcdec.c
-@@ -352,6 +352,19 @@ static void export_stream_params(HEVCContext *s, const HEVCSPS *sps)
+@@ -353,6 +353,19 @@ static void export_stream_params(HEVCContext *s, const HEVCSPS *sps)
      else
          avctx->color_range = AVCOL_RANGE_MPEG;
  
@@ -1658,7 +1656,7 @@ index ae5f0fe69d89..cb1051b0039d 100644
      if (sps->vui.common.colour_description_present_flag) {
          avctx->color_primaries = sps->vui.common.colour_primaries;
          avctx->color_trc       = sps->vui.common.transfer_characteristics;
-@@ -580,6 +593,7 @@ static enum AVPixelFormat get_format(HEVCContext *s, const HEVCSPS *sps)
+@@ -566,6 +579,7 @@ static enum AVPixelFormat get_format(HEVCContext *s, const HEVCSPS *sps)
                       CONFIG_HEVC_D3D11VA_HWACCEL * 2 + \
                       CONFIG_HEVC_D3D12VA_HWACCEL + \
                       CONFIG_HEVC_NVDEC_HWACCEL + \
@@ -1666,7 +1664,7 @@ index ae5f0fe69d89..cb1051b0039d 100644
                       CONFIG_HEVC_VAAPI_HWACCEL + \
                       CONFIG_HEVC_VIDEOTOOLBOX_HWACCEL + \
                       CONFIG_HEVC_VDPAU_HWACCEL + \
-@@ -618,6 +632,9 @@ static enum AVPixelFormat get_format(HEVCContext *s, const HEVCSPS *sps)
+@@ -604,6 +618,9 @@ static enum AVPixelFormat get_format(HEVCContext *s, const HEVCSPS *sps)
  #endif
  #if CONFIG_HEVC_VULKAN_HWACCEL
          *fmt++ = AV_PIX_FMT_VULKAN;
@@ -1676,7 +1674,7 @@ index ae5f0fe69d89..cb1051b0039d 100644
  #endif
          break;
      case AV_PIX_FMT_YUV420P10:
-@@ -645,6 +662,9 @@ static enum AVPixelFormat get_format(HEVCContext *s, const HEVCSPS *sps)
+@@ -631,6 +648,9 @@ static enum AVPixelFormat get_format(HEVCContext *s, const HEVCSPS *sps)
  #endif
  #if CONFIG_HEVC_NVDEC_HWACCEL
          *fmt++ = AV_PIX_FMT_CUDA;
@@ -1686,7 +1684,7 @@ index ae5f0fe69d89..cb1051b0039d 100644
  #endif
          break;
      case AV_PIX_FMT_YUV444P:
-@@ -747,13 +767,16 @@ static int set_sps(HEVCContext *s, HEVCLayerContext *l, const HEVCSPS *sps)
+@@ -732,16 +752,18 @@ static int set_sps(HEVCContext *s, HEVCLayerContext *l, const HEVCSPS *sps)
      if (!sps)
          return 0;
  
@@ -1699,17 +1697,20 @@ index ae5f0fe69d89..cb1051b0039d 100644
 +        if (ret < 0)
 +            goto fail;
  
--    ff_hevc_pred_init(&s->hpc,     sps->bit_depth);
--    ff_hevc_dsp_init (&s->hevcdsp, sps->bit_depth);
--    ff_videodsp_init (&s->vdsp,    sps->bit_depth);
 +        ff_hevc_pred_init(&s->hpc,     sps->bit_depth);
 +        ff_hevc_dsp_init (&s->hevcdsp, sps->bit_depth);
 +        ff_videodsp_init (&s->vdsp,    sps->bit_depth);
 +    }
+     av_refstruct_unref(&s->vps);
  
+-    ff_hevc_pred_init(&s->hpc,     sps->bit_depth);
+-    ff_hevc_dsp_init (&s->hevcdsp, sps->bit_depth);
+-    ff_videodsp_init (&s->vdsp,    sps->bit_depth);
+-
      l->sps    = av_refstruct_ref_c(sps);
      s->vps    = av_refstruct_ref_c(sps->vps);
-@@ -3280,11 +3303,13 @@ static int hevc_frame_start(HEVCContext *s, HEVCLayerContext *l,
+ 
+@@ -3280,11 +3302,18 @@ static int hevc_frame_start(HEVCContext *s, HEVCLayerContext *l,
          }
      }
  
@@ -1718,6 +1719,11 @@ index ae5f0fe69d89..cb1051b0039d 100644
 -    memset(l->cbf_luma,      0, sps->min_tb_width * sps->min_tb_height);
 -    memset(l->is_pcm,        0, (sps->min_pu_width + 1) * (sps->min_pu_height + 1));
 -    memset(l->tab_slice_address, -1, pic_size_in_ctb * sizeof(*l->tab_slice_address));
++    // set_sps() runs before get_format(), so avctx->hwaccel is not yet known
++    // there and the s/w decode helper arrays get allocated regardless
++    if (s->avctx->hwaccel && l->tab_mvf_pool)
++        pic_arrays_free(l);
++
 +    if (l->horizontal_bs) {
 +        memset(l->horizontal_bs, 0, l->bs_width * l->bs_height);
 +        memset(l->vertical_bs,   0, l->bs_width * l->bs_height);
@@ -1728,7 +1734,7 @@ index ae5f0fe69d89..cb1051b0039d 100644
  
      if (IS_IDR(s))
          ff_hevc_clear_refs(l);
-@@ -3877,8 +3902,13 @@ static int hevc_receive_frame(AVCodecContext *avctx, AVFrame *frame)
+@@ -3892,8 +3921,13 @@ static int hevc_receive_frame(AVCodecContext *avctx, AVFrame *frame)
      }
  
      ret    = decode_nal_units(s, avpkt->data, avpkt->size);
@@ -1743,7 +1749,7 @@ index ae5f0fe69d89..cb1051b0039d 100644
  
  do_output:
      if (av_container_fifo_read(s->output_fifo, frame, 0) >= 0) {
-@@ -3907,8 +3937,10 @@ static int hevc_ref_frame(HEVCFrame *dst, const HEVCFrame *src)
+@@ -3922,8 +3956,10 @@ static int hevc_ref_frame(HEVCFrame *dst, const HEVCFrame *src)
      }
  
      dst->pps     = av_refstruct_ref_c(src->pps);
@@ -1756,7 +1762,7 @@ index ae5f0fe69d89..cb1051b0039d 100644
      dst->rpl = av_refstruct_ref(src->rpl);
      dst->nb_rpl_elems = src->nb_rpl_elems;
  
-@@ -4269,6 +4301,9 @@ const FFCodec ff_hevc_decoder = {
+@@ -4286,6 +4322,9 @@ const FFCodec ff_hevc_decoder = {
  #if CONFIG_HEVC_NVDEC_HWACCEL
                                 HWACCEL_NVDEC(hevc),
  #endif
@@ -1767,10 +1773,10 @@ index ae5f0fe69d89..cb1051b0039d 100644
                                 HWACCEL_VAAPI(hevc),
  #endif
 diff --git a/libavcodec/hevc/parser.c b/libavcodec/hevc/parser.c
-index 62bcd911727b..2ff063a50223 100644
+index 47a1ac7..31c6648 100644
 --- a/libavcodec/hevc/parser.c
 +++ b/libavcodec/hevc/parser.c
-@@ -94,6 +94,19 @@ static int hevc_parse_slice_header(AVCodecParserContext *s, H2645NAL *nal,
+@@ -95,6 +95,19 @@ static int hevc_parse_slice_header(AVCodecParserContext *s, H2645NAL *nal,
      avctx->profile  = sps->ptl.general_ptl.profile_idc;
      avctx->level    = sps->ptl.general_ptl.level_idc;
  
@@ -1791,10 +1797,10 @@ index 62bcd911727b..2ff063a50223 100644
          num = sps->vps->vps_num_units_in_tick;
          den = sps->vps->vps_time_scale;
 diff --git a/libavcodec/hevc/refs.c b/libavcodec/hevc/refs.c
-index f53768f8164f..8a3cb2d515d5 100644
+index 2df3a2a..6dc0447 100644
 --- a/libavcodec/hevc/refs.c
 +++ b/libavcodec/hevc/refs.c
-@@ -170,16 +170,19 @@ static HEVCFrame *alloc_frame(HEVCContext *s, HEVCLayerContext *l)
+@@ -169,16 +169,19 @@ static HEVCFrame *alloc_frame(HEVCContext *s, HEVCLayerContext *l)
              goto fail;
          frame->nb_rpl_elems = s->pkt.nb_nals;
  
@@ -1824,7 +1830,7 @@ index f53768f8164f..8a3cb2d515d5 100644
  
          if (s->sei.picture_timing.picture_struct == AV_PICTURE_STRUCTURE_TOP_FIELD)
              frame->f->flags |= AV_FRAME_FLAG_TOP_FIELD_FIRST;
-@@ -331,14 +334,17 @@ static int init_slice_rpl(HEVCContext *s)
+@@ -330,14 +333,17 @@ static int init_slice_rpl(HEVCContext *s)
      int ctb_count    = frame->ctb_count;
      int ctb_addr_ts  = s->pps->ctb_addr_rs_to_ts[s->sh.slice_segment_addr];
      int i;
@@ -1846,10 +1852,10 @@ index f53768f8164f..8a3cb2d515d5 100644
      return 0;
  }
 diff --git a/libavcodec/hwaccel_internal.h b/libavcodec/hwaccel_internal.h
-index 7224406815ab..bc7a81eeb1ef 100644
+index 64c865e..2798f1a 100644
 --- a/libavcodec/hwaccel_internal.h
 +++ b/libavcodec/hwaccel_internal.h
-@@ -163,6 +163,17 @@ typedef struct FFHWAccel {
+@@ -164,6 +164,17 @@ typedef struct FFHWAccel {
       * Callback to flush the hwaccel state.
       */
      void (*flush)(AVCodecContext *avctx);
@@ -1868,10 +1874,10 @@ index 7224406815ab..bc7a81eeb1ef 100644
  
  static inline const FFHWAccel *ffhwaccel(const AVHWAccel *codec)
 diff --git a/libavcodec/hwaccels.h b/libavcodec/hwaccels.h
-index 3de191288a59..ab4196ab33fd 100644
+index 4f8da46..def207d 100644
 --- a/libavcodec/hwaccels.h
 +++ b/libavcodec/hwaccels.h
-@@ -46,6 +46,7 @@ extern const struct FFHWAccel ff_hevc_d3d11va2_hwaccel;
+@@ -47,6 +47,7 @@ extern const struct FFHWAccel ff_hevc_d3d11va2_hwaccel;
  extern const struct FFHWAccel ff_hevc_d3d12va_hwaccel;
  extern const struct FFHWAccel ff_hevc_dxva2_hwaccel;
  extern const struct FFHWAccel ff_hevc_nvdec_hwaccel;
@@ -1880,7 +1886,7 @@ index 3de191288a59..ab4196ab33fd 100644
  extern const struct FFHWAccel ff_hevc_vdpau_hwaccel;
  extern const struct FFHWAccel ff_hevc_videotoolbox_hwaccel;
 diff --git a/libavcodec/hwconfig.h b/libavcodec/hwconfig.h
-index ee29ca631df0..a7cb81aa044f 100644
+index ee29ca6..a7cb81a 100644
 --- a/libavcodec/hwconfig.h
 +++ b/libavcodec/hwconfig.h
 @@ -67,6 +67,8 @@ void ff_hwaccel_uninit(AVCodecContext *avctx);
@@ -1893,7 +1899,7 @@ index ee29ca631df0..a7cb81aa044f 100644
      HW_CONFIG_HWACCEL(1, 1, 1, VAAPI,        VAAPI,        ff_ ## codec ## _vaapi_hwaccel)
  #define HWACCEL_VDPAU(codec) \
 diff --git a/libavcodec/mmaldec.c b/libavcodec/mmaldec.c
-index e42591110fec..70cc0ecabcb9 100644
+index e425911..70cc0ec 100644
 --- a/libavcodec/mmaldec.c
 +++ b/libavcodec/mmaldec.c
 @@ -24,6 +24,9 @@
@@ -1915,7 +1921,7 @@ index e42591110fec..70cc0ecabcb9 100644
  
  #include "avcodec.h"
 diff --git a/libavcodec/raw_pix_fmt_tags.h b/libavcodec/raw_pix_fmt_tags.h
-index bdde060cf72c..a1621b7319a5 100644
+index bdde060..a1621b7 100644
 --- a/libavcodec/raw_pix_fmt_tags.h
 +++ b/libavcodec/raw_pix_fmt_tags.h
 @@ -310,6 +310,12 @@ static const PixelFormatTag raw_pix_fmt_tags[] = {
@@ -1932,7 +1938,7 @@ index bdde060cf72c..a1621b7319a5 100644
  };
  
 diff --git a/libavcodec/rawenc.c b/libavcodec/rawenc.c
-index 8c577006d922..b215577b7548 100644
+index 97726db..1f252b9 100644
 --- a/libavcodec/rawenc.c
 +++ b/libavcodec/rawenc.c
 @@ -24,6 +24,7 @@
@@ -2092,7 +2098,7 @@ index 8c577006d922..b215577b7548 100644
  
  const FFCodec ff_rawvideo_encoder = {
 diff --git a/libavcodec/v4l2_buffers.c b/libavcodec/v4l2_buffers.c
-index 077c1ee9449d..81d7919f5ba2 100644
+index 3b79152..ff5ff86 100644
 --- a/libavcodec/v4l2_buffers.c
 +++ b/libavcodec/v4l2_buffers.c
 @@ -21,6 +21,7 @@
@@ -2103,10 +2109,10 @@ index 077c1ee9449d..81d7919f5ba2 100644
  #include <linux/videodev2.h>
  #include <sys/ioctl.h>
  #include <sys/mman.h>
-@@ -28,61 +29,98 @@
- #include <fcntl.h>
+@@ -29,61 +30,98 @@
  #include <poll.h>
  #include "libavcodec/avcodec.h"
+ #include "libavutil/attributes.h"
 +#include "libavcodec/internal.h"
 +#include "libavutil/avassert.h"
 +#include "libavutil/mem.h"
@@ -2227,7 +2233,7 @@ index 077c1ee9449d..81d7919f5ba2 100644
  }
  
  static enum AVColorPrimaries v4l2_get_color_primaries(V4L2Buffer *buf)
-@@ -119,6 +157,105 @@ static enum AVColorPrimaries v4l2_get_color_primaries(V4L2Buffer *buf)
+@@ -120,6 +158,105 @@ static enum AVColorPrimaries v4l2_get_color_primaries(V4L2Buffer *buf)
      return AVCOL_PRI_UNSPECIFIED;
  }
  
@@ -2333,7 +2339,7 @@ index 077c1ee9449d..81d7919f5ba2 100644
  static enum AVColorRange v4l2_get_color_range(V4L2Buffer *buf)
  {
      enum v4l2_quantization qt;
-@@ -137,6 +274,20 @@ static enum AVColorRange v4l2_get_color_range(V4L2Buffer *buf)
+@@ -138,6 +275,20 @@ static enum AVColorRange v4l2_get_color_range(V4L2Buffer *buf)
       return AVCOL_RANGE_UNSPECIFIED;
  }
  
@@ -2354,7 +2360,7 @@ index 077c1ee9449d..81d7919f5ba2 100644
  static enum AVColorSpace v4l2_get_color_space(V4L2Buffer *buf)
  {
      enum v4l2_ycbcr_encoding ycbcr;
-@@ -216,88 +367,259 @@ static enum AVColorTransferCharacteristic v4l2_get_color_trc(V4L2Buffer *buf)
+@@ -217,88 +368,259 @@ static enum AVColorTransferCharacteristic v4l2_get_color_trc(V4L2Buffer *buf)
      return AVCOL_TRC_UNSPECIFIED;
  }
  
@@ -2371,7 +2377,7 @@ index 077c1ee9449d..81d7919f5ba2 100644
 -    case V4L2_FIELD_INTERLACED:
 -    case V4L2_FIELD_INTERLACED_TB:
 -        frame->flags |=  AV_FRAME_FLAG_TOP_FIELD_FIRST;
--        /* fallthrough */
+-        av_fallthrough;
 -    case V4L2_FIELD_INTERLACED_BT:
 -        frame->flags |=  AV_FRAME_FLAG_INTERLACED;
 -        break;
@@ -2459,6 +2465,7 @@ index 077c1ee9449d..81d7919f5ba2 100644
 +    layer->nb_planes = avbuf->num_planes;
  
 -        in->context_refcount = 1;
+-        atomic_fetch_add_explicit(&s->refcount, 1, memory_order_relaxed);
 +    for (int i = 0; i < avbuf->num_planes; i++) {
 +        layer->planes[i].object_index = i;
 +        layer->planes[i].offset = avbuf->plane_info[i].offset;
@@ -2466,7 +2473,6 @@ index 077c1ee9449d..81d7919f5ba2 100644
      }
  
 -    in->status = V4L2BUF_RET_USER;
--    atomic_fetch_add_explicit(&s->refcount, 1, memory_order_relaxed);
 +    switch (avbuf->context->av_pix_fmt) {
 +    case AV_PIX_FMT_0BGR:
 +        layer->format = DRM_FORMAT_RGBX8888;
@@ -2667,7 +2673,7 @@ index 077c1ee9449d..81d7919f5ba2 100644
  
      if (plane >= out->num_planes)
          return AVERROR(EINVAL);
-@@ -305,32 +627,65 @@ static int v4l2_bufref_to_buf(V4L2Buffer *out, int plane, const uint8_t* data, i
+@@ -306,32 +628,65 @@ static int v4l2_bufref_to_buf(V4L2Buffer *out, int plane, const uint8_t* data, i
      length = out->plane_info[plane].length;
      bytesused = FFMIN(size+offset, length);
  
@@ -2748,7 +2754,7 @@ index 077c1ee9449d..81d7919f5ba2 100644
      }
  
      /* fixup special cases */
-@@ -339,88 +694,152 @@ static int v4l2_buffer_buf_to_swframe(AVFrame *frame, V4L2Buffer *avbuf)
+@@ -340,88 +695,152 @@ static int v4l2_buffer_buf_to_swframe(AVFrame *frame, V4L2Buffer *avbuf)
      case AV_PIX_FMT_NV21:
          if (avbuf->num_planes > 1)
              break;
@@ -2961,7 +2967,7 @@ index 077c1ee9449d..81d7919f5ba2 100644
      return 0;
  }
  
-@@ -430,16 +849,31 @@ static int v4l2_buffer_swframe_to_buf(const AVFrame *frame, V4L2Buffer *out)
+@@ -431,16 +850,31 @@ static int v4l2_buffer_swframe_to_buf(const AVFrame *frame, V4L2Buffer *out)
   *
   ******************************************************************************/
  
@@ -2997,7 +3003,7 @@ index 077c1ee9449d..81d7919f5ba2 100644
  
      av_frame_unref(frame);
  
-@@ -449,20 +883,32 @@ int ff_v4l2_buffer_buf_to_avframe(AVFrame *frame, V4L2Buffer *avbuf)
+@@ -450,20 +884,32 @@ int ff_v4l2_buffer_buf_to_avframe(AVFrame *frame, V4L2Buffer *avbuf)
          return ret;
  
      /* 2. get frame information */
@@ -3036,7 +3042,7 @@ index 077c1ee9449d..81d7919f5ba2 100644
  
      /* 3. report errors upstream */
      if (avbuf->buf.flags & V4L2_BUF_FLAG_ERROR) {
-@@ -475,15 +921,15 @@ int ff_v4l2_buffer_buf_to_avframe(AVFrame *frame, V4L2Buffer *avbuf)
+@@ -476,15 +922,15 @@ int ff_v4l2_buffer_buf_to_avframe(AVFrame *frame, V4L2Buffer *avbuf)
  
  int ff_v4l2_buffer_buf_to_avpkt(AVPacket *pkt, V4L2Buffer *avbuf)
  {
@@ -3058,7 +3064,7 @@ index 077c1ee9449d..81d7919f5ba2 100644
  
      if (avbuf->buf.flags & V4L2_BUF_FLAG_KEYFRAME)
          pkt->flags |= AV_PKT_FLAG_KEY;
-@@ -498,39 +944,108 @@ int ff_v4l2_buffer_buf_to_avpkt(AVPacket *pkt, V4L2Buffer *avbuf)
+@@ -499,39 +945,108 @@ int ff_v4l2_buffer_buf_to_avpkt(AVPacket *pkt, V4L2Buffer *avbuf)
      return 0;
  }
  
@@ -3179,7 +3185,7 @@ index 077c1ee9449d..81d7919f5ba2 100644
  
      if (V4L2_TYPE_IS_MULTIPLANAR(ctx->type)) {
          avbuf->num_planes = 0;
-@@ -542,33 +1057,41 @@ int ff_v4l2_buffer_initialize(V4L2Buffer* avbuf, int index)
+@@ -543,33 +1058,41 @@ int ff_v4l2_buffer_initialize(V4L2Buffer* avbuf, int index)
      } else
          avbuf->num_planes = 1;
  
@@ -3233,7 +3239,7 @@ index 077c1ee9449d..81d7919f5ba2 100644
      if (V4L2_TYPE_IS_MULTIPLANAR(ctx->type)) {
          avbuf->buf.m.planes = avbuf->planes;
          avbuf->buf.length   = avbuf->num_planes;
-@@ -578,20 +1101,52 @@ int ff_v4l2_buffer_initialize(V4L2Buffer* avbuf, int index)
+@@ -579,20 +1102,52 @@ int ff_v4l2_buffer_initialize(V4L2Buffer* avbuf, int index)
          avbuf->buf.length    = avbuf->planes[0].length;
      }
  
@@ -3291,7 +3297,7 @@ index 077c1ee9449d..81d7919f5ba2 100644
      return 0;
  }
 diff --git a/libavcodec/v4l2_buffers.h b/libavcodec/v4l2_buffers.h
-index e35b16130944..444ad94b145e 100644
+index e35b161..444ad94 100644
 --- a/libavcodec/v4l2_buffers.h
 +++ b/libavcodec/v4l2_buffers.h
 @@ -28,31 +28,47 @@
@@ -3403,7 +3409,7 @@ index e35b16130944..444ad94b145e 100644
  
  #endif // AVCODEC_V4L2_BUFFERS_H
 diff --git a/libavcodec/v4l2_context.c b/libavcodec/v4l2_context.c
-index be1df3785b28..cf4b90155e44 100644
+index be1df37..cf4b901 100644
 --- a/libavcodec/v4l2_context.c
 +++ b/libavcodec/v4l2_context.c
 @@ -28,11 +28,14 @@
@@ -4822,7 +4828,7 @@ index be1df3785b28..cf4b90155e44 100644
      return ret;
  }
 diff --git a/libavcodec/v4l2_context.h b/libavcodec/v4l2_context.h
-index fdd5cf5284d6..99201ca254a9 100644
+index fdd5cf5..99201ca 100644
 --- a/libavcodec/v4l2_context.h
 +++ b/libavcodec/v4l2_context.h
 @@ -32,6 +32,8 @@
@@ -4988,7 +4994,7 @@ index fdd5cf5284d6..99201ca254a9 100644
 +
  #endif // AVCODEC_V4L2_CONTEXT_H
 diff --git a/libavcodec/v4l2_fmt.c b/libavcodec/v4l2_fmt.c
-index 6df47e3f5a3c..bb0f30abcac7 100644
+index 6df47e3..bb0f30a 100644
 --- a/libavcodec/v4l2_fmt.c
 +++ b/libavcodec/v4l2_fmt.c
 @@ -42,6 +42,14 @@ static const struct fmt_conversion {
@@ -5025,7 +5031,7 @@ index 6df47e3f5a3c..bb0f30abcac7 100644
      { AV_FMT(NONE),        AV_CODEC(VC1),         V4L2_FMT(VC1_ANNEX_G) },
  #endif
 diff --git a/libavcodec/v4l2_m2m.c b/libavcodec/v4l2_m2m.c
-index 07c75000003a..827f67efc353 100644
+index 07c7500..827f67e 100644
 --- a/libavcodec/v4l2_m2m.c
 +++ b/libavcodec/v4l2_m2m.c
 @@ -36,6 +36,15 @@
@@ -5193,7 +5199,7 @@ index 07c75000003a..827f67efc353 100644
      priv->context->frame = av_frame_alloc();
      if (!priv->context->frame) {
 diff --git a/libavcodec/v4l2_m2m.h b/libavcodec/v4l2_m2m.h
-index 4ba33dc33593..b958a0ac3461 100644
+index 4ba33dc..b958a0a 100644
 --- a/libavcodec/v4l2_m2m.h
 +++ b/libavcodec/v4l2_m2m.h
 @@ -30,6 +30,7 @@
@@ -5326,7 +5332,7 @@ index 4ba33dc33593..b958a0ac3461 100644
 +
  #endif /* AVCODEC_V4L2_M2M_H */
 diff --git a/libavcodec/v4l2_m2m_dec.c b/libavcodec/v4l2_m2m_dec.c
-index ba1fe769e0fe..540ebbc160ae 100644
+index ba1fe76..b182a66 100644
 --- a/libavcodec/v4l2_m2m_dec.c
 +++ b/libavcodec/v4l2_m2m_dec.c
 @@ -21,8 +21,15 @@
@@ -5675,7 +5681,7 @@ index ba1fe769e0fe..540ebbc160ae 100644
      return 0;
  }
  
-@@ -133,51 +346,887 @@ static int v4l2_prepare_decoder(V4L2m2mContext *s)
+@@ -133,50 +346,891 @@ static int v4l2_prepare_decoder(V4L2m2mContext *s)
      return 0;
  }
  
@@ -5934,15 +5940,6 @@ index ba1fe769e0fe..540ebbc160ae 100644
 -            goto fail;
 +            av_log(avctx, AV_LOG_ERROR, "Packet enqueue failure: err=%d\n", ret);
 +            return ret;
-+        }
-+    }
-+
-+    // Start if we haven't
-+    {
-+        const int ret2 = v4l2_try_start(avctx);
-+        if (ret2) {
-+            av_log(avctx, AV_LOG_DEBUG, "Start failure: err=%d\n", ret2);
-+            ret = (ret2 == AVERROR(ENOMEM)) ? ret2 : NQ_DEAD;
          }
      }
  
@@ -5950,9 +5947,18 @@ index ba1fe769e0fe..540ebbc160ae 100644
 -    return ff_v4l2_context_dequeue_frame(capture, frame, -1);
 -fail:
 -    av_packet_unref(&s->buf_pkt);
-     return ret;
- }
- 
++    // Start if we haven't
++    {
++        const int ret2 = v4l2_try_start(avctx);
++        if (ret2) {
++            av_log(avctx, AV_LOG_DEBUG, "Start failure: err=%d\n", ret2);
++            ret = (ret2 == AVERROR(ENOMEM)) ? ret2 : NQ_DEAD;
++        }
++    }
++
++    return ret;
++}
++
 +static int qbuf_wait(AVCodecContext * const avctx, V4L2Context * const ctx)
 +{
 +    int rv = 0;
@@ -5977,13 +5983,15 @@ index ba1fe769e0fe..540ebbc160ae 100644
 +    int src_rv = -1;
 +    int dst_rv = 1;  // Non-zero (done), non-negative (error) number
 +    unsigned int i = 0;
++    const int low_delay = (avctx->flags & AV_CODEC_FLAG_LOW_DELAY) != 0;
 +
 +    do {
-+        const int pending = xlat_pending(s);
++        int pending = xlat_pending(s);
 +        const int prefer_dq = (pending > 4);
 +        const int last_src_rv = src_rv;
 +
-+        av_log(avctx, AV_LOG_TRACE, "Pending=%d, src_rv=%d, req_pkt=%d\n", pending, src_rv, s->req_pkt);
++        av_log(avctx, AV_LOG_TRACE, "[%d] Pending=%d, src_rv=%d, req_pkt=%d, low_delay=%d, reorder=%d\n",
++               i, pending, src_rv, s->req_pkt, low_delay, s->reorder_size);
 +
 +        // Enqueue another pkt for decode if
 +        // (a) We don't have a lot of stuff in the buffer already OR
@@ -5991,12 +5999,15 @@ index ba1fe769e0fe..540ebbc160ae 100644
 +        // (c) We've dequeued a lot of frames without asking for input
 +        src_rv = try_enqueue_src(avctx, s, !(!prefer_dq || i != 0 || s->req_pkt > 2));
 +
++        if (src_rv == NQ_OK)
++            ++pending;
++
 +        // If we got a frame last time or we've already tried to get a frame and
 +        // we have nothing to enqueue then return now. rv will be AVERROR(EAGAIN)
 +        // indicating that we want more input.
 +        // This should mean that once decode starts we enter a stable state where
 +        // we alternately ask for input and produce output
-+        if ((i != 0 || s->req_pkt) && src_rv == NQ_SRC_EMPTY)
++        if ((i != 0 || (!low_delay && s->req_pkt)) && src_rv == NQ_SRC_EMPTY)
 +            break;
 +
 +        if (src_rv == NQ_Q_FULL && last_src_rv == NQ_Q_FULL) {
@@ -6109,8 +6120,8 @@ index ba1fe769e0fe..540ebbc160ae 100644
 +    ret = v4l2_receive_frame2(avctx, frame);
 +    done = us_time();
 +    av_log(avctx, AV_LOG_TRACE, ">>> %s: rx time=%" PRId64 ", rv=%d\n", __func__, done - now, ret);
-+    return ret;
-+}
+     return ret;
+ }
 +#endif
 +
 +static uint32_t
@@ -6586,11 +6597,10 @@ index ba1fe769e0fe..540ebbc160ae 100644
 +    av_free(fmts);
 +    return rv;
 +}
-+
+ 
  static av_cold int v4l2_decode_init(AVCodecContext *avctx)
  {
-     V4L2Context *capture, *output;
-@@ -185,10 +1234,17 @@ static av_cold int v4l2_decode_init(AVCodecContext *avctx)
+@@ -185,10 +1239,17 @@ static av_cold int v4l2_decode_init(AVCodecContext *avctx)
      V4L2m2mPriv *priv = avctx->priv_data;
      int ret;
  
@@ -6608,7 +6618,7 @@ index ba1fe769e0fe..540ebbc160ae 100644
      capture = &s->capture;
      output = &s->output;
  
-@@ -196,14 +1252,45 @@ static av_cold int v4l2_decode_init(AVCodecContext *avctx)
+@@ -196,14 +1257,45 @@ static av_cold int v4l2_decode_init(AVCodecContext *avctx)
       * by the v4l2 driver; this event will trigger a full pipeline reconfig and
       * the proper values will be retrieved from the kernel driver.
       */
@@ -6656,7 +6666,7 @@ index ba1fe769e0fe..540ebbc160ae 100644
  
      s->avctx = avctx;
      ret = ff_v4l2_m2m_codec_init(priv);
-@@ -212,12 +1299,90 @@ static av_cold int v4l2_decode_init(AVCodecContext *avctx)
+@@ -212,12 +1304,90 @@ static av_cold int v4l2_decode_init(AVCodecContext *avctx)
          return ret;
      }
  
@@ -6749,7 +6759,7 @@ index ba1fe769e0fe..540ebbc160ae 100644
  }
  
  #define OFFSET(x) offsetof(V4L2m2mPriv, x)
-@@ -227,9 +1392,16 @@ static const AVOption options[] = {
+@@ -227,9 +1397,16 @@ static const AVOption options[] = {
      V4L_M2M_DEFAULT_OPTS,
      { "num_capture_buffers", "Number of buffers in the capture context",
          OFFSET(num_capture_buffers), AV_OPT_TYPE_INT, {.i64 = 20}, 2, INT_MAX, FLAGS },
@@ -6766,7 +6776,7 @@ index ba1fe769e0fe..540ebbc160ae 100644
  #define M2MDEC_CLASS(NAME) \
      static const AVClass v4l2_m2m_ ## NAME ## _dec_class = { \
          .class_name = #NAME "_v4l2m2m_decoder", \
-@@ -240,7 +1412,7 @@ static const AVOption options[] = {
+@@ -240,7 +1417,7 @@ static const AVOption options[] = {
  
  #define M2MDEC(NAME, LONGNAME, CODEC, bsf_name) \
      M2MDEC_CLASS(NAME) \
@@ -6775,7 +6785,7 @@ index ba1fe769e0fe..540ebbc160ae 100644
          .p.name         = #NAME "_v4l2m2m" , \
          CODEC_LONG_NAME("V4L2 mem2mem " LONGNAME " decoder wrapper"), \
          .p.type         = AVMEDIA_TYPE_VIDEO, \
-@@ -250,11 +1422,13 @@ static const AVOption options[] = {
+@@ -250,11 +1427,13 @@ static const AVOption options[] = {
          .init           = v4l2_decode_init, \
          FF_CODEC_RECEIVE_FRAME_CB(v4l2_receive_frame), \
          .close          = v4l2_decode_close, \
@@ -6789,13 +6799,13 @@ index ba1fe769e0fe..540ebbc160ae 100644
      }
  
  M2MDEC(h264,  "H.264", AV_CODEC_ID_H264,       "h264_mp4toannexb");
-@@ -266,3 +1440,4 @@ M2MDEC(h263,  "H.263", AV_CODEC_ID_H263,       NULL);
+@@ -266,3 +1445,4 @@ M2MDEC(h263,  "H.263", AV_CODEC_ID_H263,       NULL);
  M2MDEC(vc1 ,  "VC1",   AV_CODEC_ID_VC1,        NULL);
  M2MDEC(vp8,   "VP8",   AV_CODEC_ID_VP8,        NULL);
  M2MDEC(vp9,   "VP9",   AV_CODEC_ID_VP9,        NULL);
 +M2MDEC(av1,   "AV1",   AV_CODEC_ID_AV1,        NULL);
 diff --git a/libavcodec/v4l2_m2m_enc.c b/libavcodec/v4l2_m2m_enc.c
-index 93703ccc63f4..e902d37f2d36 100644
+index 93703cc..e902d37 100644
 --- a/libavcodec/v4l2_m2m_enc.c
 +++ b/libavcodec/v4l2_m2m_enc.c
 @@ -21,13 +21,17 @@
@@ -7270,7 +7280,7 @@ index 93703ccc63f4..e902d37f2d36 100644
      V4L_M2M_CAPTURE_OPTS,
 diff --git a/libavcodec/v4l2_req_decode_q.c b/libavcodec/v4l2_req_decode_q.c
 new file mode 100644
-index 000000000000..93c56ba13f85
+index 0000000..93c56ba
 --- /dev/null
 +++ b/libavcodec/v4l2_req_decode_q.c
 @@ -0,0 +1,108 @@
@@ -7384,7 +7394,7 @@ index 000000000000..93c56ba13f85
 +
 diff --git a/libavcodec/v4l2_req_decode_q.h b/libavcodec/v4l2_req_decode_q.h
 new file mode 100644
-index 000000000000..0ff8bbe88207
+index 0000000..0ff8bbe
 --- /dev/null
 +++ b/libavcodec/v4l2_req_decode_q.h
 @@ -0,0 +1,51 @@
@@ -7441,7 +7451,7 @@ index 000000000000..0ff8bbe88207
 +
 diff --git a/libavcodec/v4l2_req_devscan.c b/libavcodec/v4l2_req_devscan.c
 new file mode 100644
-index 000000000000..0416f3d4d104
+index 0000000..0416f3d
 --- /dev/null
 +++ b/libavcodec/v4l2_req_devscan.c
 @@ -0,0 +1,474 @@
@@ -7921,7 +7931,7 @@ index 000000000000..0416f3d4d104
 +
 diff --git a/libavcodec/v4l2_req_devscan.h b/libavcodec/v4l2_req_devscan.h
 new file mode 100644
-index 000000000000..49b5bb44b2d7
+index 0000000..49b5bb4
 --- /dev/null
 +++ b/libavcodec/v4l2_req_devscan.h
 @@ -0,0 +1,47 @@
@@ -7974,7 +7984,7 @@ index 000000000000..49b5bb44b2d7
 +#endif
 diff --git a/libavcodec/v4l2_req_dmabufs.c b/libavcodec/v4l2_req_dmabufs.c
 new file mode 100644
-index 000000000000..560ee7b173b7
+index 0000000..560ee7b
 --- /dev/null
 +++ b/libavcodec/v4l2_req_dmabufs.c
 @@ -0,0 +1,525 @@
@@ -8505,7 +8515,7 @@ index 000000000000..560ee7b173b7
 +}
 diff --git a/libavcodec/v4l2_req_dmabufs.h b/libavcodec/v4l2_req_dmabufs.h
 new file mode 100644
-index 000000000000..b69c03257e97
+index 0000000..b69c032
 --- /dev/null
 +++ b/libavcodec/v4l2_req_dmabufs.h
 @@ -0,0 +1,71 @@
@@ -8582,7 +8592,7 @@ index 000000000000..b69c03257e97
 +#endif
 diff --git a/libavcodec/v4l2_req_hevc_v1.c b/libavcodec/v4l2_req_hevc_v1.c
 new file mode 100644
-index 000000000000..4d908dac126e
+index 0000000..4d908da
 --- /dev/null
 +++ b/libavcodec/v4l2_req_hevc_v1.c
 @@ -0,0 +1,27 @@
@@ -8615,7 +8625,7 @@ index 000000000000..4d908dac126e
 +
 diff --git a/libavcodec/v4l2_req_hevc_v2.c b/libavcodec/v4l2_req_hevc_v2.c
 new file mode 100644
-index 000000000000..1874e20a5d8d
+index 0000000..1874e20
 --- /dev/null
 +++ b/libavcodec/v4l2_req_hevc_v2.c
 @@ -0,0 +1,27 @@
@@ -8648,7 +8658,7 @@ index 000000000000..1874e20a5d8d
 +
 diff --git a/libavcodec/v4l2_req_hevc_v3.c b/libavcodec/v4l2_req_hevc_v3.c
 new file mode 100644
-index 000000000000..1c5a84bea8d1
+index 0000000..1c5a84b
 --- /dev/null
 +++ b/libavcodec/v4l2_req_hevc_v3.c
 @@ -0,0 +1,27 @@
@@ -8681,7 +8691,7 @@ index 000000000000..1c5a84bea8d1
 +
 diff --git a/libavcodec/v4l2_req_hevc_v4.c b/libavcodec/v4l2_req_hevc_v4.c
 new file mode 100644
-index 000000000000..472df7cb0e39
+index 0000000..472df7c
 --- /dev/null
 +++ b/libavcodec/v4l2_req_hevc_v4.c
 @@ -0,0 +1,27 @@
@@ -8714,7 +8724,7 @@ index 000000000000..472df7cb0e39
 +
 diff --git a/libavcodec/v4l2_req_hevc_vx.c b/libavcodec/v4l2_req_hevc_vx.c
 new file mode 100644
-index 000000000000..fb82e2d47fd6
+index 0000000..dd57d68
 --- /dev/null
 +++ b/libavcodec/v4l2_req_hevc_vx.c
 @@ -0,0 +1,1522 @@
@@ -10217,7 +10227,7 @@ index 000000000000..fb82e2d47fd6
 +    frame->width = avctx->coded_width;
 +    frame->height = avctx->coded_height;
 +
-+    if ((rv = ff_attach_decode_data(frame)) != 0) {
++    if ((rv = ff_attach_decode_data(avctx, frame)) != 0) {
 +        av_log(avctx, AV_LOG_ERROR, "Failed to attach decode data to frame\n");
 +        av_frame_unref(frame);
 +        return rv;
@@ -10242,7 +10252,7 @@ index 000000000000..fb82e2d47fd6
 +
 diff --git a/libavcodec/v4l2_req_media.c b/libavcodec/v4l2_req_media.c
 new file mode 100644
-index 000000000000..a56aaddd949c
+index 0000000..a56aadd
 --- /dev/null
 +++ b/libavcodec/v4l2_req_media.c
 @@ -0,0 +1,1863 @@
@@ -12111,7 +12121,7 @@ index 000000000000..a56aaddd949c
 +
 diff --git a/libavcodec/v4l2_req_media.h b/libavcodec/v4l2_req_media.h
 new file mode 100644
-index 000000000000..76f35167905a
+index 0000000..76f3516
 --- /dev/null
 +++ b/libavcodec/v4l2_req_media.h
 @@ -0,0 +1,186 @@
@@ -12303,7 +12313,7 @@ index 000000000000..76f35167905a
 +#endif
 diff --git a/libavcodec/v4l2_req_pollqueue.c b/libavcodec/v4l2_req_pollqueue.c
 new file mode 100644
-index 000000000000..4b4984e5b064
+index 0000000..4b4984e
 --- /dev/null
 +++ b/libavcodec/v4l2_req_pollqueue.c
 @@ -0,0 +1,385 @@
@@ -12694,7 +12704,7 @@ index 000000000000..4b4984e5b064
 +
 diff --git a/libavcodec/v4l2_req_pollqueue.h b/libavcodec/v4l2_req_pollqueue.h
 new file mode 100644
-index 000000000000..9634f33d48fd
+index 0000000..9634f33
 --- /dev/null
 +++ b/libavcodec/v4l2_req_pollqueue.h
 @@ -0,0 +1,42 @@
@@ -12742,7 +12752,7 @@ index 000000000000..9634f33d48fd
 +#endif /* AVCODEC_V4L2_REQ_POLLQUEUE_H_ */
 diff --git a/libavcodec/v4l2_req_utils.h b/libavcodec/v4l2_req_utils.h
 new file mode 100644
-index 000000000000..a6160c5e1c3b
+index 0000000..a6160c5
 --- /dev/null
 +++ b/libavcodec/v4l2_req_utils.h
 @@ -0,0 +1,51 @@
@@ -12799,7 +12809,7 @@ index 000000000000..a6160c5e1c3b
 +#endif
 diff --git a/libavcodec/v4l2_request_hevc.c b/libavcodec/v4l2_request_hevc.c
 new file mode 100644
-index 000000000000..d0a3157be0a8
+index 0000000..d0a3157b
 --- /dev/null
 +++ b/libavcodec/v4l2_request_hevc.c
 @@ -0,0 +1,456 @@
@@ -13261,7 +13271,7 @@ index 000000000000..d0a3157be0a8
 +};
 diff --git a/libavcodec/v4l2_request_hevc.h b/libavcodec/v4l2_request_hevc.h
 new file mode 100644
-index 000000000000..39f4dcb33154
+index 0000000..39f4dcb
 --- /dev/null
 +++ b/libavcodec/v4l2_request_hevc.h
 @@ -0,0 +1,167 @@
@@ -13434,7 +13444,7 @@ index 000000000000..39f4dcb33154
 +#endif
 diff --git a/libavcodec/weak_link.c b/libavcodec/weak_link.c
 new file mode 100644
-index 000000000000..71f6cc356720
+index 0000000..71f6cc35
 --- /dev/null
 +++ b/libavcodec/weak_link.c
 @@ -0,0 +1,127 @@
@@ -13567,7 +13577,7 @@ index 000000000000..71f6cc356720
 +
 diff --git a/libavcodec/weak_link.h b/libavcodec/weak_link.h
 new file mode 100644
-index 000000000000..5c66b29f9b61
+index 0000000..5c66b29
 --- /dev/null
 +++ b/libavcodec/weak_link.h
 @@ -0,0 +1,46 @@
@@ -13618,7 +13628,7 @@ index 000000000000..5c66b29f9b61
 +
 +#endif
 diff --git a/libavdevice/Makefile b/libavdevice/Makefile
-index a226368d164f..c331a7099d29 100644
+index 256c8e7..be4b031 100644
 --- a/libavdevice/Makefile
 +++ b/libavdevice/Makefile
 @@ -45,6 +45,8 @@ OBJS-$(CONFIG_SNDIO_OUTDEV)              += sndio_enc.o sndio.o
@@ -13631,7 +13641,7 @@ index a226368d164f..c331a7099d29 100644
  OBJS-$(CONFIG_XV_OUTDEV)                 += xv.o
  
 diff --git a/libavdevice/alldevices.c b/libavdevice/alldevices.c
-index 573595f4160b..d76aef3b08d8 100644
+index 573595f..d76aef3 100644
 --- a/libavdevice/alldevices.c
 +++ b/libavdevice/alldevices.c
 @@ -53,6 +53,8 @@ extern const FFOutputFormat ff_sndio_muxer;
@@ -13645,7 +13655,7 @@ index 573595f4160b..d76aef3b08d8 100644
  
 diff --git a/libavdevice/drm_vout.c b/libavdevice/drm_vout.c
 new file mode 100644
-index 000000000000..6d11e98d7521
+index 0000000..6d11e98
 --- /dev/null
 +++ b/libavdevice/drm_vout.c
 @@ -0,0 +1,684 @@
@@ -14335,7 +14345,7 @@ index 000000000000..6d11e98d7521
 +
 diff --git a/libavdevice/egl_vout.c b/libavdevice/egl_vout.c
 new file mode 100644
-index 000000000000..0c8c629852fb
+index 0000000..0c8c629
 --- /dev/null
 +++ b/libavdevice/egl_vout.c
 @@ -0,0 +1,784 @@
@@ -15124,7 +15134,7 @@ index 000000000000..0c8c629852fb
 +};
 +
 diff --git a/libavfilter/Makefile b/libavfilter/Makefile
-index a530cfae29be..830becf8d476 100644
+index ce40cf3..b41d46f 100644
 --- a/libavfilter/Makefile
 +++ b/libavfilter/Makefile
 @@ -279,6 +279,7 @@ OBJS-$(CONFIG_DEFLICKER_FILTER)              += vf_deflicker.o
@@ -15135,7 +15145,7 @@ index a530cfae29be..830becf8d476 100644
  OBJS-$(CONFIG_DEJUDDER_FILTER)               += vf_dejudder.o
  OBJS-$(CONFIG_DELOGO_FILTER)                 += vf_delogo.o
  OBJS-$(CONFIG_DENOISE_VAAPI_FILTER)          += vf_misc_vaapi.o vaapi_vpp.o
-@@ -553,6 +554,7 @@ OBJS-$(CONFIG_TRANSPOSE_VT_FILTER)           += vf_transpose_vt.o
+@@ -551,6 +552,7 @@ OBJS-$(CONFIG_TRANSPOSE_VT_FILTER)           += vf_transpose_vt.o
  OBJS-$(CONFIG_TRANSPOSE_VULKAN_FILTER)       += vf_transpose_vulkan.o vulkan.o vulkan_filter.o
  OBJS-$(CONFIG_TRIM_FILTER)                   += trim.o
  OBJS-$(CONFIG_UNPREMULTIPLY_FILTER)          += vf_premultiply.o framesync.o
@@ -15144,7 +15154,7 @@ index a530cfae29be..830becf8d476 100644
  OBJS-$(CONFIG_UNSHARP_OPENCL_FILTER)         += vf_unsharp_opencl.o opencl.o \
                                                  opencl/unsharp.o
 diff --git a/libavfilter/allfilters.c b/libavfilter/allfilters.c
-index e26859e15914..53f8979db0c5 100644
+index 402b843..b30acf2 100644
 --- a/libavfilter/allfilters.c
 +++ b/libavfilter/allfilters.c
 @@ -253,6 +253,7 @@ extern const FFFilter ff_vf_deflate;
@@ -15155,15 +15165,15 @@ index e26859e15914..53f8979db0c5 100644
  extern const FFFilter ff_vf_deinterlace_vaapi;
  extern const FFFilter ff_vf_dejudder;
  extern const FFFilter ff_vf_delogo;
-@@ -448,6 +449,7 @@ extern const FFFilter ff_vf_scale_d3d11;
+@@ -448,6 +449,7 @@ extern const FFFilter ff_vf_scale_cuda;
+ extern const FFFilter ff_vf_scale_d3d11;
  extern const FFFilter ff_vf_scale_d3d12;
- extern const FFFilter ff_vf_scale_npp;
  extern const FFFilter ff_vf_scale_qsv;
 +extern const FFFilter ff_vf_scale_v4l2m2m;
  extern const FFFilter ff_vf_scale_vaapi;
  extern const FFFilter ff_vf_scale_vt;
  extern const FFFilter ff_vf_scale_vulkan;
-@@ -520,6 +522,7 @@ extern const FFFilter ff_vf_transpose_vt;
+@@ -518,6 +520,7 @@ extern const FFFilter ff_vf_transpose_vt;
  extern const FFFilter ff_vf_transpose_vulkan;
  extern const FFFilter ff_vf_trim;
  extern const FFFilter ff_vf_unpremultiply;
@@ -15172,10 +15182,10 @@ index e26859e15914..53f8979db0c5 100644
  extern const FFFilter ff_vf_unsharp_opencl;
  extern const FFFilter ff_vf_untile;
 diff --git a/libavfilter/buffersink.c b/libavfilter/buffersink.c
-index 75b93cee30ed..72ca351774fd 100644
+index dcbacca..ef230b1 100644
 --- a/libavfilter/buffersink.c
 +++ b/libavfilter/buffersink.c
-@@ -89,6 +89,11 @@ typedef struct BufferSinkContext {
+@@ -69,6 +69,11 @@ typedef struct BufferSinkContext {
      unsigned          nb_channel_layouts;
  
      AVFrame *peeked_frame;
@@ -15187,7 +15197,7 @@ index 75b93cee30ed..72ca351774fd 100644
  } BufferSinkContext;
  
  int attribute_align_arg av_buffersink_get_frame(AVFilterContext *ctx, AVFrame *frame)
-@@ -164,6 +169,22 @@ int attribute_align_arg av_buffersink_get_samples(AVFilterContext *ctx,
+@@ -144,6 +149,22 @@ int attribute_align_arg av_buffersink_get_samples(AVFilterContext *ctx,
      return get_frame_internal(ctx, frame, 0, nb_samples);
  }
  
@@ -15210,7 +15220,7 @@ index 75b93cee30ed..72ca351774fd 100644
  static av_cold int common_init(AVFilterContext *ctx)
  {
      BufferSinkContext *buf = ctx->priv;
-@@ -565,6 +586,14 @@ static const AVOption abuffersink_options[] = {
+@@ -379,6 +400,14 @@ static const AVOption abuffersink_options[] = {
  AVFILTER_DEFINE_CLASS(buffersink);
  AVFILTER_DEFINE_CLASS(abuffersink);
  
@@ -15225,17 +15235,17 @@ index 75b93cee30ed..72ca351774fd 100644
  const FFFilter ff_vsink_buffer = {
      .p.name        = "buffersink",
      .p.description = NULL_IF_CONFIG_SMALL("Buffer video frames, and make them available to the end of the filter graph."),
-@@ -574,7 +603,7 @@ const FFFilter ff_vsink_buffer = {
+@@ -388,7 +417,7 @@ const FFFilter ff_vsink_buffer = {
      .init          = init_video,
      .uninit        = uninit,
      .activate      = activate,
 -    FILTER_INPUTS(ff_video_default_filterpad),
 +    FILTER_INPUTS(avfilter_vsink_buffer_inputs),
      FILTER_QUERY_FUNC2(vsink_query_formats),
+     .flags_internal = FF_FILTER_FLAG_DYNAMIC_FRAME_PARAMS,
  };
- 
 diff --git a/libavfilter/buffersink.h b/libavfilter/buffersink.h
-index 4e658a979512..027abc74830a 100644
+index 4e658a9..027abc7 100644
 --- a/libavfilter/buffersink.h
 +++ b/libavfilter/buffersink.h
 @@ -165,6 +165,9 @@ int av_buffersink_get_frame(AVFilterContext *ctx, AVFrame *frame);
@@ -15249,10 +15259,10 @@ index 4e658a979512..027abc74830a 100644
   * @}
   */
 diff --git a/libavfilter/buffersrc.c b/libavfilter/buffersrc.c
-index b18d3f24ddb3..a13279cc7dc4 100644
+index 16efa6e..080c940 100644
 --- a/libavfilter/buffersrc.c
 +++ b/libavfilter/buffersrc.c
-@@ -227,7 +227,7 @@ int attribute_align_arg av_buffersrc_add_frame_flags(AVFilterContext *ctx, AVFra
+@@ -228,7 +228,7 @@ int attribute_align_arg av_buffersrc_add_frame_flags(AVFilterContext *ctx, AVFra
  
          switch (ctx->outputs[0]->type) {
          case AVMEDIA_TYPE_VIDEO:
@@ -15262,10 +15272,10 @@ index b18d3f24ddb3..a13279cc7dc4 100644
                                       frame->color_range, frame->alpha_mode, frame->pts);
              break;
 diff --git a/libavfilter/vf_bwdif.c b/libavfilter/vf_bwdif.c
-index dbe35a029b35..1d32a7a8eba5 100644
+index 5fba0e7..848c3b2 100644
 --- a/libavfilter/vf_bwdif.c
 +++ b/libavfilter/vf_bwdif.c
-@@ -124,19 +124,28 @@ static void filter(AVFilterContext *ctx, AVFrame *dstpic,
+@@ -115,19 +115,28 @@ static void filter(AVFilterContext *ctx, AVFrame *dstpic,
      YADIFContext *yadif = &bwdif->yadif;
      ThreadData td = { .frame = dstpic, .parity = parity, .tff = tff };
      int i;
@@ -15297,7 +15307,7 @@ index dbe35a029b35..1d32a7a8eba5 100644
  
          ff_filter_execute(ctx, filter_slice, &td, NULL,
                            FFMIN((h+3)/4, ff_filter_get_nb_threads(ctx)));
-@@ -160,6 +169,7 @@ static const enum AVPixelFormat pix_fmts[] = {
+@@ -151,6 +160,7 @@ static const enum AVPixelFormat pix_fmts[] = {
      AV_PIX_FMT_YUVA420P9, AV_PIX_FMT_YUVA422P9, AV_PIX_FMT_YUVA444P9,
      AV_PIX_FMT_YUVA420P10, AV_PIX_FMT_YUVA422P10, AV_PIX_FMT_YUVA444P10,
      AV_PIX_FMT_YUVA420P16, AV_PIX_FMT_YUVA422P16, AV_PIX_FMT_YUVA444P16,
@@ -15307,7 +15317,7 @@ index dbe35a029b35..1d32a7a8eba5 100644
      AV_PIX_FMT_GBRAP, AV_PIX_FMT_GBRAP16,
 diff --git a/libavfilter/vf_deinterlace_v4l2m2m.c b/libavfilter/vf_deinterlace_v4l2m2m.c
 new file mode 100644
-index 000000000000..38ead43f49ea
+index 0000000..38ead43
 --- /dev/null
 +++ b/libavfilter/vf_deinterlace_v4l2m2m.c
 @@ -0,0 +1,2102 @@
@@ -17415,7 +17425,7 @@ index 000000000000..38ead43f49ea
 +
 diff --git a/libavfilter/vf_unsand.c b/libavfilter/vf_unsand.c
 new file mode 100644
-index 000000000000..9f0aca535871
+index 0000000..9f0aca5
 --- /dev/null
 +++ b/libavfilter/vf_unsand.c
 @@ -0,0 +1,227 @@
@@ -17647,10 +17657,10 @@ index 000000000000..9f0aca535871
 +};
 +
 diff --git a/libavformat/Makefile b/libavformat/Makefile
-index 4786a9345a33..04e8736dfcf0 100644
+index 0d2e757..47a4fb3 100644
 --- a/libavformat/Makefile
 +++ b/libavformat/Makefile
-@@ -180,6 +180,7 @@ OBJS-$(CONFIG_CODEC2_MUXER)              += codec2.o rawenc.o
+@@ -184,6 +184,7 @@ OBJS-$(CONFIG_CODEC2_MUXER)              += codec2.o rawenc.o
  OBJS-$(CONFIG_CODEC2RAW_DEMUXER)         += codec2.o pcm.o
  OBJS-$(CONFIG_CODEC2RAW_MUXER)           += rawenc.o
  OBJS-$(CONFIG_CONCAT_DEMUXER)            += concatdec.o
@@ -17659,7 +17669,7 @@ index 4786a9345a33..04e8736dfcf0 100644
  OBJS-$(CONFIG_DATA_DEMUXER)              += rawdec.o
  OBJS-$(CONFIG_DATA_MUXER)                += rawenc.o
 diff --git a/libavformat/allformats.c b/libavformat/allformats.c
-index 6ec361fb7b80..0b30685fe97b 100644
+index af7eea5..a1a98c9 100644
 --- a/libavformat/allformats.c
 +++ b/libavformat/allformats.c
 @@ -127,6 +127,7 @@ extern const FFOutputFormat ff_codec2_muxer;
@@ -17672,7 +17682,7 @@ index 6ec361fb7b80..0b30685fe97b 100644
  extern const FFOutputFormat ff_dash_muxer;
 diff --git a/libavformat/conformenc.c b/libavformat/conformenc.c
 new file mode 100644
-index 000000000000..99243f4622f5
+index 0000000..99243f4
 --- /dev/null
 +++ b/libavformat/conformenc.c
 @@ -0,0 +1,491 @@
@@ -18168,7 +18178,7 @@ index 000000000000..99243f4622f5
 +};
 +
 diff --git a/libavformat/matroskaenc.c b/libavformat/matroskaenc.c
-index 2c856723893f..cb78ee92fe34 100644
+index f278271..c47ae89 100644
 --- a/libavformat/matroskaenc.c
 +++ b/libavformat/matroskaenc.c
 @@ -87,6 +87,10 @@
@@ -18197,7 +18207,7 @@ index 2c856723893f..cb78ee92fe34 100644
      case AV_CODEC_ID_HEVC:
          return ff_isom_write_hvcc(dyn_cp, extradata,
                                    extradata_size, 0, s);
-@@ -3027,8 +3035,8 @@ static int mkv_check_new_extra_data(AVFormatContext *s, const AVPacket *pkt)
+@@ -3098,8 +3106,8 @@ static int mkv_check_new_extra_data(AVFormatContext *s, const AVPacket *pkt)
          }
          break;
  #endif
@@ -18208,7 +18218,7 @@ index 2c856723893f..cb78ee92fe34 100644
      case AV_CODEC_ID_AV1:
          if (side_data_size && mkv->track.bc && !par->extradata_size) {
              // If the reserved space doesn't suffice, only write
-@@ -3040,6 +3048,16 @@ static int mkv_check_new_extra_data(AVFormatContext *s, const AVPacket *pkt)
+@@ -3111,6 +3119,16 @@ static int mkv_check_new_extra_data(AVFormatContext *s, const AVPacket *pkt)
          } else if (!par->extradata_size)
              return AVERROR_INVALIDDATA;
          break;
@@ -18225,7 +18235,7 @@ index 2c856723893f..cb78ee92fe34 100644
      default:
          if (side_data_size)
              av_log(s, AV_LOG_DEBUG, "Ignoring new extradata in a packet for stream %d.\n", pkt->stream_index);
-@@ -3502,6 +3520,13 @@ static int mkv_init(struct AVFormatContext *s)
+@@ -3571,6 +3589,13 @@ static int mkv_init(struct AVFormatContext *s)
              track->reformat = mkv_reformat_wavpack;
              break;
          case AV_CODEC_ID_H264:
@@ -18240,10 +18250,10 @@ index 2c856723893f..cb78ee92fe34 100644
          case AV_CODEC_ID_VVC:
              if (((par->codec_id == AV_CODEC_ID_H264 && par->extradata_size > 0) ||
 diff --git a/libavformat/movenc.c b/libavformat/movenc.c
-index fe6b25956142..4a04318ccafb 100644
+index 4437eea..79e227b 100644
 --- a/libavformat/movenc.c
 +++ b/libavformat/movenc.c
-@@ -7199,6 +7199,7 @@ static int mov_write_single_packet(AVFormatContext *s, AVPacket *pkt)
+@@ -7430,6 +7430,7 @@ static int mov_write_single_packet(AVFormatContext *s, AVPacket *pkt)
      if (trk->par->codec_id == AV_CODEC_ID_MP4ALS ||
              trk->par->codec_id == AV_CODEC_ID_AAC ||
              trk->par->codec_id == AV_CODEC_ID_AV1 ||
@@ -18252,7 +18262,7 @@ index fe6b25956142..4a04318ccafb 100644
          size_t side_size;
          uint8_t *side = av_packet_get_side_data(pkt, AV_PKT_DATA_NEW_EXTRADATA, &side_size);
 diff --git a/libavformat/rtpenc.c b/libavformat/rtpenc.c
-index 1d4b00a0f4dd..0dda6ab0e759 100644
+index f462f78..3d6dd3d 100644
 --- a/libavformat/rtpenc.c
 +++ b/libavformat/rtpenc.c
 @@ -19,6 +19,7 @@
@@ -18261,9 +18271,9 @@ index 1d4b00a0f4dd..0dda6ab0e759 100644
  
 +#include "avc.h"
  #include "avformat.h"
+ #include "libavutil/attributes.h"
  #include "mpegts.h"
- #include "internal.h"
-@@ -616,8 +617,25 @@ static int rtp_write_packet(AVFormatContext *s1, AVPacket *pkt)
+@@ -683,8 +684,25 @@ static int rtp_write_packet(AVFormatContext *s1, AVPacket *pkt)
          ff_rtp_send_vc2hq(s1, pkt->data, size, st->codecpar->field_order != AV_FIELD_PROGRESSIVE ? 1 : 0);
          break;
      case AV_CODEC_ID_H264:
@@ -18290,10 +18300,10 @@ index 1d4b00a0f4dd..0dda6ab0e759 100644
          ff_rtp_send_h261(s1, pkt->data, size);
          break;
 diff --git a/libavutil/Makefile b/libavutil/Makefile
-index c5241895ff59..7f1c5f1354cf 100644
+index 3948122..64ec93b 100644
 --- a/libavutil/Makefile
 +++ b/libavutil/Makefile
-@@ -81,6 +81,7 @@ HEADERS = adler32.h                                                     \
+@@ -82,6 +82,7 @@ HEADERS = adler32.h                                                     \
            refstruct.h                                                   \
            replaygain.h                                                  \
            ripemd.h                                                      \
@@ -18301,7 +18311,7 @@ index c5241895ff59..7f1c5f1354cf 100644
            samplefmt.h                                                   \
            sha.h                                                         \
            sha512.h                                                      \
-@@ -214,6 +215,7 @@ OBJS-$(CONFIG_MEDIACODEC)               += hwcontext_mediacodec.o
+@@ -216,6 +217,7 @@ OBJS-$(CONFIG_MEDIACODEC)               += hwcontext_mediacodec.o
  OBJS-$(CONFIG_OHCODEC)                  += hwcontext_oh.o
  OBJS-$(CONFIG_OPENCL)                   += hwcontext_opencl.o
  OBJS-$(CONFIG_QSV)                      += hwcontext_qsv.o
@@ -18309,7 +18319,7 @@ index c5241895ff59..7f1c5f1354cf 100644
  OBJS-$(CONFIG_VAAPI)                    += hwcontext_vaapi.o
  OBJS-$(CONFIG_VIDEOTOOLBOX)             += hwcontext_videotoolbox.o
  OBJS-$(CONFIG_VDPAU)                    += hwcontext_vdpau.o
-@@ -245,6 +247,7 @@ SKIPHEADERS-$(CONFIG_AMF)              += hwcontext_amf.h               \
+@@ -247,6 +249,7 @@ SKIPHEADERS-$(CONFIG_AMF)              += hwcontext_amf.h               \
                                            hwcontext_amf_internal.h
  SKIPHEADERS-$(CONFIG_QSV)              += hwcontext_qsv.h
  SKIPHEADERS-$(CONFIG_OPENCL)           += hwcontext_opencl.h
@@ -18318,14 +18328,16 @@ index c5241895ff59..7f1c5f1354cf 100644
  SKIPHEADERS-$(CONFIG_VIDEOTOOLBOX)     += hwcontext_videotoolbox.h
  SKIPHEADERS-$(CONFIG_VDPAU)            += hwcontext_vdpau.h
 diff --git a/libavutil/aarch64/Makefile b/libavutil/aarch64/Makefile
-index b70702902f70..5396abcd9bf0 100644
+index 8a7e7ca..62f6f26 100644
 --- a/libavutil/aarch64/Makefile
 +++ b/libavutil/aarch64/Makefile
-@@ -6,7 +6,9 @@ ARMV8-OBJS += aarch64/crc.o
+@@ -6,9 +6,11 @@ ARMV8-OBJS += aarch64/crc.o
  
  NEON-OBJS += aarch64/float_dsp_neon.o                                 \
               aarch64/tx_float_neon.o                                  \
 +             aarch64/rpi_sand_neon.o                                  \
+ 
+ NEON-OBJS-$(CONFIG_PIXELUTILS) += aarch64/pixelutils_neon.o
  
  SVE-OBJS += aarch64/cpu_sve.o                                         \
  
@@ -18333,7 +18345,7 @@ index b70702902f70..5396abcd9bf0 100644
 +
 diff --git a/libavutil/aarch64/rpi_sand_neon.S b/libavutil/aarch64/rpi_sand_neon.S
 new file mode 100644
-index 000000000000..3a6bc3de74e5
+index 0000000..3a6bc3d
 --- /dev/null
 +++ b/libavutil/aarch64/rpi_sand_neon.S
 @@ -0,0 +1,672 @@
@@ -19011,7 +19023,7 @@ index 000000000000..3a6bc3de74e5
 +
 diff --git a/libavutil/aarch64/rpi_sand_neon.h b/libavutil/aarch64/rpi_sand_neon.h
 new file mode 100644
-index 000000000000..e0e94f6aa1a2
+index 0000000..e0e94f6
 --- /dev/null
 +++ b/libavutil/aarch64/rpi_sand_neon.h
 @@ -0,0 +1,61 @@
@@ -19077,17 +19089,17 @@ index 000000000000..e0e94f6aa1a2
 +
 +#endif /* AVCODEC_SAND_NEON_H */
 diff --git a/libavutil/arm/Makefile b/libavutil/arm/Makefile
-index 5da44b05427a..b74b7c4e2f25 100644
+index 2988df0..1d6ac88 100644
 --- a/libavutil/arm/Makefile
 +++ b/libavutil/arm/Makefile
-@@ -6,3 +6,4 @@ VFP-OBJS += arm/float_dsp_init_vfp.o                                    \
+@@ -8,3 +8,4 @@ VFP-OBJS += arm/float_dsp_init_vfp.o                                    \
  
  NEON-OBJS += arm/float_dsp_init_neon.o                                  \
               arm/float_dsp_neon.o                                       \
 +             arm/rpi_sand_neon.o                                        \
 diff --git a/libavutil/arm/rpi_sand_neon.S b/libavutil/arm/rpi_sand_neon.S
 new file mode 100644
-index 000000000000..60e697f6819b
+index 0000000..60e697f
 --- /dev/null
 +++ b/libavutil/arm/rpi_sand_neon.S
 @@ -0,0 +1,925 @@
@@ -20018,7 +20030,7 @@ index 000000000000..60e697f6819b
 +
 diff --git a/libavutil/arm/rpi_sand_neon.h b/libavutil/arm/rpi_sand_neon.h
 new file mode 100644
-index 000000000000..d8126676ee0c
+index 0000000..d812667
 --- /dev/null
 +++ b/libavutil/arm/rpi_sand_neon.h
 @@ -0,0 +1,110 @@
@@ -20133,7 +20145,7 @@ index 000000000000..d8126676ee0c
 +#endif // AVUTIL_ARM_SAND_NEON_H
 +
 diff --git a/libavutil/frame.c b/libavutil/frame.c
-index be30eb09d2a8..1756d679181a 100644
+index ff9a8de..0a687ae 100644
 --- a/libavutil/frame.c
 +++ b/libavutil/frame.c
 @@ -16,6 +16,8 @@
@@ -20169,10 +20181,10 @@ index be30eb09d2a8..1756d679181a 100644
      if (!desc)
          return AVERROR_BUG;
 diff --git a/libavutil/frame.h b/libavutil/frame.h
-index 771c9ce4537e..7965015b8fd8 100644
+index 52adbc6..d33cb29 100644
 --- a/libavutil/frame.h
 +++ b/libavutil/frame.h
-@@ -1025,6 +1025,16 @@ int av_frame_apply_cropping(AVFrame *frame, int flags);
+@@ -1064,6 +1064,16 @@ int av_frame_apply_cropping(AVFrame *frame, int flags);
   */
  const char *av_frame_side_data_name(enum AVFrameSideDataType type);
  
@@ -20190,7 +20202,7 @@ index 771c9ce4537e..7965015b8fd8 100644
   * @return side data descriptor corresponding to a given side data type, NULL
   *         when not available.
 diff --git a/libavutil/hwcontext_drm.c b/libavutil/hwcontext_drm.c
-index 565c02dead81..1cbec5577e34 100644
+index 565c02d..1cbec55 100644
 --- a/libavutil/hwcontext_drm.c
 +++ b/libavutil/hwcontext_drm.c
 @@ -21,6 +21,7 @@
@@ -20518,7 +20530,7 @@ index 565c02dead81..1cbec5577e34 100644
      .device_create          = &drm_device_create,
  
 diff --git a/libavutil/hwcontext_drm.h b/libavutil/hwcontext_drm.h
-index 42709f215ef9..daa0190bcb71 100644
+index 42709f2..daa0190 100644
 --- a/libavutil/hwcontext_drm.h
 +++ b/libavutil/hwcontext_drm.h
 @@ -22,6 +22,8 @@
@@ -20546,7 +20558,7 @@ index 42709f215ef9..daa0190bcb71 100644
 +
  #endif /* AVUTIL_HWCONTEXT_DRM_H */
 diff --git a/libavutil/hwcontext_vulkan.c b/libavutil/hwcontext_vulkan.c
-index 65e2256e2de1..85dc31238905 100644
+index 856a597..6dbbb04 100644
 --- a/libavutil/hwcontext_vulkan.c
 +++ b/libavutil/hwcontext_vulkan.c
 @@ -72,6 +72,14 @@
@@ -20565,7 +20577,7 @@ index 65e2256e2de1..85dc31238905 100644
      VkPhysicalDeviceFeatures2 device;
  
 diff --git a/libavutil/pixdesc.c b/libavutil/pixdesc.c
-index 90f9596defdb..3b4256c885c5 100644
+index ba25a25..e9d4730 100644
 --- a/libavutil/pixdesc.c
 +++ b/libavutil/pixdesc.c
 @@ -3267,6 +3267,50 @@ static const AVPixFmtDescriptor av_pix_fmt_descriptors[AV_PIX_FMT_NB] = {
@@ -20620,7 +20632,7 @@ index 90f9596defdb..3b4256c885c5 100644
  
  static const char * const color_range_names[] = {
 diff --git a/libavutil/pixfmt.h b/libavutil/pixfmt.h
-index 2e7b6457e02b..eaa2b1dcb1bf 100644
+index 2e7b645..eaa2b1d 100644
 --- a/libavutil/pixfmt.h
 +++ b/libavutil/pixfmt.h
 @@ -498,6 +498,14 @@ enum AVPixelFormat {
@@ -20640,7 +20652,7 @@ index 2e7b6457e02b..eaa2b1dcb1bf 100644
  };
 diff --git a/libavutil/rpi_sand_fn_pw.c b/libavutil/rpi_sand_fn_pw.c
 new file mode 100644
-index 000000000000..0d5d203dc3cd
+index 0000000..0d5d203
 --- /dev/null
 +++ b/libavutil/rpi_sand_fn_pw.c
 @@ -0,0 +1,227 @@
@@ -20873,7 +20885,7 @@ index 000000000000..0d5d203dc3cd
 +
 diff --git a/libavutil/rpi_sand_fns.c b/libavutil/rpi_sand_fns.c
 new file mode 100644
-index 000000000000..5d3ea4db1e33
+index 0000000..5d3ea4d
 --- /dev/null
 +++ b/libavutil/rpi_sand_fns.c
 @@ -0,0 +1,449 @@
@@ -21328,7 +21340,7 @@ index 000000000000..5d3ea4db1e33
 +}
 diff --git a/libavutil/rpi_sand_fns.h b/libavutil/rpi_sand_fns.h
 new file mode 100644
-index 000000000000..c4031fcb690d
+index 0000000..c4031fc
 --- /dev/null
 +++ b/libavutil/rpi_sand_fns.h
 @@ -0,0 +1,157 @@
@@ -21490,7 +21502,7 @@ index 000000000000..c4031fcb690d
 +#endif
 +
 diff --git a/libswscale/aarch64/rgb2rgb.c b/libswscale/aarch64/rgb2rgb.c
-index b9d8aa4dc2d4..9c48c22e39b9 100644
+index b9d8aa4..9c48c22 100644
 --- a/libswscale/aarch64/rgb2rgb.c
 +++ b/libswscale/aarch64/rgb2rgb.c
 @@ -70,6 +70,12 @@ void ff_shuffle_bytes_3102_neon(const uint8_t *src, uint8_t *dst, int src_size);
@@ -21515,10 +21527,10 @@ index b9d8aa4dc2d4..9c48c22e39b9 100644
      }
  }
 diff --git a/libswscale/aarch64/rgb2rgb_neon.S b/libswscale/aarch64/rgb2rgb_neon.S
-index ba2f90487914..e223df12439d 100644
+index 76a9e07..eda8ef8 100644
 --- a/libswscale/aarch64/rgb2rgb_neon.S
 +++ b/libswscale/aarch64/rgb2rgb_neon.S
-@@ -950,3 +950,359 @@ interleaved_yuv_to_planar uyvy, yuv422
+@@ -959,3 +959,359 @@ interleaved_yuv_to_planar uyvy, yuv422
  interleaved_yuv_to_planar uyvy, yuv420
  interleaved_yuv_to_planar yuyv, yuv422
  interleaved_yuv_to_planar yuyv, yuv420
@@ -21879,7 +21891,7 @@ index ba2f90487914..e223df12439d 100644
 +        ret
 +endfunc
 diff --git a/libswscale/rgb2rgb.c b/libswscale/rgb2rgb.c
-index 4bba657bd142..b7edcb9ae059 100644
+index 4bba657..b7edcb9 100644
 --- a/libswscale/rgb2rgb.c
 +++ b/libswscale/rgb2rgb.c
 @@ -83,6 +83,31 @@ void (*ff_rgb24toyv12)(const uint8_t *src, uint8_t *ydst,
@@ -21915,7 +21927,7 @@ index 4bba657bd142..b7edcb9ae059 100644
                   int srcStride, int dstStride);
  void (*interleaveBytes)(const uint8_t *src1, const uint8_t *src2, uint8_t *dst,
 diff --git a/libswscale/rgb2rgb.h b/libswscale/rgb2rgb.h
-index ed6e08a565cb..27442db484df 100644
+index db648f2..af257e1 100644
 --- a/libswscale/rgb2rgb.h
 +++ b/libswscale/rgb2rgb.h
 @@ -92,6 +92,9 @@ void   x2rgb10tobgr64_bswap(const uint8_t *src, uint8_t *dst, int src_size);
@@ -21926,9 +21938,9 @@ index ed6e08a565cb..27442db484df 100644
 +                      uint8_t *vdst, int width, int height, int lumStride,
 +                      int chromStride, int srcStride, const int32_t *rgb2yuv);
  
- /**
-  * Height should be a multiple of 2 and width should be a multiple of 16.
-@@ -131,6 +134,26 @@ extern void (*ff_rgb24toyv12)(const uint8_t *src, uint8_t *ydst, uint8_t *udst,
+ extern void (*yv12toyuy2)(const uint8_t *ysrc, const uint8_t *usrc, const uint8_t *vsrc, uint8_t *dst,
+                           int width, int height,
+@@ -117,6 +120,26 @@ extern void (*ff_rgb24toyv12)(const uint8_t *src, uint8_t *ydst, uint8_t *udst,
                                int width, int height,
                                int lumStride, int chromStride, int srcStride,
                                const int32_t *rgb2yuv);
@@ -21956,10 +21968,10 @@ index ed6e08a565cb..27442db484df 100644
                          int srcStride, int dstStride);
  
 diff --git a/libswscale/rgb2rgb_template.c b/libswscale/rgb2rgb_template.c
-index 1f0aef1fb9cb..eb555226ecb1 100644
+index d31a620..da253c2 100644
 --- a/libswscale/rgb2rgb_template.c
 +++ b/libswscale/rgb2rgb_template.c
-@@ -573,13 +573,20 @@ static inline void planar2x_c(const uint8_t *src, uint8_t *dst, int srcWidth,
+@@ -563,13 +563,20 @@ static inline void planar2x_c(const uint8_t *src, uint8_t *dst, int srcWidth,
      dst[2 * srcWidth - 1] = src[srcWidth - 1];
  }
  
@@ -21981,7 +21993,7 @@ index 1f0aef1fb9cb..eb555226ecb1 100644
  {
      int32_t ry = rgb2yuv[RY_IDX], gy = rgb2yuv[GY_IDX], by = rgb2yuv[BY_IDX];
      int32_t ru = rgb2yuv[RU_IDX], gu = rgb2yuv[GU_IDX], bu = rgb2yuv[BU_IDX];
-@@ -639,6 +646,237 @@ void ff_rgb24toyv12_c(const uint8_t *src, uint8_t *ydst, uint8_t *udst,
+@@ -629,6 +636,237 @@ void ff_rgb24toyv12_c(const uint8_t *src, uint8_t *ydst, uint8_t *udst,
          vdst  += chromStride;
      }
  }
@@ -22219,7 +22231,7 @@ index 1f0aef1fb9cb..eb555226ecb1 100644
  
  static void interleaveBytes_c(const uint8_t *src1, const uint8_t *src2,
                                uint8_t *dest, int width, int height,
-@@ -863,6 +1101,11 @@ static av_cold void rgb2rgb_init_c(void)
+@@ -853,6 +1091,11 @@ static av_cold void rgb2rgb_init_c(void)
      yuv422ptouyvy      = yuv422ptouyvy_c;
      planar2x           = planar2x_c;
      ff_rgb24toyv12     = ff_rgb24toyv12_c;
@@ -22232,10 +22244,10 @@ index 1f0aef1fb9cb..eb555226ecb1 100644
      deinterleaveBytes  = deinterleaveBytes_c;
  
 diff --git a/libswscale/swscale_unscaled.c b/libswscale/swscale_unscaled.c
-index cd5e76cfc749..8faf44696d9b 100644
+index a2df699..4da2eb3 100644
 --- a/libswscale/swscale_unscaled.c
 +++ b/libswscale/swscale_unscaled.c
-@@ -2067,9 +2067,94 @@ static int bgr24ToYv12Wrapper(SwsInternal *c, const uint8_t *const src[],
+@@ -2097,9 +2097,94 @@ static int bgr24ToYv12Wrapper(SwsInternal *c, const uint8_t *const src[],
      return srcSliceH;
  }
  
@@ -22331,7 +22343,7 @@ index cd5e76cfc749..8faf44696d9b 100644
  {
      ff_copyPlane(src[0], srcStride[0], srcSliceY, srcSliceH, c->opts.src_w,
                   dst[0], dstStride[0]);
-@@ -2384,7 +2469,6 @@ void ff_get_unscaled_swscale(SwsInternal *c)
+@@ -2405,7 +2490,6 @@ void ff_get_unscaled_swscale(SwsInternal *c)
      const enum AVPixelFormat dstFormat = c->opts.dst_format;
      const int flags = c->opts.flags;
      const int dstH = c->opts.dst_h;
@@ -22339,7 +22351,7 @@ index cd5e76cfc749..8faf44696d9b 100644
      int needsDither;
  
      needsDither = isAnyRGB(dstFormat) &&
-@@ -2442,8 +2526,34 @@ void ff_get_unscaled_swscale(SwsInternal *c)
+@@ -2463,8 +2547,34 @@ void ff_get_unscaled_swscale(SwsInternal *c)
      /* bgr24toYV12 */
      if (srcFormat == AV_PIX_FMT_BGR24 &&
          (dstFormat == AV_PIX_FMT_YUV420P || dstFormat == AV_PIX_FMT_YUVA420P) &&
@@ -22377,7 +22389,7 @@ index cd5e76cfc749..8faf44696d9b 100644
      if (isAYUV(srcFormat) && isAYUV(dstFormat) && findRgbConvFn(c))
 diff --git a/pi-util/BUILD.txt b/pi-util/BUILD.txt
 new file mode 100644
-index 000000000000..2b62d660c0d1
+index 0000000..2b62d66
 --- /dev/null
 +++ b/pi-util/BUILD.txt
 @@ -0,0 +1,67 @@
@@ -22450,7 +22462,7 @@ index 000000000000..2b62d660c0d1
 +
 diff --git a/pi-util/NOTES.txt b/pi-util/NOTES.txt
 new file mode 100644
-index 000000000000..fcce72226a32
+index 0000000..fcce722
 --- /dev/null
 +++ b/pi-util/NOTES.txt
 @@ -0,0 +1,69 @@
@@ -22525,7 +22537,7 @@ index 000000000000..fcce72226a32
 +
 diff --git a/pi-util/TESTMESA.txt b/pi-util/TESTMESA.txt
 new file mode 100644
-index 000000000000..92bc13a3dfa1
+index 0000000..92bc13a
 --- /dev/null
 +++ b/pi-util/TESTMESA.txt
 @@ -0,0 +1,82 @@
@@ -22613,7 +22625,7 @@ index 000000000000..92bc13a3dfa1
 +
 diff --git a/pi-util/clean_usr_libs.sh b/pi-util/clean_usr_libs.sh
 new file mode 100755
-index 000000000000..01bd6a6a2254
+index 0000000..01bd6a6
 --- /dev/null
 +++ b/pi-util/clean_usr_libs.sh
 @@ -0,0 +1,42 @@
@@ -22661,7 +22673,7 @@ index 000000000000..01bd6a6a2254
 +
 diff --git a/pi-util/conf_arm64_native.sh b/pi-util/conf_arm64_native.sh
 new file mode 100644
-index 000000000000..9e3bbfa1908a
+index 0000000..9e3bbfa
 --- /dev/null
 +++ b/pi-util/conf_arm64_native.sh
 @@ -0,0 +1,45 @@
@@ -22712,7 +22724,7 @@ index 000000000000..9e3bbfa1908a
 +# -Wa,-ahls
 diff --git a/pi-util/conf_h265.2016.csv b/pi-util/conf_h265.2016.csv
 new file mode 100644
-index 000000000000..1e97afe246fb
+index 0000000..1e97afe
 --- /dev/null
 +++ b/pi-util/conf_h265.2016.csv
 @@ -0,0 +1,195 @@
@@ -22913,7 +22925,7 @@ index 000000000000..1e97afe246fb
 +1,local/intra_pred_21_laps,intra_pred_21_laps.265,intra_pred_21_laps.md5,8,0
 diff --git a/pi-util/conf_h265.2016_HEVC_v1.csv b/pi-util/conf_h265.2016_HEVC_v1.csv
 new file mode 100644
-index 000000000000..60826412715c
+index 0000000..6082641
 --- /dev/null
 +++ b/pi-util/conf_h265.2016_HEVC_v1.csv
 @@ -0,0 +1,147 @@
@@ -23066,7 +23078,7 @@ index 000000000000..60826412715c
 +1,WPP_F_ericsson_MAIN_2,WPP_F_ericsson_MAIN_2.bit,WPP_F_ericsson_MAIN_2_yuv.md5
 diff --git a/pi-util/conf_h265.csv b/pi-util/conf_h265.csv
 new file mode 100644
-index 000000000000..fc14f2a3c2bb
+index 0000000..fc14f2a
 --- /dev/null
 +++ b/pi-util/conf_h265.csv
 @@ -0,0 +1,144 @@
@@ -23216,7 +23228,7 @@ index 000000000000..fc14f2a3c2bb
 +1,WPP_F_ericsson_MAIN_2,WPP_F_ericsson_MAIN_2.bit,WPP_F_ericsson_MAIN_2_yuv.md5
 diff --git a/pi-util/conf_native.sh b/pi-util/conf_native.sh
 new file mode 100755
-index 000000000000..0dbaa53e97e0
+index 0000000..0dbaa53
 --- /dev/null
 +++ b/pi-util/conf_native.sh
 @@ -0,0 +1,135 @@
@@ -23357,7 +23369,7 @@ index 000000000000..0dbaa53e97e0
 +# -Wa,-ahls
 diff --git a/pi-util/ffconf.py b/pi-util/ffconf.py
 new file mode 100755
-index 000000000000..202f2a9b6b17
+index 0000000..f6081df
 --- /dev/null
 +++ b/pi-util/ffconf.py
 @@ -0,0 +1,359 @@
@@ -23539,7 +23551,7 @@ index 000000000000..202f2a9b6b17
 +        exp_test = int(a[0])
 +        if (exp_test and runtest(a[1], tests)):
 +            name = a[1]
-+            print ("==== ", name, end="")
++            print (f'==== {name}: ', end="", flush=True)
 +            sys.stdout.flush()
 +
 +            (rv, frametype, v4l2fmt) = testone(os.path.join(test_root, name), name, a[2], a[3], a[4], dectype=dectype, vcodec=vcodec, args=args)
@@ -23577,31 +23589,31 @@ index 000000000000..202f2a9b6b17
 +                unx_nomatch.append(name)
 +
 +            if comments:
-+                print(f" ({",".join(comments)})", end="")
++                print(f"({",".join(comments)}) ", end="")
 +
 +            if (rv == 0):
 +                if exp_test == 2:
-+                    print(": * OK *")
++                    print("* OK *")
 +                    unx_success.append(name)
 +                else:
-+                    print(": ok")
++                    print("ok")
 +            elif exp_test == 2 and rv == 1:
-+                print(": fail")
++                print("fail")
 +            elif exp_test == 3 and rv == 2:
 +                # Call an expected "crash" an abort
-+                print(": abort")
++                print("abort")
 +            else:
 +                unx_failures.append(name)
 +                if rv == 1:
-+                    print(": * FAIL *")
++                    print("* FAIL *")
 +                elif (rv == 2) :
-+                    print(": * CRASH *")
++                    print("* CRASH *")
 +                elif (rv == 3) :
-+                    print(": * MD5 MISSING *")
++                    print("* MD5 MISSING *")
 +                elif (rv == 4) :
-+                    print(": * VALGRIND *")
++                    print("* VALGRIND *")
 +                else :
-+                    print(": * BANG *")
++                    print("* BANG *")
 +
 +    print()
 +    print(f"Tested using decode: {dectype.textname}, Frame type: {args.hwfmt}")
@@ -23722,7 +23734,7 @@ index 000000000000..202f2a9b6b17
 +
 diff --git a/pi-util/ffperf.py b/pi-util/ffperf.py
 new file mode 100755
-index 000000000000..767efe2de2fa
+index 0000000..767efe2
 --- /dev/null
 +++ b/pi-util/ffperf.py
 @@ -0,0 +1,140 @@
@@ -23868,7 +23880,7 @@ index 000000000000..767efe2de2fa
 +
 diff --git a/pi-util/genpatch.sh b/pi-util/genpatch.sh
 new file mode 100755
-index 000000000000..0948a68a7ad7
+index 0000000..0948a68
 --- /dev/null
 +++ b/pi-util/genpatch.sh
 @@ -0,0 +1,35 @@
@@ -23909,7 +23921,7 @@ index 000000000000..0948a68a7ad7
 +git diff n$VERSION -- > $PATCHFILE
 diff --git a/pi-util/make_array.py b/pi-util/make_array.py
 new file mode 100755
-index 000000000000..67b22d2d517f
+index 0000000..67b22d2
 --- /dev/null
 +++ b/pi-util/make_array.py
 @@ -0,0 +1,23 @@
@@ -23938,7 +23950,7 @@ index 000000000000..67b22d2d517f
 +
 diff --git a/pi-util/mkinst.sh b/pi-util/mkinst.sh
 new file mode 100755
-index 000000000000..271a39e8460a
+index 0000000..271a39e
 --- /dev/null
 +++ b/pi-util/mkinst.sh
 @@ -0,0 +1,5 @@
@@ -23949,7 +23961,7 @@ index 000000000000..271a39e8460a
 +cp -r install/* ../vlc/sysroot/raspian_stretch_pi1-sysroot/usr
 diff --git a/pi-util/patkodi.sh b/pi-util/patkodi.sh
 new file mode 100644
-index 000000000000..dcd05a606e85
+index 0000000..dcd05a6
 --- /dev/null
 +++ b/pi-util/patkodi.sh
 @@ -0,0 +1,9 @@
@@ -23964,7 +23976,7 @@ index 000000000000..dcd05a606e85
 +
 diff --git a/pi-util/perfcmp.py b/pi-util/perfcmp.py
 new file mode 100755
-index 000000000000..e44cfa0c3c4d
+index 0000000..e44cfa0
 --- /dev/null
 +++ b/pi-util/perfcmp.py
 @@ -0,0 +1,101 @@
@@ -24071,7 +24083,7 @@ index 000000000000..e44cfa0c3c4d
 +
 diff --git a/pi-util/qem.sh b/pi-util/qem.sh
 new file mode 100755
-index 000000000000..a4dbb6eacd18
+index 0000000..a4dbb6e
 --- /dev/null
 +++ b/pi-util/qem.sh
 @@ -0,0 +1,9 @@
@@ -24086,10 +24098,10 @@ index 000000000000..a4dbb6eacd18
 +
 diff --git a/pi-util/testfilt.py b/pi-util/testfilt.py
 new file mode 100755
-index 000000000000..b322dac0c22d
+index 0000000..d80b52c
 --- /dev/null
 +++ b/pi-util/testfilt.py
-@@ -0,0 +1,83 @@
+@@ -0,0 +1,130 @@
 +#!/usr/bin/env python3
 +
 +import string
@@ -24126,18 +24138,13 @@ index 000000000000..b322dac0c22d
 +        for v in validators:
 +            v.scanline(line)
 +
-+    ok = True
 +    for v in validators:
 +        if not v.isok():
-+            ok = False
-+            # complain
-+            print("Test failed")
++            return False
++    return True
 +
-+    if ok:
-+        print("OK")
-+    return ok
++def runtest2(name, ffmpeg, args, suffix, validators):
 +
-+def runtest(name, ffmpeg, args, suffix, validators):
 +    log_root = os.path.join("/tmp", "testfilt", name)
 +    ofilename = os.path.join(log_root, name + suffix)
 +
@@ -24158,24 +24165,76 @@ index 000000000000..b322dac0c22d
 +    flog = open(os.path.join(log_root, name + ".log"), "rt")
 +    return validate(validators, flog)
 +
++def runtest(name, ffmpeg, args, suffix, validators):
++
++    print (f'==== {name}: ', end="")
++    sys.stdout.flush()
++
++    rv = runtest2(name, ffmpeg, args, suffix, validators)
++
++    if rv:
++        print("ok")
++    else:
++        print("FAIL")
++
++    return rv
++
++
 +def sayok(log_root, flog):
 +    print("Woohoo")
 +    return True
 +
-+if __name__ == '__main__':
-+
++def main():
 +    argp = argparse.ArgumentParser(description="FFmpeg filter tester")
-+    argp.add_argument("--ffmpeg", default="./ffmpeg", help="ffmpeg exec name")
++    argp.add_argument("--ffmpeg", default="./ffmpeg", help="ffmpeg exec name or build directory")
++    argp.add_argument("--test_root", default="../streams", help="directory with 3mbit h264/265 jellyfish files")
 +    args = argp.parse_args()
 +
-+    runtest("ATest", args.ffmpeg, ["-v", "verbose", "-no_cvt_hw", "-an", "-c:v", "h264_v4l2m2m", "-i",
-+                                   "/home/johncox/server/TestMedia/Sony/jellyfish-10-mbps-hd-h264.mkv",
-+#                                    "/home/jc/rpi/streams/jellyfish-3-mbps-hd-h264.mkv",
++    if os.path.isdir(args.ffmpeg):
++        args.ffmpeg = os.path.join(args.ffmpeg, "ffmpeg")
++    if not os.path.isfile(args.ffmpeg):
++        print("FFmpeg file '%s' not found" % args.ffmpeg)
++        return 2
++
++    if not os.path.isdir(args.test_root):
++        print("Jellyfish source dir '%s' not found" % args.test_root)
++        return 2
++    h264_src = os.path.join(args.test_root, "jellyfish-3-mbps-hd-h264.mkv")
++    h265_src = os.path.join(args.test_root, "jellyfish-3-mbps-hd-hevc.mkv")
++    if not os.path.isfile(h264_src):
++        print(f"Jellyfish 3Mbit H264 source file {h264_src} not found")
++    if not os.path.isfile(h265_src):
++        print(f"Jellyfish 3Mbit H265 source file {h265_src} not found")
++
++    rv = runtest("H264H264", args.ffmpeg, ["-v", "verbose", "-no_cvt_hw", "-an", "-c:v", "h264_v4l2m2m",
++                                   "-i", h264_src,
 +                                   "-c:v", "h264_v4l2m2m", "-b:v", "2M"], ".mkv",
 +            [valid_regex(r'Output stream #0:0 \(video\): 900 frames encoded; 900 packets muxed')])
++
++    rv = runtest("H265H264", args.ffmpeg, ["-v", "verbose", "-no_cvt_hw", "-an",
++                                   "-hwaccel", "drm", "-init_hw_device", "drm:,v4l2fmts=NC12", "-c:v", "hevc",
++                                   "-i", h265_src,
++                                   "-c:v", "h264_v4l2m2m", "-b:v", "2M"], ".mkv",
++            [valid_regex(r'Output stream #0:0 \(video\): 900 frames encoded; 900 packets muxed')])
++
++    rv = runtest("H265ScaleH264", args.ffmpeg, ["-v", "verbose", "-no_cvt_hw", "-an",
++                                   "-hwaccel", "drm", "-init_hw_device", "drm:,v4l2fmts=NC12", "-c:v", "hevc",
++                                   "-i", h265_src,
++                                   "-vf", "scale_v4l2m2m=w=1280:h=720:format=nv12",
++                                   "-c:v", "h264_v4l2m2m", "-b:v", "2M"], ".mkv",
++            [valid_regex(r'Output stream #0:0 \(video\): 900 frames encoded; 900 packets muxed')])
++
++
++    if not rv:
++        return 3
++    return 0
++
++if __name__ == '__main__':
++    exit(main())
++
 diff --git a/pi-util/v3dusage.py b/pi-util/v3dusage.py
 new file mode 100755
-index 000000000000..5935a11ca553
+index 0000000..5935a11
 --- /dev/null
 +++ b/pi-util/v3dusage.py
 @@ -0,0 +1,128 @@
@@ -24308,27 +24367,24 @@ index 000000000000..5935a11ca553
 +    do_logparse(args.logfile)
 +
 diff --git a/tests/checkasm/Makefile b/tests/checkasm/Makefile
-index a9b58f5d1d2e..d10cef13aff3 100644
+index c154d19..05fae86 100644
 --- a/tests/checkasm/Makefile
 +++ b/tests/checkasm/Makefile
-@@ -97,8 +97,9 @@ AVUTILOBJS                              += crc.o
- AVUTILOBJS                              += fixed_dsp.o
+@@ -105,6 +105,7 @@ AVUTILOBJS                              += fixed_dsp.o
  AVUTILOBJS                              += float_dsp.o
  AVUTILOBJS                              += lls.o
+ AVUTILOBJS-$(CONFIG_PIXELUTILS)         += pixelutils.o
 +AVUTILOBJS-$(CONFIG_SAND)               += rpi_sand.o
  
--CHECKASMOBJS-$(CONFIG_AVUTIL)  += $(AVUTILOBJS)
-+CHECKASMOBJS-$(CONFIG_AVUTIL)  += $(AVUTILOBJS) $(AVUTILOBJS-yes)
+ CHECKASMOBJS-$(CONFIG_AVUTIL)  += $(AVUTILOBJS) $(AVUTILOBJS-yes)
  
- CHECKASMOBJS-$(ARCH_AARCH64)            += aarch64/checkasm.o
- CHECKASMOBJS-$(HAVE_ARMV5TE_EXTERNAL)   += arm/checkasm.o
 diff --git a/tests/checkasm/checkasm.c b/tests/checkasm/checkasm.c
-index a4ac8f148354..8477614c2680 100644
+index 4f54db8..3dd6196 100644
 --- a/tests/checkasm/checkasm.c
 +++ b/tests/checkasm/checkasm.c
-@@ -356,6 +356,9 @@ static const struct {
-         { "float_dsp", checkasm_check_float_dsp },
-         { "lls",       checkasm_check_lls },
+@@ -312,6 +312,9 @@ static const CheckasmTest tests[] = {
+         { "pixelutils",checkasm_check_pixelutils },
+ #endif
          { "av_tx",     checkasm_check_av_tx },
 +    #if CONFIG_SAND
 +        { "rpi_sand",  checkasm_check_rpi_sand },
@@ -24337,20 +24393,20 @@ index a4ac8f148354..8477614c2680 100644
      { NULL }
      /* NOTE: When adding a new test to this list here, it also needs to be
 diff --git a/tests/checkasm/checkasm.h b/tests/checkasm/checkasm.h
-index 568b40530c33..225bf4d3b315 100644
+index 612ad0f..d2dbc6e 100644
 --- a/tests/checkasm/checkasm.h
 +++ b/tests/checkasm/checkasm.h
-@@ -133,6 +133,7 @@ void checkasm_check_opusdsp(void);
- void checkasm_check_pixblockdsp(void);
+@@ -94,6 +94,7 @@ void checkasm_check_pixblockdsp(void);
+ void checkasm_check_pixelutils(void);
  void checkasm_check_png(void);
  void checkasm_check_qpeldsp(void);
 +void checkasm_check_rpi_sand(void);
+ void checkasm_check_sbcdsp(void);
  void checkasm_check_sbrdsp(void);
  void checkasm_check_rv34dsp(void);
- void checkasm_check_rv40dsp(void);
 diff --git a/tests/checkasm/rpi_sand.c b/tests/checkasm/rpi_sand.c
 new file mode 100644
-index 000000000000..dd9c1350bc2a
+index 0000000..dd9c135
 --- /dev/null
 +++ b/tests/checkasm/rpi_sand.c
 @@ -0,0 +1,122 @@
@@ -24477,11 +24533,11 @@ index 000000000000..dd9c1350bc2a
 +}
 +
 diff --git a/tests/fate/checkasm.mak b/tests/fate/checkasm.mak
-index b05dc61f675c..203b10413ea9 100644
+index 249fb91..7cbf59b 100644
 --- a/tests/fate/checkasm.mak
 +++ b/tests/fate/checkasm.mak
-@@ -48,6 +48,7 @@ FATE_CHECKASM = fate-checkasm-aacencdsp                                 \
-                 fate-checkasm-pixblockdsp                               \
+@@ -52,6 +52,7 @@ FATE_CHECKASM = fate-checkasm-aacencdsp                                 \
+                 fate-checkasm-pixelutils                                \
                  fate-checkasm-png                                       \
                  fate-checkasm-qpeldsp                                   \
 +                fate-checkasm-rpi_sand                                  \
@@ -24489,10 +24545,10 @@ index b05dc61f675c..203b10413ea9 100644
                  fate-checkasm-rv34dsp                                   \
                  fate-checkasm-rv40dsp                                   \
 diff --git a/tests/fate/filter-video.mak b/tests/fate/filter-video.mak
-index 2ec4c5f49f4b..ae266d7fd256 100644
+index 2f0ed91..d045bc3 100644
 --- a/tests/fate/filter-video.mak
 +++ b/tests/fate/filter-video.mak
-@@ -473,9 +473,9 @@ fate-filter-drawvg-interpreter: $(DRAWVG_SCRIPT_ALL)
+@@ -491,9 +491,9 @@ fate-filter-drawvg-interpreter: $(DRAWVG_SCRIPT_ALL)
  fate-filter-drawvg-interpreter: libavfilter/tests/drawvg$(EXESUF)
  fate-filter-drawvg-interpreter: CMD = run libavfilter/tests/drawvg$(EXESUF) $(DRAWVG_SCRIPT_ALL)
  
@@ -24506,7 +24562,7 @@ index 2ec4c5f49f4b..ae266d7fd256 100644
  FATE_FILTER_SAMPLES-$(call FILTERFRAMECRC, TESTSRC2 FSYNC) += fate-filter-fsync-up fate-filter-fsync-down
  fate-filter-fsync-up: tests/data/maps/fsync-up
 diff --git a/tests/ref/fate/imgutils b/tests/ref/fate/imgutils
-index ccd1522ef2a5..024d90b7d187 100644
+index ccd1522..024d90b 100644
 --- a/tests/ref/fate/imgutils
 +++ b/tests/ref/fate/imgutils
 @@ -306,6 +306,9 @@ gbrp10msbbe     planes: 3, linesizes: 128 128 128   0, plane_sizes:  6144  6144
@@ -24527,7 +24583,7 @@ index ccd1522ef2a5..024d90b7d187 100644
 +sand64_10       total_size:   9216,  black_unknown_crc: 0xee47624d,  black_tv_crc: 0xee47624d,  black_pc_crc: 0x7c6afe45
 +sand64_16       total_size:   9216,  black_unknown_crc: 0xfff85b60,  black_tv_crc: 0xfff85b60,  black_pc_crc: 0xc03cff93
 diff --git a/tests/ref/fate/source b/tests/ref/fate/source
-index 78d3a2e0fa58..a0ab58558556 100644
+index d5eb31d..61de8f1 100644
 --- a/tests/ref/fate/source
 +++ b/tests/ref/fate/source
 @@ -1,5 +1,8 @@
@@ -24539,18 +24595,18 @@ index 78d3a2e0fa58..a0ab58558556 100644
  libavcodec/interplayacm.c
  libavcodec/log2_tab.c
  libavcodec/reverse.c
-@@ -26,6 +29,9 @@ compat/float/float.h
+@@ -28,6 +31,9 @@ compat/float/float.h
  compat/float/limits.h
  compat/stdbit/stdbit.h
  libavcodec/bitstream_template.h
 +libavcodec/hevc-ctrls-v1.h
 +libavcodec/hevc-ctrls-v2.h
 +libavcodec/hevc-ctrls-v3.h
+ libswscale/x86/uops_macros.asm.h
  tools/decode_simple.h
  Use of av_clip() where av_clip_uintp2() could be used:
- Use of av_clip() where av_clip_intp2() could be used:
 diff --git a/tests/ref/fate/sws-pixdesc-query b/tests/ref/fate/sws-pixdesc-query
-index a062088d54cd..cc86427bbb2a 100644
+index a062088..cc86427 100644
 --- a/tests/ref/fate/sws-pixdesc-query
 +++ b/tests/ref/fate/sws-pixdesc-query
 @@ -31,6 +31,7 @@ is16BPS:

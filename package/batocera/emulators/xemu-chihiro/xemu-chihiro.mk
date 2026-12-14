@@ -13,6 +13,7 @@ XEMU_CHIHIRO_EMULATOR_INFO = xemu-chihiro.emulator.yml
 XEMU_CHIHIRO_DEPENDENCIES = python3 bzip2 pixman zlib slirp sdl3 libgbm libopenssl
 XEMU_CHIHIRO_DEPENDENCIES += libpcap libsamplerate gmp libgtk3 xlib_libX11 keyutils
 XEMU_CHIHIRO_DEPENDENCIES += host-libcurl libcurl json-for-modern-cpp
+XEMU_CHIHIRO_DEPENDENCIES += $(BR2_CMAKE_HOST_DEPENDENCY)
 
 XEMU_CHIHIRO_CONF_ENV += PATH="/x86_64/host/x86_64-buildroot-linux-gnu/sysroot/usr/bin:$$PATH"
 
@@ -77,8 +78,9 @@ ifeq ($(BR2_x86_x86_64_v3),y)
 XEMU_CHIHIRO_CONF_OPTS += --x86-version=3
 endif
 
+# meson needs cmake for the bundled glslang subproject
 define XEMU_CHIHIRO_CONFIGURE_CMDS
-	cd $(@D) && $(TARGET_CONFIGURE_OPTS) ./configure $(XEMU_CHIHIRO_CONF_OPTS)
+	cd $(@D) && $(TARGET_CONFIGURE_OPTS) CMAKE=$(BR2_CMAKE) ./configure $(XEMU_CHIHIRO_CONF_OPTS)
 endef
 
 define XEMU_CHIHIRO_BUILD_CMDS
