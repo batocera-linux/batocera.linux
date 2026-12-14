@@ -63,6 +63,14 @@ custom_features:
       Nearest-Neighbor: Nearest
       Nearest-Neighbor (Integer): NearestInteger
       Bilinear (Integer): BilinearInteger
+  arcadeduck_rotation:
+    submenu: DISPLAY
+    prompt: VERTICAL ROTATION (TATE)
+    description: Rotates vertical games by 90 degrees. Intended for rotating displays.
+    choices:
+      Off (Default): Normal
+      Rotate 90: Rotate90
+      Rotate 270: Rotate270
   arcadeduck_vsync:
     submenu: DISPLAY
     prompt: VSYNC

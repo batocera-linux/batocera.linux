@@ -1,0 +1,51 @@
+Add a Display/VerticalRotation setting, added to the rotation of vertical games
+only, for a monitor turned to play them (TATE).
+
+--- a/src/core/settings.h
++++ b/src/core/settings.h
+@@ -155,6 +155,7 @@
+   DisplayAspectRatio display_aspect_ratio = DEFAULT_DISPLAY_ASPECT_RATIO;
+   DisplayAlignment display_alignment = DEFAULT_DISPLAY_ALIGNMENT;
+   DisplayRotation display_rotation = DEFAULT_DISPLAY_ROTATION;
++  DisplayRotation display_vertical_rotation = DisplayRotation::Normal;
+   DisplayScalingMode display_scaling = DEFAULT_DISPLAY_SCALING;
+   DisplayExclusiveFullscreenControl display_exclusive_fullscreen_control = DEFAULT_DISPLAY_EXCLUSIVE_FULLSCREEN_CONTROL;
+   DisplayScreenshotMode display_screenshot_mode = DEFAULT_DISPLAY_SCREENSHOT_MODE;
+--- a/src/core/settings.cpp
++++ b/src/core/settings.cpp
+@@ -322,6 +322,10 @@
+     ParseDisplayRotation(
+       si.GetStringValue("Display", "Rotation", GetDisplayRotationName(DEFAULT_DISPLAY_ROTATION)).c_str())
+       .value_or(DEFAULT_DISPLAY_ROTATION);
++  display_vertical_rotation =
++    ParseDisplayRotation(
++      si.GetStringValue("Display", "VerticalRotation", GetDisplayRotationName(DisplayRotation::Normal)).c_str())
++      .value_or(DisplayRotation::Normal);
+   display_scaling =
+     ParseDisplayScaling(si.GetStringValue("Display", "Scaling", GetDisplayScalingName(DEFAULT_DISPLAY_SCALING)).c_str())
+       .value_or(DEFAULT_DISPLAY_SCALING);
+@@ -660,6 +664,7 @@
+   si.SetStringValue("Display", "AspectRatio", GetDisplayAspectRatioName(display_aspect_ratio));
+   si.SetStringValue("Display", "Alignment", GetDisplayAlignmentName(display_alignment));
+   si.SetStringValue("Display", "Rotation", GetDisplayRotationName(display_rotation));
++  si.SetStringValue("Display", "VerticalRotation", GetDisplayRotationName(display_vertical_rotation));
+   si.SetStringValue("Display", "Scaling", GetDisplayScalingName(display_scaling));
+   si.SetBoolValue("Display", "OptimalFramePacing", display_optimal_frame_pacing);
+   si.SetBoolValue("Display", "PreFrameSleep", display_pre_frame_sleep);
+--- a/src/core/system.cpp
++++ b/src/core/system.cpp
+@@ -1391,6 +1391,14 @@
+         g_settings.display_rotation = DisplayRotation::Rotate90;
+         INFO_LOG("Arcade display orientation game='{}' orientation='vertical' rotation='Rotate90'.", arcade_game->id);
+       }
++
++      // turn vertical games further for a monitor rotated to suit them
++      if (arcade_game->display.orientation == Arcade::Database::Orientation::Vertical)
++      {
++        g_settings.display_rotation = static_cast<DisplayRotation>(
++          (static_cast<u8>(g_settings.display_rotation) + static_cast<u8>(g_settings.display_vertical_rotation)) %
++          static_cast<u8>(DisplayRotation::Count));
++      }
+     }
+ 
+     if (!game_settings || !game_settings->ContainsValue("Display", "ArcadeMonitorCropTop"))
