@@ -1,0 +1,28 @@
+From: Batocera build
+Subject: [PATCH] slang-llvm: build with LLVM 23
+
+LLVM 23 removed NoInfsFPMath, NoNaNsFPMath and NoSignedZerosFPMath from
+llvm::TargetOptions; these are carried only by instruction fast-math
+flags now. addFPModeFlags() already sets them on every FP instruction,
+so only set the TargetOptions fields on older LLVM.
+
+---
+--- a/source/slang-llvm/slang-llvm-builder.cpp
++++ b/source/slang-llvm/slang-llvm-builder.cpp
+@@ -468,12 +468,16 @@
+         break;
+     case SLANG_FLOATING_POINT_MODE_FAST:
+         opt.HonorSignDependentRoundingFPMathOption = 0;
++#if LLVM_VERSION_MAJOR < 23
+         opt.NoSignedZerosFPMath = 1;
++#endif
+         break;
+     case SLANG_FLOATING_POINT_MODE_PRECISE:
++#if LLVM_VERSION_MAJOR < 23
+         opt.NoInfsFPMath = 0;
+         opt.NoNaNsFPMath = 0;
+         opt.NoSignedZerosFPMath = 0;
++#endif
+         break;
+     }
+ 

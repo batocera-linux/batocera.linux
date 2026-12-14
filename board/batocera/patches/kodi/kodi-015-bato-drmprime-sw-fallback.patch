@@ -1,0 +1,137 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Subject: [PATCH] DVDVideoCodecDRMPRIME: convert software frames the renderer lacks
+
+When a hwaccel falls back to software decoding, 10-bit, 4:2:2 and 4:4:4
+frames reached the GLES renderer unconverted and showed black. Leave plain
+software decoding to the FFmpeg codec, which converts them, and convert
+the frames a hwaccel falls back to software for here.
+
+---
+diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp b/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp
+index fef0c0c..2e09a72 100644
+--- a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp
++++ b/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp
+@@ -40,6 +40,7 @@ extern "C"
+ #include <libavutil/imgutils.h>
+ #include <libavutil/opt.h>
+ #include <libavutil/pixdesc.h>
++#include <libswscale/swscale.h>
+ }
+ 
+ namespace
+@@ -259,31 +260,69 @@ static const AVCodecHWConfig* FindHWConfig(const AVCodec* codec)
+   return nullptr;
+ }
+ 
++// Software decoding is left to CDVDVideoCodecFFmpeg, which converts formats the renderer lacks.
+ static const AVCodec* FindDecoder(CDVDStreamInfo& hints)
+ {
+   const AVCodec* codec = nullptr;
+   void* i = 0;
+ 
+-  if (!(hints.codecOptions & CODEC_FORCE_SOFTWARE))
+-    while ((codec = av_codec_iterate(&i)))
+-    {
+-      if (!av_codec_is_decoder(codec))
+-        continue;
+-      if (codec->id != hints.codec)
+-        continue;
+-
+-      const AVCodecHWConfig* config = FindHWConfig(codec);
+-      if (config)
+-        return codec;
+-    }
++  if (hints.codecOptions & CODEC_FORCE_SOFTWARE)
++    return nullptr;
++
++  while ((codec = av_codec_iterate(&i)))
++  {
++    if (!av_codec_is_decoder(codec))
++      continue;
++    if (codec->id != hints.codec)
++      continue;
+ 
+-  codec = avcodec_find_decoder(hints.codec);
+-  if (codec && (codec->capabilities & AV_CODEC_CAP_DR1) == AV_CODEC_CAP_DR1)
+-    return codec;
++    const AVCodecHWConfig* config = FindHWConfig(codec);
++    if (config)
++      return codec;
++  }
+ 
+   return nullptr;
+ }
+ 
++// Copies a software frame into a YUV420P DMA buffer the renderer can import.
++static CVideoBuffer* ConvertFrame(AVFrame* src, CProcessInfo& processInfo,
++                                  const VideoPicture& picture)
++{
++  thread_local std::unique_ptr<SwsContext, decltype(&sws_freeContext)> sws(nullptr,
++                                                                          sws_freeContext);
++  const int width = src->width;
++  const int height = src->height;
++
++  sws.reset(sws_getCachedContext(sws.release(), width, height,
++                                 static_cast<AVPixelFormat>(src->format), width, height,
++                                 AV_PIX_FMT_YUV420P, SWS_BILINEAR, nullptr, nullptr, nullptr));
++  if (!sws)
++    return nullptr;
++
++  const int size = av_image_get_buffer_size(AV_PIX_FMT_YUV420P, width, height, 1);
++  auto buffer = dynamic_cast<CVideoBufferDMA*>(
++      processInfo.GetVideoBufferManager().Get(AV_PIX_FMT_YUV420P, size, nullptr));
++  if (!buffer)
++    return nullptr;
++
++  AVFrame* frame = av_frame_alloc();
++  if (!frame)
++  {
++    buffer->Release();
++    return nullptr;
++  }
++  frame->format = AV_PIX_FMT_YUV420P;
++  buffer->Export(frame, width, height);
++  buffer->SyncStart();
++  sws_scale(sws.get(), src->data, src->linesize, 0, height, frame->data, frame->linesize);
++  buffer->SyncEnd();
++  av_frame_free(&frame);
++
++  buffer->SetPictureParams(picture);
++  buffer->SetDimensions(width, height);
++  return buffer;
++}
++
+ enum AVPixelFormat CDVDVideoCodecDRMPRIME::GetFormat(struct AVCodecContext* avctx,
+                                                      const enum AVPixelFormat* fmt)
+ {
+@@ -297,6 +336,18 @@ enum AVPixelFormat CDVDVideoCodecDRMPRIME::GetFormat(struct AVCodecContext* avct
+     }
+   }
+ 
++  // The hwaccel cannot take this stream and ffmpeg fell back to software; GetPicture converts it.
++  for (int n = 0; fmt[n] != AV_PIX_FMT_NONE; n++)
++  {
++    const AVPixFmtDescriptor* desc = av_pix_fmt_desc_get(fmt[n]);
++    if (desc && !(desc->flags & AV_PIX_FMT_FLAG_HWACCEL))
++    {
++      CDVDVideoCodecDRMPRIME* ctx = static_cast<CDVDVideoCodecDRMPRIME*>(avctx->opaque);
++      ctx->UpdateProcessInfo(avctx, fmt[n]);
++      return fmt[n];
++    }
++  }
++
+   std::vector<std::string> formats;
+   for (int n = 0; fmt[n] != AV_PIX_FMT_NONE; n++)
+   {
+@@ -765,6 +816,11 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecDRMPRIME::GetPicture(VideoPicture* pVideo
+     pVideoPicture->videoBuffer = buffer;
+     av_frame_unref(m_pFrame);
+   }
++  else
++  {
++    pVideoPicture->videoBuffer = ConvertFrame(m_pFrame, m_processInfo, *pVideoPicture);
++    av_frame_unref(m_pFrame);
++  }
+ 
+   if (!pVideoPicture->videoBuffer)
+   {

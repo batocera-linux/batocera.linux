@@ -2,7 +2,6 @@ config BR2_PACKAGE_DOSBOX
 	bool "dosbox"
     depends on BR2_INSTALL_LIBSTDCPP
     select BR2_PACKAGE_FLUIDSYNTH
-    select BR2_PACKAGE_FLUIDSYNTH_SDL2
     select BR2_PACKAGE_LIBGLEW
     select BR2_PACKAGE_LIBOGG
     select BR2_PACKAGE_LIBPNG

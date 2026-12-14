@@ -1,15 +1,15 @@
 From: Daniel Martin <dmanlfc@gmail.com>
-Subject: [PATCH] DVDVideoCodecDRMPRIME: accept the V4L2 Request hwdevice
+Subject: [PATCH] DVDVideoCodecDRMPRIME: only pick V4L2 Request for a codec it decodes
 
-The V4L2 Request hwaccels hand out DRM PRIME frames but register a
-v4l2request hwdevice rather than a DRM one, so they were never picked.
-Only choose one when a stateless decoder lists the codec, and create the
-device without a path so ffmpeg finds that decoder.
+The V4L2 Request hwaccels exist for every codec ffmpeg was built with, so
+skip one unless a stateless decoder on the device lists the codec.
 
 ---
+diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp b/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp
+index ca5ef82..fef0c0c 100644
 --- a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp
 +++ b/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp
-@@ -25,6 +25,13 @@
+@@ -26,6 +26,13 @@
  #include "windowing/gbm/WinSystemGbm.h"
  #endif
  
@@ -23,7 +23,7 @@ device without a path so ffmpeg finds that decoder.
  extern "C"
  {
  #include <libavcodec/avcodec.h>
-@@ -160,6 +167,74 @@
+@@ -161,6 +168,74 @@ static bool IsSupportedSwFormat(const enum AVPixelFormat fmt)
           fmt == AV_PIX_FMT_YUVJ422P || fmt == AV_PIX_FMT_YUV444P || fmt == AV_PIX_FMT_YUVJ444P;
  }
  
@@ -98,34 +98,13 @@ device without a path so ffmpeg finds that decoder.
  static const AVCodecHWConfig* FindHWConfig(const AVCodec* codec)
  {
    if (!CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
-@@ -176,6 +251,10 @@
-         config->device_type == AV_HWDEVICE_TYPE_DRM)
-       return config;
+@@ -173,6 +248,9 @@ static const AVCodecHWConfig* FindHWConfig(const AVCodec* codec)
+     if (!IsSupportedHwFormat(config->pix_fmt))
+       continue;
  
-+    if ((config->methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX) &&
-+        IsV4L2RequestDevice(config->device_type) && HasV4L2RequestDecoder(codec->id))
-+      return config;
++    if (IsV4L2RequestDevice(config->device_type) && !HasV4L2RequestDecoder(codec->id))
++      continue;
 +
-     if ((config->methods & AV_CODEC_HW_CONFIG_METHOD_INTERNAL))
+     if ((config->methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX) ||
+         (config->methods & AV_CODEC_HW_CONFIG_METHOD_INTERNAL))
        return config;
-   }
-@@ -337,6 +416,19 @@
-       avcodec_free_context(&m_pCodecContext);
-       return false;
-     }
-+  }
-+  else if (pConfig && (pConfig->methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX) &&
-+           IsV4L2RequestDevice(pConfig->device_type))
-+  {
-+    // With no device given ffmpeg probes the media devices for a matching decoder.
-+    if (av_hwdevice_ctx_create(&m_pCodecContext->hw_device_ctx, pConfig->device_type, nullptr,
-+                               nullptr, 0) < 0)
-+    {
-+      CLog::Log(LOGERROR, "CDVDVideoCodecDRMPRIME::{} - unable to create v4l2request hwdevice context",
-+                __FUNCTION__);
-+      avcodec_free_context(&m_pCodecContext);
-+      return false;
-+    }
-   }
- 
-   m_pCodecContext->pix_fmt = AV_PIX_FMT_DRM_PRIME;

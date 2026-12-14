@@ -1,0 +1,116 @@
+FFmpeg 9 removed the AVCodec pix_fmts, sample_fmts and ch_layouts
+lists; read them with avcodec_get_supported_config() (FFmpeg 7.1+).
+
+diff --git a/src/frame-writer.cpp b/src/frame-writer.cpp
+--- a/src/frame-writer.cpp
++++ b/src/frame-writer.cpp
+@@ -15,6 +15,22 @@
+ 
+ static const AVRational US_RATIONAL{1,1000000} ;
+ 
++#if LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(61, 13, 100)
++static const void *codec_supported(const AVCodec *codec, enum AVCodecConfig config)
++{
++    const void *values = NULL;
++    avcodec_get_supported_config(NULL, codec, config, 0, &values, NULL);
++    return values;
++}
++#define codec_pix_fmts(c) ((const AVPixelFormat*)codec_supported(c, AV_CODEC_CONFIG_PIX_FORMAT))
++#define codec_sample_fmts(c) ((const AVSampleFormat*)codec_supported(c, AV_CODEC_CONFIG_SAMPLE_FORMAT))
++#define codec_ch_layouts(c) ((const AVChannelLayout*)codec_supported(c, AV_CODEC_CONFIG_CHANNEL_LAYOUT))
++#else
++#define codec_pix_fmts(c) ((c)->pix_fmts)
++#define codec_sample_fmts(c) ((c)->sample_fmts)
++#define codec_ch_layouts(c) ((c)->ch_layouts)
++#endif
++
+ // av_register_all was deprecated in 58.9.100, removed in 59.0.100
+ #if LIBAVCODEC_VERSION_INT < AV_VERSION_INT(59, 0, 100)
+ class FFmpegInitialize
+@@ -192,21 +208,22 @@
+     auto in_fmt = get_input_format();
+ 
+     /* For codecs such as rawvideo no supported formats are listed */
+-    if (!codec->pix_fmts)
++    const AVPixelFormat *pix_fmts = codec_pix_fmts(codec);
++    if (!pix_fmts)
+         return in_fmt;
+ 
+     /* If the codec supports getting the appropriate RGB format
+      * directly, we want to use it since we don't have to convert data */
+-    if (is_fmt_supported(in_fmt, codec->pix_fmts))
++    if (is_fmt_supported(in_fmt, pix_fmts))
+         return in_fmt;
+ 
+     /* Choose the format supported by the codec which best approximates the
+      * input fmt. */
+     AVPixelFormat best_format = AV_PIX_FMT_NONE;
+-    for (int i = 0; codec->pix_fmts[i] != AV_PIX_FMT_NONE; i++) {
++    for (int i = 0; pix_fmts[i] != AV_PIX_FMT_NONE; i++) {
+         int loss = 0;
+         best_format = av_find_best_pix_fmt_of_2(best_format,
+-            codec->pix_fmts[i], in_fmt, false, &loss);
++            pix_fmts[i], in_fmt, false, &loss);
+     }
+     return best_format;
+ }
+@@ -518,16 +535,17 @@
+ static uint64_t get_codec_channel_layout(const AVCodec *codec)
+ {
+     int i = 0;
+-    if (!codec->ch_layouts)
++    const AVChannelLayout *ch_layouts = codec_ch_layouts(codec);
++    if (!ch_layouts)
+         return AV_CH_LAYOUT_STEREO;
+     while (1) {
+-        if (!av_channel_layout_check(&codec->ch_layouts[i]))
++        if (!av_channel_layout_check(&ch_layouts[i]))
+             break;
+-        if (codec->ch_layouts[i].u.mask == AV_CH_LAYOUT_STEREO)
+-            return codec->ch_layouts[i].u.mask;
++        if (ch_layouts[i].u.mask == AV_CH_LAYOUT_STEREO)
++            return ch_layouts[i].u.mask;
+         i++;
+     }
+-    return codec->ch_layouts[0].u.mask;
++    return ch_layouts[0].u.mask;
+ }
+ #else
+ static uint64_t get_codec_channel_layout(const AVCodec *codec)
+@@ -549,20 +567,21 @@
+ static enum AVSampleFormat get_codec_auto_sample_fmt(const AVCodec *codec)
+ {
+     int i = 0;
+-    if (!codec->sample_fmts)
++    const AVSampleFormat *sample_fmts = codec_sample_fmts(codec);
++    if (!sample_fmts)
+         return av_get_sample_fmt(FALLBACK_AUDIO_SAMPLE_FMT);
+     while (1) {
+-        if (codec->sample_fmts[i] == -1)
++        if (sample_fmts[i] == -1)
+             break;
+-        if (av_get_bytes_per_sample(codec->sample_fmts[i]) >= 2)
+-            return codec->sample_fmts[i];
++        if (av_get_bytes_per_sample(sample_fmts[i]) >= 2)
++            return sample_fmts[i];
+         i++;
+     }
+-    return codec->sample_fmts[0];
++    return sample_fmts[0];
+ }
+ 
+ bool check_fmt_available(const AVCodec *codec, AVSampleFormat fmt){
+-    for (const enum AVSampleFormat *sample_ptr = codec -> sample_fmts; *sample_ptr != -1; sample_ptr++)
++    for (const enum AVSampleFormat *sample_ptr = codec_sample_fmts(codec); *sample_ptr != -1; sample_ptr++)
+     {
+         if (*sample_ptr == fmt)
+         {
+@@ -579,7 +598,7 @@
+     {
+         std::cerr << "Failed to find the given sample format: " << requested_fmt << std::endl;
+         std::exit(-1);
+-    } else if (!codec->sample_fmts || check_fmt_available(codec, converted_fmt))
++    } else if (!codec_sample_fmts(codec) || check_fmt_available(codec, converted_fmt))
+     {
+         std::cerr << "Using sample format " << av_get_sample_fmt_name(converted_fmt) << " for audio codec " << codec->name << std::endl;
+         return converted_fmt;

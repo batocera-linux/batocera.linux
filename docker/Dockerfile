@@ -78,6 +78,9 @@ locale-gen
 echo 'dash dash/sh boolean false' | debconf-set-selections
 dpkg-reconfigure dash
 
+# Buildroot rejects uutils install 0.8.0 (uutils/coreutils#12166)
+update-alternatives --install /usr/bin/install install /usr/bin/gnuinstall 100
+
 # Create this so the ccache directory gets mounted here
 mkdir -p /home/batocera
 EOF

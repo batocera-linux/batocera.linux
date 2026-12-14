@@ -13,6 +13,7 @@ XEMU_EMULATOR_INFO = xemu.emulator.yml
 XEMU_DEPENDENCIES = python3 bzip2 pixman zlib slirp sdl3 libgbm libopenssl
 XEMU_DEPENDENCIES += libpcap libsamplerate gmp libgtk3 xlib_libX11 keyutils
 XEMU_DEPENDENCIES += host-libcurl libcurl json-for-modern-cpp dsp56300
+XEMU_DEPENDENCIES += $(BR2_CMAKE_HOST_DEPENDENCY)
 
 XEMU_EXTRA_DOWNLOADS = \
     https://github.com/mborgerson/xemu-hdd-image/releases/download/1.0/xbox_hdd.qcow2.zip
@@ -80,8 +81,9 @@ ifeq ($(BR2_x86_x86_64_v3),y)
 XEMU_CONF_OPTS += --x86-version=3
 endif
 
+# meson needs cmake for the bundled glslang subproject
 define XEMU_CONFIGURE_CMDS
-	cd $(@D) && $(TARGET_CONFIGURE_OPTS) ./configure $(XEMU_CONF_OPTS)
+	cd $(@D) && $(TARGET_CONFIGURE_OPTS) CMAKE=$(BR2_CMAKE) ./configure $(XEMU_CONF_OPTS)
 endef
 
 define XEMU_BUILD_CMDS

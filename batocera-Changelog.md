@@ -304,21 +304,28 @@
 - Allwinner H700 device kernel updated to 7.3.5
 - ALSA library to 1.2.16.1 and utilities to 1.2.16
 - Amlogic A311D2 kernel updated to 7.3.7
-- Armbian firmware to Nov 18, 2026 build
+- Armbian firmware to Dec 12, 2026 build
+- Buildroot to 2026.11
 - Cabextract to v1.12
 - Chromebook UCM configuration updated
 - D7VK to v2.5
 - DXVK to v3.2.1
 - DXVK-NVAPI to v0.9.3
 - FAudio to 26.12
+- FFmpeg to 9.0.3
+- GCC to 15.3.0
+- Glibc to 2.44
 - GStreamer codecs to 1.28.9
 - liblc3 to v1.1.3
 - Linux Firmware to 20261124
 - libchdr (Nov 28, 2026), for reading CHD disk images
+- LLVM to 23.1.6
 - Mesa3D to 26.3.2
 - Nvidia 580 Legacy driver to 580.196.07
 - Nvidia Open Production driver to 620.85.02
 - Picom to v13
+- PipeWire to 1.6.6
+- Qt6 to 6.11.3
 - Qualcomm QCS6490 device kernel updated to 7.3.7
 - Qualcomm SDM845 device kernel updated to 7.3.7
 - Qualcomm SM4450 device kernel updated to 7.3.7
@@ -330,8 +337,11 @@
 - Rockchip RK3562 device kernel updated to 7.3.5
 - Rockchip RK3568 device kernel updated to 7.3.7
 - Rockchip RK3588 mainline kernel updated to 7.3.5
+- Rust to 1.99.1
+- SDL3 to 3.4.20
 - Sound Open Firmware to 2026.09.2
 - Steam Deck DSP to 1.04-1
+- Touchegg to 2.0.18
 - U-Boot updated to 2026.10 on Allwinner H3, H5, H6, H616 and T527 and Rockchip RK3288 and RK3399 devices
 - VKD3D Proton to 3.2
 - Vulkan stack to 1.4.370
