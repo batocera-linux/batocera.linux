@@ -31,6 +31,7 @@ members = [
     "batocera-launch-openraven",
     "batocera-launch-pcsx2",
     "batocera-launch-rpcs3",
+    "batocera-launch-xbased",
     "batocera-launch-xemu-chihiro",
     "hotkeygen",
     "pytest-batocera",
@@ -619,6 +620,21 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "aiohttp" },
+    { name = "batocera-common", editable = "python-src/python-batocera-common" },
+    { name = "batocera-launch", editable = "python-src/batocera-launch" },
+]
+
+[[package]]
+name = "batocera-launch-xbased"
+version = "44.0"
+source = { editable = "python-src/batocera-launch-xbased" }
+dependencies = [
+    { name = "batocera-common" },
+    { name = "batocera-launch" },
+]
+
+[package.metadata]
+requires-dist = [
     { name = "batocera-common", editable = "python-src/python-batocera-common" },
     { name = "batocera-launch", editable = "python-src/batocera-launch" },
 ]

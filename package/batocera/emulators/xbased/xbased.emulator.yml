@@ -1,0 +1,75 @@
+shared_features:
+  - powermode
+  - cpucluster
+  - tdp
+  - platformprofile
+  - videomode
+  - bezel
+  - bezel_stretch
+  - hud
+  - hud_corner
+  - bezel.tattoo
+  - bezel.tattoo_corner
+  - bezel.tattoo_file
+  - bezel.resize_tattoo
+custom_features:
+  xbased_scale:
+    group: GRAPHICS
+    prompt: RENDERING RESOLUTION
+    choices:
+      1x (640x480) (Default): "1"
+      2x (1280x960): "2"
+      3x (1920x1440): "3"
+      4x (2560x1920): "4"
+      5x (3200x2400): "5"
+      6x (3840x2880): "6"
+  xbased_aspect:
+    group: GRAPHICS
+    prompt: ASPECT RATIO
+    choices:
+      Auto (Default): auto
+      4:3: "4:3"
+      16:9: "16:9"
+      Stretch: stretch
+  xbased_upscale:
+    group: GRAPHICS
+    prompt: UPSCALING
+    choices:
+      Bilinear (Default): bilinear
+      AMD FSR 1: fsr
+      Nearest: nearest
+      Integer: integer
+  xbased_fxaa:
+    group: GRAPHICS
+    prompt: FXAA
+    choices:
+      Off (Default): "0"
+      'On': "1"
+  xbased_vsync:
+    group: GRAPHICS
+    prompt: VSYNC
+    description: Adaptive shows a late frame at once, torn, instead of waiting for the next refresh.
+    choices:
+      On (Default): "1"
+      Adaptive: "2"
+      'Off': "0"
+  xbased_shaders:
+    group: GRAPHICS
+    prompt: SHADER COMPILATION
+    description: How a new shader is drawn while it compiles.
+    choices:
+      Interpreted meanwhile (Default): hybrid
+      Skip its draws: async
+      Wait for it: sync
+  xbased_rumble:
+    group: CONTROLS
+    prompt: RUMBLE
+    choices:
+      On (Default): "1"
+      'Off': "0"
+file_extensions:
+  - iso
+  - xiso
+  - chd
+systems:
+  - xbox

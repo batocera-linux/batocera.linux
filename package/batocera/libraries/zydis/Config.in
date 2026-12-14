@@ -1,0 +1,8 @@
+config BR2_PACKAGE_ZYDIS
+    bool "zydis"
+    select BR2_PACKAGE_ZYCORE_C
+    help
+      Fast and lightweight x86/x86-64 disassembler and code
+      generation library.
+
+      https://github.com/zyantific/zydis

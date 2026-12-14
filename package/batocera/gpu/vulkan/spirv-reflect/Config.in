@@ -1,0 +1,7 @@
+config BR2_PACKAGE_SPIRV_REFLECT
+    bool "spirv-reflect"
+    select BR2_PACKAGE_SPIRV_HEADERS
+    help
+      Lightweight library for reflection on SPIR-V shader bytecode.
+
+      https://github.com/KhronosGroup/SPIRV-Reflect
