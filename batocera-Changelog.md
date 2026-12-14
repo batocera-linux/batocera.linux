@@ -175,6 +175,7 @@
 - SM8550 and SM8650 AYN and AYANEO handhelds no longer poll the CPU temperatures for unused fan trip points
 - Steam exit hotkey closes the game through batocera-steam-exit
 - Support file gathers more information for a wider array of devices
+- TRX (Tomb Raider I, II & III) is only included on x86_64 and Qualcomm boards, as it needs OpenGL 3.3
 - The menu entry to unlock the UI is hidden when kiosk or kid mode is forced from the command line
 - There is now a Graphics Card frontend developer option to choose the GPU for rendering
 - WASM4 supports .zip roms
