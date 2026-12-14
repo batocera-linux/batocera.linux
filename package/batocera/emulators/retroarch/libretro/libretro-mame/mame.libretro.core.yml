@@ -1911,6 +1911,13 @@ systems:
     file_extensions:
       - zip
       - 7z
+    custom_features:
+      coinlimit:
+        group: ADVANCED OPTIONS
+        prompt: COIN LIMIT PLUGIN
+        description: Maximum number of coins per player (or limit × slots for shared-credit boards)
+        preset: sliderauto
+        preset_parameters: 1 100 1
   - name: namco22
     file_extensions:
       - zip
@@ -1967,6 +1974,13 @@ systems:
     file_extensions:
       - 7z
       - zip
+    custom_features:
+      coinlimit:
+        group: ADVANCED OPTIONS
+        prompt: COIN LIMIT PLUGIN
+        description: Maximum number of coins per player (or limit × slots for shared-credit boards)
+        preset: sliderauto
+        preset_parameters: 1 100 1
   - name: oricatmos
     file_extensions:
       - tap

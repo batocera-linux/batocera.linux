@@ -251,8 +251,9 @@ define MAME_INSTALL_TARGET_CMDS
 	cp $(BR2_EXTERNAL_BATOCERA_PATH)/package/batocera/emulators/mame/blank.fmtowns \
 	    $(TARGET_DIR)/usr/share/mame/blank.fmtowns
 
-	# Copy coin drop plugin
+	# Copy coin drop and coin limit plugins
 	cp -R -u $(BR2_EXTERNAL_BATOCERA_PATH)/package/batocera/emulators/mame/coindrop \
+	    $(BR2_EXTERNAL_BATOCERA_PATH)/package/batocera/emulators/mame/coinlimit \
 	    $(TARGET_DIR)/usr/bin/mame/plugins
 
 	# Copy data plugin information
