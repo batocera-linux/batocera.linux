@@ -117,6 +117,7 @@
 - PCSX2 could lose memory card saves when closed during a write
 - PPSSPP exit hotkey did nothing when no controller was connected
 - Qualcomm devices crashed recording 720p video with the hardware encoder
+- Rapture CYPHER controller had no rumble, motion sensors or touchpad on its 2.4 GHz dongle
 - Recordings were lost when the x86 hardware HEVC encoder crashed
 - Restarting EmulationStation from its init script failed on Wayland (labwc)
 - RetroArch 2xScaleHQ shader failed to load
