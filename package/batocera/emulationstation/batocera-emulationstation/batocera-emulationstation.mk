@@ -3,15 +3,15 @@
 # batocera-emulationstation
 #
 ################################################################################
-# Last update: Commits on Dec 14, 2026
-BATOCERA_EMULATIONSTATION_VERSION = f48e49d77888209f7f625ece2092dd7ce78948e0
+# Last update: Commits on Dec 15, 2026
+BATOCERA_EMULATIONSTATION_VERSION = 126dd0e56096291b0422171bd6b1e1238bdeee7b
 BATOCERA_EMULATIONSTATION_SITE = https://github.com/batocera-linux/batocera-emulationstation
 BATOCERA_EMULATIONSTATION_SITE_METHOD = git
 BATOCERA_EMULATIONSTATION_LICENSE = MIT
 BATOCERA_EMULATIONSTATION_GIT_SUBMODULES = YES
 BATOCERA_EMULATIONSTATION_LICENSE = MIT, Apache-2.0, BSD-3-Clause
 BATOCERA_EMULATIONSTATION_DEPENDENCIES = sdl2 sdl2_mixer vlc freetype alsa-lib
-BATOCERA_EMULATIONSTATION_DEPENDENCIES += libcurl rapidjson batocera-es-system host-gettext libfribidi
+BATOCERA_EMULATIONSTATION_DEPENDENCIES += libcurl rapidjson batocera-es-system host-gettext libfribidi zlib
 # install in staging for debugging (gdb)
 BATOCERA_EMULATIONSTATION_INSTALL_STAGING = YES
 BATOCERA_EMULATIONSTATION_INSTALL_IMAGES = YES
