@@ -27,7 +27,7 @@ import sys
 import xml.etree.ElementTree as ET
 from abc import ABC, abstractmethod
 from contextlib import AbstractAsyncContextManager, AbstractContextManager, AsyncExitStack, asynccontextmanager, chdir
-from dataclasses import field
+from dataclasses import field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar, Final, Self, cast
 
@@ -567,6 +567,24 @@ class Emulator(AbstractAsyncContextManager['Emulator', bool | None], ABC):
 
         bezel_ratio = bezel_width / bezel_height
 
+        # on a narrower screen (16:10, 5:3) scale the bezel to the screen height and crop its sides
+        bezel_stretch = self.config.get_bool('bezel_stretch')
+        bezel_fit = (
+            self.guns_borders_size is None
+            and not bezel_stretch
+            and 1.6 <= screen_ratio < bezel_ratio - max_ratio_delta
+            and in_game_ratio < screen_ratio
+        )
+        if bezel_fit:
+            cut = (bezel_width - bezel_height * screen_ratio) / 2
+            bezel_width = round(bezel_height * screen_ratio)
+            bezel_ratio = screen_ratio
+            bezel_info = replace(
+                bezel_info,
+                left=None if bezel_info.left is None else round(bezel_info.left - cut),
+                right=None if bezel_info.right is None else round(bezel_info.right - cut),
+            )
+
         if self.guns_borders_size is None:
             # the screen and bezel ratio must be approximatly the same
             if abs(screen_ratio - bezel_ratio) > max_ratio_delta:
@@ -657,21 +675,24 @@ class Emulator(AbstractAsyncContextManager['Emulator', bool | None], ABC):
                 return None
 
         # if screen and bezel sizes doesn't match, resize
-        # stretch option
-        bezel_stretch = self.config.get_bool('bezel_stretch')
         if bezel_width != self.output_resolution.width or bezel_height != self.output_resolution.height:
             _logger.debug('bezel needs to be resized')
             output_png_file = Path('/tmp/bezel.png')
             try:
-                from .draw.pil import resize_image
+                from .draw.pil import fit_image, resize_image
 
-                resize_image(
-                    overlay_png_path,
-                    output_png_file,
-                    self.output_resolution.width,
-                    self.output_resolution.height,
-                    stretch=bezel_stretch,
-                )
+                if bezel_fit:
+                    fit_image(
+                        overlay_png_path, output_png_file, self.output_resolution.width, self.output_resolution.height
+                    )
+                else:
+                    resize_image(
+                        overlay_png_path,
+                        output_png_file,
+                        self.output_resolution.width,
+                        self.output_resolution.height,
+                        stretch=bezel_stretch,
+                    )
             except Exception as e:
                 _logger.error('failed to resize the image %s', e)
                 return None

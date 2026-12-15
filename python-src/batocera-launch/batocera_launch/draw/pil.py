@@ -110,6 +110,11 @@ def transparent_area(input_path: StrPath, width: int, height: int, /) -> tuple[i
     return round(left * sx), round(top * sy), round((right - left + 1) * sx), round((bottom - top + 1) * sy)
 
 
+def fit_image(input_path: StrPath, output_path: StrPath, width: int, height: int, /) -> None:
+    output_image = ImageOps.fit(Image.open(input_path).convert('RGBA'), (width, height), Image.Resampling.BICUBIC)
+    output_image.save(output_path, mode='RGBA', format='PNG')
+
+
 def pad_image(
     input_png: str | Path,
     output_png: str | Path,

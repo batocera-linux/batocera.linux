@@ -178,7 +178,9 @@ class Pcsx2x6(Emulator):
 
         # Config files
         _configure_reg(self.config_dir)
-        await _configure_ini(self.config_dir, self.config, self.rom, self.controllers, self.guns, self.wheels)
+        await _configure_ini(
+            self.config_dir, self.config, self.rom, self.controllers, self.guns, self.wheels, self.bezel
+        )
         _configure_audio(self.config_dir)
 
         if (dongle_source := self.rom_data_dongle_source) is not None and dongle_source.exists():
@@ -276,6 +278,7 @@ async def _configure_ini(
     controllers: Controllers,
     guns: Guns,
     wheels: DeviceInfoMapping,
+    bezel: str | None,
 ) -> None:
     config_file_name = config_directory / 'inis' / 'PCSX2.ini'
 
@@ -441,8 +444,9 @@ async def _configure_ini(
             pcsx2x6_ini_config.set('EmuCore/GS', 'Adapter', '(Default)')
     pcsx2x6_ini_config.set('EmuCore/GS', 'Renderer', renderer)
 
-    # Ratio
-    pcsx2x6_ini_config.set('EmuCore/GS', 'AspectRatio', config.get('pcsx2x6_ratio', 'Auto 4:3/3:2'))
+    # Ratio: 4:3 under a bezel, Auto widens progressive games to 3:2 behind its sides
+    default_ratio = '4:3' if bezel is not None else 'Auto 4:3/3:2'
+    pcsx2x6_ini_config.set('EmuCore/GS', 'AspectRatio', config.get('pcsx2x6_ratio', default_ratio))
 
     # Vsync
     pcsx2x6_ini_config.set('EmuCore/GS', 'VsyncEnable', config.get('pcsx2x6_vsync', '0'))
