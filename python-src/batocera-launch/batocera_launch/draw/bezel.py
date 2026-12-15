@@ -21,21 +21,24 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from batocera_common.paths import LOGS
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
-    from pathlib import Path
 
     from ..types import Resolution
 
 _logger = logging.getLogger(__name__)
 _LOG_PATH: Final = LOGS / 'bezelOverlay.log'
+# the bezel opening, read by the control center
+_AREA_PATH: Final = Path('/var/run/batocera-bezel.json')
 
 
 @asynccontextmanager
@@ -69,12 +72,31 @@ async def bezel_overlay(bezel: Path | None, resolution: Resolution, /) -> AsyncG
                     _LOG_PATH,
                 )
                 overlay_proc = None
+            else:
+                from .pil import transparent_area
+
+                if (area := transparent_area(bezel, resolution.width, resolution.height)) is not None:
+                    x, y, width, height = area
+                    _AREA_PATH.write_text(
+                        json.dumps(
+                            {
+                                'screenWidth': resolution.width,
+                                'screenHeight': resolution.height,
+                                'x': x,
+                                'y': y,
+                                'width': width,
+                                'height': height,
+                            }
+                        )
+                    )
         except Exception:
             _logger.exception('Could not initialize standalone bezel overlay')
 
     try:
         yield
     finally:
+        _AREA_PATH.unlink(missing_ok=True)
+
         if overlay_proc is not None and overlay_proc.returncode is None:
             _logger.info('Terminating standalone bezel overlay process')
 
