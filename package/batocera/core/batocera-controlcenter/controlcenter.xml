@@ -14,35 +14,35 @@
 	</vgroup>
 
 	<feature name="shortcuts_tabs" display="Quick Access">
-		<tab display="Game" target="Game" align="right" if="${curl http://127.0.0.1:1234/runningGame | jq -r '.systemName' | sed 's/^null$//'}" />
-		<tab display="Save States" target="SaveStates" if="${curl -s http://127.0.0.1:1234/runningGame/savestates | jq -e 'length &gt; 0' &gt;/dev/null &amp;&amp; echo 1}" />
-		<tab display="Achievements" target="Achievements" if="${curl -s http://127.0.0.1:1234/runningGame/achievements/summary | grep -vxF '404 not found'}" />
-		<tab display="Gun" target="Gun" if="${curl -s http://127.0.0.1:1234/runningGame | jq -r '.name' | grep -qE '^null$' || ls /var/run/batocera-overlays/gun_help.png}" />
+		<tab display="Game" target="Game" align="right" if="${es:/runningGame .systemName}" />
+		<tab display="Save States" target="SaveStates" if="${es:/runningGame/savestates}" />
+		<tab display="Achievements" target="Achievements" if="${es:/runningGame/achievements/summary}" />
+		<tab display="Gun" target="Gun" if="${[ -e /var/run/batocera-overlays/gun_help.png ] &amp;&amp; curl -s http://127.0.0.1:1234/runningGame | jq -r '.name // empty'}" />
 		<tab display="System" target="System" align="right" />
 		<tab display="Performance" target="Performance" if="${ls /sys/devices/system/cpu/cpufreq/policy0/scaling_governor}" />
 		<tab display="Monitor" target="Monitor" />
 		<tab display="Outputs" target="Outputs" />
 		<tab display="Capture" target="Record" />
-		<tab display="Music" target="Music" if="${batocera-music get enabled}" />
+		<tab display="Music" target="Music" if="${es:/music .enabled}" />
 	</feature>
 
 	<!-- MUSIC TAB: what ES plays, local files or a streaming service -->
 	<hgroup name="Music" display="Music">
 		<feature>
-			<player display="${batocera-music status}" refresh="1"
+			<player display="${es:/music}" refresh="1"
 				action_previous="batocera-music previous"
 				action_toggle="batocera-music toggle"
 				action_next="batocera-music next"
 				visualiser='${[ "$(batocera-settings-get controlcenter.visualiser)" != "0" ] &amp;&amp; echo true}' />
 		</feature>
-		<feature display="Music Volume" if='${[ -z "$(batocera-music get inGame)" ] &amp;&amp; echo 1}'>
+		<feature display="Music Volume" if="!${es:/music .inGame}">
 			<button display="Music -" action="batocera-music volume -5" updateids="musicvolume" />
-			<progressbar id="musicvolume" display="${batocera-music volume}" min="0" max="100" refresh="2" action_set="batocera-music volume {value}" />
+			<progressbar id="musicvolume" display="${es:/music .volume}" min="0" max="100" refresh="2" action_set="batocera-music volume {value}" />
 			<button display="Music +" action="batocera-music volume +5" updateids="musicvolume" />
 		</feature>
-		<feature display="Music In Games" if="${batocera-music get streamInGames}">
+		<feature display="Music In Games" if="${es:/music .streamInGames}">
 			<button display="In-Game -" action="batocera-music ingamevolume -5" updateids="ingamevolume" />
-			<progressbar id="ingamevolume" display="${batocera-music ingamevolume}" min="0" max="100" refresh="2" action_set="batocera-music ingamevolume {value}" />
+			<progressbar id="ingamevolume" display="${es:/music .ingameVolume}" min="0" max="100" refresh="2" action_set="batocera-music ingamevolume {value}" />
 			<button display="In-Game +" action="batocera-music ingamevolume +5" updateids="ingamevolume" />
 		</feature>
 		<feature display="Source">
@@ -51,18 +51,18 @@
 				action_arg="${batocera-music sources | cut -f 1}"
 				updateids="musicsource"
 				cache="10" />
-			<text id="musicsource" display="${batocera-music get sourceName}" refresh="2" />
+			<text id="musicsource" display="${es:/music .sourceName}" refresh="2" />
 		</feature>
-		<feature display="Playlist" if="${batocera-music get source}">
+		<feature display="Playlist" if="${es:/music .source}">
 			<choice_cmd display="${batocera-music playlists | cut -f 2}"
 				action="batocera-music playlist"
 				action_arg="${batocera-music playlists | cut -f 1}"
 				updateids="musicplaylist"
 				cache="30" />
-			<text id="musicplaylist" display="${batocera-music get context}" refresh="2" />
+			<text id="musicplaylist" display="${es:/music .context}" refresh="2" />
 		</feature>
-		<feature display="Keep Playing In Games" if="${batocera-music get source}">
-			<switch value="${batocera-music ingames}" refresh="2"
+		<feature display="Keep Playing In Games" if="${es:/music .source}">
+			<switch value="${es:/music .streamInGames}" refresh="2"
 				action_on="batocera-music ingames on" action_off="batocera-music ingames off"
 				afterclick="bcc_refresh" />
 		</feature>
@@ -71,8 +71,8 @@
 				action_on="batocera-settings-set controlcenter.visualiser 1" action_off="batocera-settings-set controlcenter.visualiser 0"
 				afterclick="bcc_refresh" />
 		</feature>
-		<feature display="Up Next" if="${batocera-music get source}">
-			<gallery display="${batocera-music queue}" refresh="5" action="batocera-music skipto {id}" />
+		<feature display="Up Next" if="${es:/music .source}">
+			<gallery display="${es:/music/queue}" refresh="5" action="batocera-music skipto {id}" />
 		</feature>
 	</hgroup>
 
@@ -148,8 +148,8 @@
 	<hgroup name="Game" display="Game">
 		<hgroup>
 			<feature>
-				<img display='${IMG=$(curl http://127.0.0.1:1234/runningGame | jq -r ".marquee"); [ -n "$IMG" ] &amp;&amp; [ "$IMG" != "null" ] &amp;&amp; echo http://127.0.0.1:1234$IMG }' height="10%" refresh="3" align="left" id="gamemarquee" />
-				<text display="${curl http://127.0.0.1:1234/runningGame | jq -r '.name' | sed 's/null//'}" align="left" refresh="3" if="!id(gamemarquee)" />
+				<img display="http://127.0.0.1:1234${es:/runningGame .marquee}" if="${es:/runningGame .marquee}" height="10%" refresh="3" align="left" id="gamemarquee" />
+				<text display="${es:/runningGame .name}" align="left" refresh="3" if="!id(gamemarquee)" />
 			</feature>
 			<feature>
                             <text display="${/usr/bin/batocera-controlcenter-play-time}" align="left" refresh="1" id="playtime" />
@@ -158,8 +158,8 @@
 		<vgroup>
 			<feature>
 				<button_confirm display="Quit game" action="hotkeygen --send exit" afterclick="bcc_close" />
-				<doc display="Manual" content='${IMG=$(curl http://127.0.0.1:1234/runningGame | jq -r .manual | sed "s/null//"); [ -n "$IMG" ] &amp;&amp; [ "$IMG" != "null" ] &amp;&amp; echo http://127.0.0.1:1234$IMG}' id="manual" refresh="3"/>
-				<doc display="Map" content='${IMG=$(curl http://127.0.0.1:1234/runningGame | jq -r .map | sed "s/null//"); [ -n "$IMG" ] &amp;&amp; [ "$IMG" != "null" ] &amp;&amp; echo http://127.0.0.1:1234$IMG}' id="map" refresh="3"/>
+				<doc display="Manual" content="http://127.0.0.1:1234${es:/runningGame .manual}" if="${es:/runningGame .manual}" id="manual" refresh="3"/>
+				<doc display="Map" content="http://127.0.0.1:1234${es:/runningGame .map}" if="${es:/runningGame .map}" id="map" refresh="3"/>
 			</feature>
 			<feature>
 				<button display="Save state" action="hotkeygen --send save_state" afterclick="bcc_close" if='${hotkeygen --list | sed "/^#/q" | grep -q "^  save_state-" &amp;&amp; echo 1}' />
@@ -174,9 +174,10 @@
 			</feature>
 		</vgroup>
 		<vgroup>
-                        <img display='${IMG=$(curl http://127.0.0.1:1234/runningGame | jq -r ".thumbnail"); [ -n "$IMG" ] &amp;&amp; [ "$IMG" != "null" ] &amp;&amp; echo http://127.0.0.1:1234$IMG || echo "/usr/share/emulationstation/resources/services/logo-tri.png"}' height="25%" refresh="3" />
-			<qrcode display='${IMG=$(curl http://127.0.0.1:1234/runningGame | jq -r ".cheevosId"); [ -n "$IMG" ] &amp;&amp; [ "$IMG" != "null" ] &amp;&amp; echo https://retroachievements.org/game/$IMG}' height="25%" refresh="2" id="cheevos" bg="#141821" style="card" logo="/usr/share/batocera/controlcenter/resources/ra-icon.png" font="/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf" />
-			<img display="${curl http://127.0.0.1:1234/runningGame | jq -r '.systemName' | sed 's:\(.*\):/usr/share/batocera/controller-overlays/\1.png:'}" height="25%" refresh="5" align="center" />
+                        <img display="http://127.0.0.1:1234${es:/runningGame .thumbnail}" if="${es:/runningGame .thumbnail}" height="25%" refresh="3" id="gamethumbnail" />
+                        <img display="/usr/share/emulationstation/resources/services/logo-tri.png" if="!id(gamethumbnail)" height="25%" />
+			<qrcode display="https://retroachievements.org/game/${es:/runningGame .cheevosId}" if="${es:/runningGame .cheevosId}" height="25%" refresh="2" id="cheevos" bg="#141821" style="card" logo="/usr/share/batocera/controlcenter/resources/ra-icon.png" font="/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf" />
+			<img display="/usr/share/batocera/controller-overlays/${es:/runningGame .systemName}.png" height="25%" refresh="5" align="center" />
 		</vgroup>
 	</hgroup>
 	<!-- the running game's save states, newest first; picking one loads it -->
@@ -185,7 +186,7 @@
 			<button display="Save new state" action="batocera-savestate save" afterclick="bcc_close" if='${hotkeygen --list | sed "/^#/q" | grep -q "^  save_state-" &amp;&amp; echo 1}' />
 		</feature>
 		<feature>
-			<gallery display="${curl -s http://127.0.0.1:1234/runningGame/savestates}" refresh="5"
+			<gallery display="${es:/runningGame/savestates}" refresh="5"
 				action="batocera-savestate load {id}"
 				confirm="Load this state? Progress since it was saved is lost." afterclick="bcc_close" />
 		</feature>
@@ -194,10 +195,10 @@
 	<!-- the running game's RetroAchievements, unlocked first -->
 	<hgroup name="Achievements" display="Achievements">
 		<feature display="Progress">
-			<text display="${curl -s http://127.0.0.1:1234/runningGame/achievements/summary}" refresh="30" />
+			<text display="${es:/runningGame/achievements/summary}" refresh="30" />
 		</feature>
 		<feature>
-			<gallery display="${curl -s http://127.0.0.1:1234/runningGame/achievements}" refresh="30" />
+			<gallery display="${es:/runningGame/achievements}" refresh="30" />
 		</feature>
 	</hgroup>
 
@@ -236,11 +237,11 @@
 		<feature display="Pause game">
 			<switch value='${[ "$(batocera-settings-get controlcenter.pause)" = "1" ] &amp;&amp; echo true}'
 			action_on="batocera-settings-set controlcenter.pause 1" action_off="batocera-settings-set controlcenter.pause 0" refresh="5" align="left"
-			enabled='${curl -s http://127.0.0.1:1234/runningGame | jq -e .name &gt;/dev/null &amp;&amp; echo 1}' disabled_display="No game running"/>
+			enabled="${es:/runningGame .name}" disabled_display="No game running"/>
 		</feature>
 		<feature display="Kill emulator?">
 			<button_confirm display="Kill it!" action="curl http://127.0.0.1:1234/emukill" align="left" afterclick="bcc_close"
-			enabled='${curl -s http://127.0.0.1:1234/runningGame | jq -e .name &gt;/dev/null &amp;&amp; echo 1}' disabled_display="No game running" />
+			enabled="${es:/runningGame .name}" disabled_display="No game running" />
 		</feature>
 		<feature name="Screen" display="Control center screen" if='${[ "$(batocera-resolution listOutputs | wc -l)" -gt 1 ] &amp;&amp; echo 1}'>
 			<choice display="Secondary" action="batocera-settings-set controlcenter.screen secondary" afterclick="bcc_rescreen" />
