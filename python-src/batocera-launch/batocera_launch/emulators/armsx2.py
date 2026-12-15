@@ -411,8 +411,9 @@ class Armsx2(Emulator):
                 pcsx2_ini_config.set('EmuCore/GS', 'Adapter', '(Default)')
         pcsx2_ini_config.set('EmuCore/GS', 'Renderer', renderer)
 
-        # Ratio
-        pcsx2_ini_config.set('EmuCore/GS', 'AspectRatio', self.config.get('armsx2_ratio', 'Auto 4:3/3:2'))
+        # Ratio: 4:3 under a bezel, Auto widens progressive games to 3:2 behind its sides
+        default_ratio = '4:3' if self.bezel is not None else 'Auto 4:3/3:2'
+        pcsx2_ini_config.set('EmuCore/GS', 'AspectRatio', self.config.get('armsx2_ratio', default_ratio))
 
         # Vsync
         pcsx2_ini_config.set('EmuCore/GS', 'VsyncEnable', self.config.get('armsx2_vsync', '0'))
