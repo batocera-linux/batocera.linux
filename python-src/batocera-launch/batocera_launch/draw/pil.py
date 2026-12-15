@@ -83,6 +83,33 @@ def resize_image(
         output_image.save(output_path, mode='RGBA', format='PNG')
 
 
+def transparent_area(input_path: StrPath, width: int, height: int, /) -> tuple[int, int, int, int] | None:
+    # the transparent rectangle around the image centre, scaled to width x height
+    alpha = Image.open(input_path).convert('RGBA').getchannel('A')
+    cx = alpha.width // 2
+    cy = alpha.height // 2
+
+    def clear(x: int, y: int) -> bool:
+        return cast('int', alpha.getpixel((x, y))) <= 128
+
+    if not clear(cx, cy):
+        return None
+
+    left, right, top, bottom = cx, cx, cy, cy
+    while left > 0 and clear(left - 1, cy):
+        left -= 1
+    while right < alpha.width - 1 and clear(right + 1, cy):
+        right += 1
+    while top > 0 and clear(cx, top - 1):
+        top -= 1
+    while bottom < alpha.height - 1 and clear(cx, bottom + 1):
+        bottom += 1
+
+    sx = width / alpha.width
+    sy = height / alpha.height
+    return round(left * sx), round(top * sy), round((right - left + 1) * sx), round((bottom - top + 1) * sy)
+
+
 def pad_image(
     input_png: str | Path,
     output_png: str | Path,
