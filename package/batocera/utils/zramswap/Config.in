@@ -1,4 +1,5 @@
 config BR2_PACKAGE_ZRAMSWAP
         bool "zramswap"
         help
-          Service to enable swap on zram
+          Service to enable swap on zram, started at boot on devices
+          with less than 1.5 GiB of memory
