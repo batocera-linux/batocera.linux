@@ -1,0 +1,12 @@
+config BR2_PACKAGE_MSM_FIRMWARE_LOADER
+	bool "msm-firmware-loader"
+	depends on BR2_TOOLCHAIN_HAS_THREADS # make-dynpart-mappings
+	depends on BR2_USE_MMU # make-dynpart-mappings
+	depends on !BR2_STATIC_LIBS # make-dynpart-mappings
+	select BR2_PACKAGE_MAKE_DYNPART_MAPPINGS
+	help
+	  Serves a Qualcomm device's own firmware (DSPs, GPU, Wi-Fi,
+	  Bluetooth, amplifiers) from its Android partitions at boot,
+	  so the image doesn't have to ship it.
+
+	  https://gitlab.nura.eco/nura/msm-firmware-loader

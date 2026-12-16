@@ -1,0 +1,156 @@
+From: spycat88 <spycat88@users.noreply.github.com>
+Subject: [PATCH] Input: himax_hx83112b - follow the panel
+
+An in-cell (TDDI) HX83112A is powered with its panel. While the panel
+is off its interrupt line sits low and every read is NAKed, so the
+level-low interrupt storms ("Failed to read input event: -6" hundreds
+of times, then "irq 240: nobody cared" and the IRQ disabled for good).
+
+With a "panel" phandle the driver now follows that panel: the
+interrupt starts masked, is unmasked once the panel is enabled, and is
+masked again (and any touches released) before the panel is disabled.
+Each later enable resets the touch side, as probe does. Without a
+"panel" property nothing changes.
+
+retroforge: not posted. For the Retroid Pocket Duo Lite Plus's top
+touch (HW 2026-12-13: the storm at every panel-off and suspend).
+---
+  drivers/input/touchscreen/Kconfig          |  1 +
+  drivers/input/touchscreen/himax_hx83112b.c | 84 +++++++++++++++++++++++++++++-
+  2 files changed, 84 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/input/touchscreen/Kconfig b/drivers/input/touchscreen/Kconfig
+index 799153737..efdef2147 100644
+--- a/drivers/input/touchscreen/Kconfig
++++ b/drivers/input/touchscreen/Kconfig
+@@ -1434,6 +1434,7 @@ config TOUCHSCREEN_ZINITIX
+ config TOUCHSCREEN_HIMAX_HX83112B
+ 	tristate "Himax hx83112b touchscreen driver"
+ 	depends on I2C
++	depends on DRM || !DRM
+ 	select REGMAP_I2C
+ 	help
+ 	  Say Y here to enable support for Himax hx83112b touchscreens.
+diff --git a/drivers/input/touchscreen/himax_hx83112b.c b/drivers/input/touchscreen/himax_hx83112b.c
+index a93ce8460..2a970f365 100644
+--- a/drivers/input/touchscreen/himax_hx83112b.c
++++ b/drivers/input/touchscreen/himax_hx83112b.c
+@@ -21,8 +21,11 @@
+ #include <linux/input/touchscreen.h>
+ #include <linux/interrupt.h>
+ #include <linux/kernel.h>
++#include <linux/mutex.h>
+ #include <linux/regmap.h>
+ 
++#include <drm/drm_panel.h>
++
+ #define HIMAX_MAX_POINTS		10
+ 
+ #define HIMAX_AHB_ADDR_BYTE_0			0x00
+@@ -73,6 +76,10 @@ struct himax_ts_data {
+ 	struct i2c_client *client;
+ 	struct regmap *regmap;
+ 	struct touchscreen_properties props;
++	struct drm_panel_follower panel_follower;
++	struct mutex panel_lock;	/* irq_masked, panel_started */
++	bool irq_masked;
++	bool panel_started;
+ };
+ 
+ static const struct regmap_config himax_regmap_config = {
+@@ -323,6 +330,67 @@ static irqreturn_t himax_irq_handler(int irq, void *dev_id)
+ 	return IRQ_HANDLED;
+ }
+ 
++static void himax_release_all(struct himax_ts_data *ts)
++{
++	int i;
++
++	for (i = 0; i < HIMAX_MAX_POINTS; i++) {
++		input_mt_slot(ts->input_dev, i);
++		input_mt_report_slot_inactive(ts->input_dev);
++	}
++	input_mt_sync_frame(ts->input_dev);
++	input_sync(ts->input_dev);
++}
++
++/*
++ * An in-cell (TDDI) controller is powered with its panel: while the panel is
++ * off its interrupt line sits low and every read is NAKed, a level-low
++ * interrupt storm. Mask the interrupt from before the panel goes off until
++ * it is back, and reset the touch side once the panel has been initialised
++ * again.
++ */
++static int himax_panel_enabled(struct drm_panel_follower *follower)
++{
++	struct himax_ts_data *ts = container_of(follower, struct himax_ts_data,
++						panel_follower);
++
++	mutex_lock(&ts->panel_lock);
++	/* the first call comes from probe, which has just reset the chip */
++	if (ts->panel_started)
++		himax_reset(ts);
++	ts->panel_started = true;
++	if (ts->irq_masked) {
++		ts->irq_masked = false;
++		enable_irq(ts->client->irq);
++	}
++	mutex_unlock(&ts->panel_lock);
++
++	return 0;
++}
++
++static int himax_panel_disabling(struct drm_panel_follower *follower)
++{
++	struct himax_ts_data *ts = container_of(follower, struct himax_ts_data,
++						panel_follower);
++
++	mutex_lock(&ts->panel_lock);
++	if (!ts->irq_masked) {
++		ts->irq_masked = true;
++		disable_irq(ts->client->irq);
++		/* no lift will be read until the panel is back */
++		himax_release_all(ts);
++	}
++	ts->panel_started = true;
++	mutex_unlock(&ts->panel_lock);
++
++	return 0;
++}
++
++static const struct drm_panel_follower_funcs himax_panel_follower_funcs = {
++	.panel_enabled = himax_panel_enabled,
++	.panel_disabling = himax_panel_disabling,
++};
++
+ static int himax_probe(struct i2c_client *client)
+ {
+ 	int error;
+@@ -368,12 +436,26 @@ static int himax_probe(struct i2c_client *client)
+ 	if (error)
+ 		return error;
+ 
++	mutex_init(&ts->panel_lock);
++
++	/* A panel follower starts masked; the panel's enable unmasks it */
++	ts->irq_masked = drm_is_panel_follower(dev);
+ 	error = devm_request_threaded_irq(dev, client->irq, NULL,
+-					  himax_irq_handler, IRQF_ONESHOT,
++					  himax_irq_handler,
++					  IRQF_ONESHOT |
++					  (ts->irq_masked ? IRQF_NO_AUTOEN : 0),
+ 					  client->name, ts);
+ 	if (error)
+ 		return error;
+ 
++	if (drm_is_panel_follower(dev)) {
++		ts->panel_follower.funcs = &himax_panel_follower_funcs;
++		error = devm_drm_panel_add_follower(dev, &ts->panel_follower);
++		if (error)
++			return dev_err_probe(dev, error,
++					     "Failed to follow panel\n");
++	}
++
+ 	return 0;
+ }
+ 

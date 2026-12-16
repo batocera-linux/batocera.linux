@@ -1,0 +1,53 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Date: Fri, 18 Dec 2026 00:00:00 +0000
+Subject: [PATCH] drm/msm/dpu: linear scanout only on Eliza
+
+On the Retroid Pocket Duo every UBWC buffer the Adreno 722 renders
+shows as block garbage on both panels. The display decodes buffers the
+stock Android driver rendered correctly, but under msm the GPU writes
+a UBWC variant that neither the display nor the GPU itself can read
+from stock buffers, and the cause on the GPU side is not found yet.
+Don't offer DRM_FORMAT_MOD_QCOM_COMPRESSED on Eliza's planes; clients
+keep UBWC.
+---
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.h
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.h
+@@ -287,6 +287,8 @@
+  *                     reserves one for every DSI display on this chip
+  * @has_qactive_override  UIDLE has the QACTIVE_HF override, which Qualcomm's
+  *                     SDE forces on before the AXI halt and MDSS power-off
++ * @no_ubwc_scanout    planes fetch linear buffers only, the GPU's UBWC output
++ *                     does not decode correctly on this chip's display
+  * @max_linewidth      max linewidth for sspp
+  * @max_linewidth_scaling  max linewidth for a scaled sspp fetch, 0 if same
+  * @pixel_ram_size     size of latency hiding and de-tiling buffer in bytes
+@@ -303,6 +305,7 @@
+ 	bool single_lm_to_mixer_width;
+ 	bool dspp_for_dsi;
+ 	bool has_qactive_override;
++	bool no_ubwc_scanout;
+ 	/* SSPP limits */
+ 	u32 max_linewidth;
+ 	u32 max_linewidth_scaling;
+--- a/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_12_4_eliza.h
++++ b/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_12_4_eliza.h
+@@ -13,6 +13,7 @@
+ 	.has_qactive_override = true,
+ 	.single_lm_to_mixer_width = true,
+ 	.dspp_for_dsi = true,
++	.no_ubwc_scanout = true,
+ 	.max_linewidth = 8192,
+ 	.pixel_ram_size = DEFAULT_PIXEL_RAM_SIZE,
+ };
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
+@@ -1871,7 +1871,8 @@
+ 		uint32_t format, uint64_t modifier)
+ {
+ 	struct dpu_kms *dpu_kms = _dpu_plane_get_kms(plane);
+-	bool has_no_ubwc = (dpu_kms->mdss->ubwc_enc_version == 0);
++	bool has_no_ubwc = (dpu_kms->mdss->ubwc_enc_version == 0) ||
++			   dpu_kms->catalog->caps->no_ubwc_scanout;
+ 
+ 	if (modifier == DRM_FORMAT_MOD_LINEAR)
+ 		return true;

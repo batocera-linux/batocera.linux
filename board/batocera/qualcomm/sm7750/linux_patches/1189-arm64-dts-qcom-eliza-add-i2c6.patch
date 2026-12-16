@@ -1,0 +1,74 @@
+From: Teguh Sobirin <teguh@sobir.in>
+Subject: [PATCH] arm64: dts: qcom: eliza: add I2C6 on QUP1 SE6
+
+retroforge: community, Teguh Sobirin's RetroidPocket/linux aaa9c19f21f7, via
+armada-os/armada 1b91794 1164.
+---
+ arch/arm64/boot/dts/qcom/eliza.dtsi | 47 +++++++++++++++++++++++++++++++++++++
+ 1 file changed, 47 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/eliza.dtsi b/arch/arm64/boot/dts/qcom/eliza.dtsi
+index 7fbd410fa..b862b21e7 100644
+--- a/arch/arm64/boot/dts/qcom/eliza.dtsi
++++ b/arch/arm64/boot/dts/qcom/eliza.dtsi
+@@ -1621,6 +1621,39 @@ &clk_virt SLAVE_QUP_CORE_1 QCOM_ICC_TAG_ALWAYS>,
+ 				status = "disabled";
+ 			};
+ 
++			i2c6: i2c@a98000 {
++				compatible = "qcom,geni-i2c";
++				reg = <0x0 0x00a98000 0x0 0x4000>;
++
++				interrupts = <GIC_SPI 363 IRQ_TYPE_LEVEL_HIGH>;
++
++				clocks = <&gcc GCC_QUPV3_WRAP1_S6_CLK>;
++				clock-names = "se";
++
++				interconnects = <&clk_virt MASTER_QUP_CORE_1 QCOM_ICC_TAG_ALWAYS
++						 &clk_virt SLAVE_QUP_CORE_1 QCOM_ICC_TAG_ALWAYS>,
++						<&gem_noc MASTER_APPSS_PROC QCOM_ICC_TAG_ACTIVE_ONLY
++						 &config_noc SLAVE_QUP_1 QCOM_ICC_TAG_ACTIVE_ONLY>,
++						<&aggre1_noc MASTER_QUP_1 QCOM_ICC_TAG_ALWAYS
++						 &mc_virt SLAVE_EBI1 QCOM_ICC_TAG_ALWAYS>;
++				interconnect-names = "qup-core",
++						     "qup-config",
++						     "qup-memory";
++
++				dmas = <&gpi_dma1 0 6 QCOM_GPI_I2C>,
++				       <&gpi_dma1 1 6 QCOM_GPI_I2C>;
++				dma-names = "tx",
++					    "rx";
++
++				pinctrl-0 = <&qup_i2c6_data>, <&qup_i2c6_clk>;
++				pinctrl-names = "default";
++
++				#address-cells = <1>;
++				#size-cells = <0>;
++
++				status = "disabled";
++			};
++
+ 			uart6: serial@a98000 {
+ 				compatible = "qcom,geni-uart";
+ 				reg = <0x0 0x00a98000 0x0 0x4000>;
+@@ -3346,6 +3379,20 @@ qup_uart6_default: qup-uart6-default-state {
+ 				bias-pull-up;
+ 			};
+ 
++			qup_i2c6_data: qup-i2c6-data-state {
++				pins = "gpio40";
++				function = "qup1_se6";
++				drive-strength = <2>;
++				bias-pull-up;
++			};
++
++			qup_i2c6_clk: qup-i2c6-clk-state {
++				pins = "gpio42";
++				function = "qup1_se6_l1_mira";
++				drive-strength = <2>;
++				bias-pull-up;
++			};
++
+ 			qup_uart6_cts_rts: qup-uart6-cts-rts-state {
+ 				/* CTS, RTS */
+ 				pins = "gpio40", "gpio42";

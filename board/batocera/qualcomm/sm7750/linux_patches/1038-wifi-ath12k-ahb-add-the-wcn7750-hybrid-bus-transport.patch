@@ -1,0 +1,1190 @@
+From: Teguh Sobirin <teguh@sobir.in>
+Subject: [PATCH] wifi: ath12k: ahb: add the WCN7750 hybrid-bus transport
+
+retroforge: community, Teguh Sobirin's RetroidPocket/linux (branch
+retroidpocket/v7.3) plus armada's own 1160 and 1161, squashed, via
+armada-os/armada 1b91794 1159-1161 (armada's backport to 7.2), rewritten
+onto 7.3's ahb.c (descriptor table, multi-UserPD, the
+ath12k_rproc_info_lock): the WCN7750 entry probes through the hybrid
+bus branch (vregs, PDC, MSI, rproc subdev, PCI-style IRQs); the
+existing IPQ path is unchanged.
+
+  69b93ff4671e (1159) ahb: add the WCN7750 hybrid-bus transport
+  armada 1160 (Armada) unwind WCN7750 probe failures
+  armada 1161 (Armada) dt-bindings: net: wireless: describe WCN7750 resources
+
+7.3.8 bump (2026-12-06): stable 7.3.6 gave ahb.c its own NAPI teardown
+(ath12k_ahb_free_ext_napi(), called on an arch_init failure and in
+free_resources). On the hybrid bus the NAPIs are the PCI IRQ code's and
+ath12k_pci_free_irq() frees them, so both callers skip it there: a second
+free would reach free_netdev(NULL) on unbind.
+---
+ .../bindings/net/wireless/qcom,wcn7750-wifi.yaml   | 117 +++
+ drivers/net/wireless/ath/ath12k/ahb.c              | 808 ++++++++++++++++++++-
+ drivers/net/wireless/ath/ath12k/ahb.h              |  26 +
+ drivers/net/wireless/ath/ath12k/wifi7/ahb.c        |  13 +
+ drivers/net/wireless/ath/ath12k/wifi7/core.h       |   3 +
+ drivers/net/wireless/ath/ath12k/wifi7/pci.c        |   2 +-
+ 6 files changed, 945 insertions(+), 24 deletions(-)
+
+diff --git a/Documentation/devicetree/bindings/net/wireless/qcom,wcn7750-wifi.yaml b/Documentation/devicetree/bindings/net/wireless/qcom,wcn7750-wifi.yaml
+new file mode 100644
+index 0000000..f258480
+--- /dev/null
++++ b/Documentation/devicetree/bindings/net/wireless/qcom,wcn7750-wifi.yaml
+@@ -0,0 +1,117 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/net/wireless/qcom,wcn7750-wifi.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: Qualcomm WCN7750 integrated WLAN
++
++maintainers:
++  - Armada <armada@armada.dev>
++
++description:
++  WLAN firmware runs on WPSS. The host uses platform MSI interrupts and a
++  firmware-reported register window through the internal PCIe link.
++
++properties:
++  compatible:
++    const: qcom,wcn7750-wifi
++
++  reg:
++    maxItems: 1
++    description: MSI target address
++
++  reg-names:
++    const: msi_addr
++
++  interrupts:
++    minItems: 28
++    maxItems: 32
++
++  iommus:
++    maxItems: 1
++
++  dma-coherent: true
++
++  interconnects:
++    maxItems: 1
++
++  interconnect-names:
++    const: pcie-mem
++
++  memory-region:
++    items:
++      - description: Reserved IOVA ranges surrounding the DMA aperture
++      - description: WLAN firmware MSA reservation
++
++  memory-region-names:
++    items:
++      - const: iova-partition
++      - const: msa
++
++  wlan-en-gpios:
++    maxItems: 1
++    description: WLAN enable signal
++
++  qcom,rproc:
++    $ref: /schemas/types.yaml#/definitions/phandle
++    description: WPSS remote processor
++
++  qcom,gpio-info:
++    $ref: /schemas/types.yaml#/definitions/uint32-array
++    minItems: 1
++    maxItems: 20
++    description: Firmware GPIO table sent in the QMI host-capability request
++
++  qcom,qmp:
++    $ref: /schemas/types.yaml#/definitions/phandle
++    description: AOSS QMP provider for WLAN PDC programming
++
++  qcom,pdc-init-table:
++    $ref: /schemas/types.yaml#/definitions/string-array
++    description: AOSS messages configuring autonomous WLAN regulator requests
++
++  qcom,smem-states:
++    $ref: /schemas/types.yaml#/definitions/phandle-array
++    maxItems: 1
++    description: Endpoint power-save state
++
++  qcom,smem-state-names:
++    description: Endpoint power-save state name
++    const: wlan-ep-powersave-smp2p-out
++
++  vdd-cx-mx-supply:
++    description: WLAN CX/MX supply
++
++  vdd-1.8-xo-supply:
++    description: WLAN oscillator supply
++
++  vdd-1.3-rfa-supply:
++    description: WLAN RF analog supply
++
++  vdd-1.8-io-supply:
++    description: WLAN I/O supply
++
++required:
++  - compatible
++  - reg
++  - reg-names
++  - interrupts
++  - iommus
++  - interconnects
++  - interconnect-names
++  - memory-region
++  - memory-region-names
++  - wlan-en-gpios
++  - qcom,rproc
++  - qcom,gpio-info
++  - qcom,qmp
++  - qcom,pdc-init-table
++  - qcom,smem-states
++  - qcom,smem-state-names
++  - vdd-cx-mx-supply
++  - vdd-1.8-xo-supply
++  - vdd-1.3-rfa-supply
++  - vdd-1.8-io-supply
++
++additionalProperties: false
+diff --git a/drivers/net/wireless/ath/ath12k/ahb.c b/drivers/net/wireless/ath/ath12k/ahb.c
+index 77dbf79..6a922ad 100644
+--- a/drivers/net/wireless/ath/ath12k/ahb.c
++++ b/drivers/net/wireless/ath/ath12k/ahb.c
+@@ -13,9 +13,15 @@
+ #include <linux/soc/qcom/mdt_loader.h>
+ #include <linux/soc/qcom/smem_state.h>
+ #include <linux/of_reserved_mem.h>
++#include <linux/irq.h>
++#include <linux/of_address.h>
++#include <linux/bitfield.h>
++#include <linux/soc/qcom/qcom_aoss.h>
+ #include "ahb.h"
+ #include "debug.h"
++#include "ce.h"
+ #include "hif.h"
++#include "pci.h"
+ 
+ #define ATH12K_IRQ_CE0_OFFSET 4
+ #define ATH12K_UPD_IRQ_WRD_LEN  18
+@@ -763,6 +769,690 @@ const struct ath12k_hif_ops ath12k_ahb_hif_ops = {
+ };
+ EXPORT_SYMBOL(ath12k_ahb_hif_ops);
+ 
++/* WCN7750: WLAN Q6 on the WPSS remoteproc, MSI as GIC SPIs, register BAR
++ * reported over QMI. Reuses the PCI CE/DP IRQ and window helpers.
++ *
++ * Rails from the reference qcom,vdd-*-config; shared with Bluetooth.
++ */
++static const struct {
++	const char *name;
++	int min_uv;
++	int max_uv;
++} ath12k_ahb_wcn7750_vreg[] = {
++	{ "vdd-cx-mx",	 880000, 1040000 },
++	{ "vdd-1.8-xo",	1856000, 2040000 },
++	{ "vdd-1.3-rfa", 1256000, 1408000 },
++	{ "vdd-1.8-io",	1800000, 1800000 },
++};
++
++/* host_cap ddr_range: the IOVA hole between the iommu-addresses
++ * reservations, and the MSA carveout.
++ */
++static void ath12k_ahb_wcn_parse_host_ddr_ranges(struct ath12k_base *ab)
++{
++	struct device_node *np = ab->dev->of_node;
++	struct of_phandle_iterator it;
++	struct resource res;
++	int err;
++
++	if (!of_reserved_mem_region_to_resource_byname(np, "msa", &res)) {
++		ab->host_ddr_msa_start = res.start;
++		ab->host_ddr_msa_size = resource_size(&res);
++	} else {
++		ath12k_warn(ab, "no \"msa\" memory-region, firmware will not be told about MSA\n");
++	}
++
++	of_for_each_phandle(&it, err, np, "memory-region", NULL, 0) {
++		phys_addr_t resv_start[2] = {};
++		const __be32 *maps, *end;
++		size_t resv_len[2] = {};
++		int nr = 0, size;
++
++		maps = of_get_property(it.node, "iommu-addresses", &size);
++		if (!maps)
++			continue;
++
++		end = maps + size / sizeof(__be32);
++		while (maps < end && nr < 2) {
++			struct device_node *target;
++
++			target = of_find_node_by_phandle(be32_to_cpup(maps++));
++			of_node_put(target);
++			if (target != np)
++				break;
++
++			maps = of_translate_dma_region(np, maps,
++						       &resv_start[nr],
++						       &resv_len[nr]);
++			if (!maps)
++				break;
++			nr++;
++		}
++
++		/* below the window, then above it */
++		if (nr != 2 || resv_start[0] != 0 ||
++		    resv_start[1] <= resv_start[0] + resv_len[0]) {
++			ath12k_warn(ab, "unexpected iommu-addresses layout in %pOF\n",
++				    it.node);
++			continue;
++		}
++
++		ab->host_ddr_iova_start = resv_start[0] + resv_len[0];
++		ab->host_ddr_iova_size = resv_start[1] - ab->host_ddr_iova_start;
++		of_node_put(it.node);
++		return;
++	}
++
++	ath12k_warn(ab, "no iommu-addresses reservations, firmware will not be told about the IOVA window\n");
++}
++
++static int ath12k_ahb_wcn_get_vregs(struct ath12k_base *ab)
++{
++	struct ath12k_ahb *ab_ahb = ath12k_ab_to_ahb(ab);
++	int i, ret;
++
++	ab_ahb->num_vregs = ARRAY_SIZE(ath12k_ahb_wcn7750_vreg);
++	ab_ahb->vregs = devm_kcalloc(ab->dev, ab_ahb->num_vregs,
++				     sizeof(*ab_ahb->vregs), GFP_KERNEL);
++	if (!ab_ahb->vregs)
++		return -ENOMEM;
++
++	for (i = 0; i < ab_ahb->num_vregs; i++)
++		ab_ahb->vregs[i].supply = ath12k_ahb_wcn7750_vreg[i].name;
++
++	ret = devm_regulator_bulk_get(ab->dev, ab_ahb->num_vregs, ab_ahb->vregs);
++	if (ret)
++		return dev_err_probe(ab->dev, ret, "failed to get WLAN supplies\n");
++
++	/* WLAN_EN releases the companion die from reset. */
++	ab_ahb->wlan_en_gpio = devm_gpiod_get_optional(ab->dev, "wlan-en",
++						       GPIOD_OUT_LOW);
++	if (IS_ERR(ab_ahb->wlan_en_gpio))
++		return dev_err_probe(ab->dev, PTR_ERR(ab_ahb->wlan_en_gpio),
++				     "failed to get wlan-en GPIO\n");
++
++	if (!ab_ahb->wlan_en_gpio)
++		ath12k_warn(ab, "no wlan-en GPIO: companion die may stay in reset\n");
++
++	/* PCIe->DDR path the die's BHI fetch and DMA use. */
++	ab_ahb->icc_mem = devm_of_icc_get(ab->dev, "pcie-mem");
++	if (IS_ERR(ab_ahb->icc_mem))
++		return dev_err_probe(ab->dev, PTR_ERR(ab_ahb->icc_mem),
++				     "failed to get pcie-mem interconnect\n");
++
++	if (!ab_ahb->icc_mem)
++		ath12k_warn(ab, "no pcie-mem interconnect path\n");
++
++	return 0;
++}
++
++static int ath12k_ahb_wcn_vregs_on(struct ath12k_base *ab)
++{
++	struct ath12k_ahb *ab_ahb = ath12k_ab_to_ahb(ab);
++	int i, ret;
++
++	for (i = 0; i < ab_ahb->num_vregs; i++) {
++		ret = regulator_set_voltage(ab_ahb->vregs[i].consumer,
++					    ath12k_ahb_wcn7750_vreg[i].min_uv,
++					    ath12k_ahb_wcn7750_vreg[i].max_uv);
++		if (ret) {
++			ath12k_err(ab, "failed to set %s to %d-%duV: %d\n",
++				   ath12k_ahb_wcn7750_vreg[i].name,
++				   ath12k_ahb_wcn7750_vreg[i].min_uv,
++				   ath12k_ahb_wcn7750_vreg[i].max_uv, ret);
++			return ret;
++		}
++	}
++
++	ret = regulator_bulk_enable(ab_ahb->num_vregs, ab_ahb->vregs);
++	if (ret) {
++		ath12k_err(ab, "failed to enable WLAN supplies: %d\n", ret);
++		return ret;
++	}
++
++	return 0;
++}
++
++static void ath12k_ahb_wcn_vregs_off(struct ath12k_base *ab)
++{
++	struct ath12k_ahb *ab_ahb = ath12k_ab_to_ahb(ab);
++
++	regulator_bulk_disable(ab_ahb->num_vregs, ab_ahb->vregs);
++}
++
++static const struct ath12k_msi_config ath12k_ahb_msi_config_wcn7750 = {
++	.total_vectors = 28,
++	.total_users = 2,
++	.users = (struct ath12k_msi_user[]) {
++		{ .name = "CE", .num_vectors = 10, .base_vector = 0 },
++		{ .name = "DP", .num_vectors = 18, .base_vector = 10 },
++	},
++};
++
++/* Same four-region BAR remap as the PCI parts: 0x80000 dynamic window,
++ * 0x100000 static CE window, 0x180000 static UMAC window, window register
++ * at 0x3278.
++ */
++#define ATH12K_AHB_WCN_WINDOW_REG_ADDRESS	0x3278
++#define ATH12K_AHB_WCN_WINDOW_ENABLE_BIT	0x40000000
++#define ATH12K_AHB_WCN_WINDOW_VALUE_MASK	GENMASK(24, 19)
++#define ATH12K_AHB_WCN_WINDOW_STATIC_MASK	GENMASK(31, 6)
++
++/* Re-armed on every bring-up: the target resets the window register on restart. */
++static void ath12k_ahb_wcn_cfg_static_window(struct ath12k_base *ab)
++{
++	struct ath12k_ahb *ab_ahb = ath12k_ab_to_ahb(ab);
++	u32 umac_window, ce_window, window;
++
++	if (!ab->mem)
++		return;
++
++	umac_window = u32_get_bits(ab->reg_base->umac_base,
++				   ATH12K_AHB_WCN_WINDOW_VALUE_MASK);
++	ce_window = u32_get_bits(ab->reg_base->ce_reg_base,
++				 ATH12K_AHB_WCN_WINDOW_VALUE_MASK);
++	window = (umac_window << 12) | (ce_window << 6);
++
++	/* the datapath may be selecting dynamic windows concurrently */
++	spin_lock_bh(&ab_ahb->window_lock);
++	ab_ahb->register_window = window;
++
++	iowrite32(ATH12K_AHB_WCN_WINDOW_ENABLE_BIT | window,
++		  ab->mem + ATH12K_AHB_WCN_WINDOW_REG_ADDRESS);
++	ioread32(ab->mem + ATH12K_AHB_WCN_WINDOW_REG_ADDRESS);
++	spin_unlock_bh(&ab_ahb->window_lock);
++
++	ath12k_dbg(ab, ATH12K_DBG_BOOT, "static register windows set to 0x%08x\n",
++		   window);
++}
++
++static void ath12k_ahb_wcn_select_window(struct ath12k_base *ab, u32 offset)
++{
++	struct ath12k_ahb *ab_ahb = ath12k_ab_to_ahb(ab);
++	u32 window = u32_get_bits(offset, ATH12K_AHB_WCN_WINDOW_VALUE_MASK);
++
++	lockdep_assert_held(&ab_ahb->window_lock);
++
++	/* Keep the static window configuration, change only the dynamic one. */
++	window |= ab_ahb->register_window & ATH12K_AHB_WCN_WINDOW_STATIC_MASK;
++
++	if (window != ab_ahb->register_window) {
++		iowrite32(ATH12K_AHB_WCN_WINDOW_ENABLE_BIT | window,
++			  ab->mem + ATH12K_AHB_WCN_WINDOW_REG_ADDRESS);
++		ioread32(ab->mem + ATH12K_AHB_WCN_WINDOW_REG_ADDRESS);
++		ab_ahb->register_window = window;
++	}
++}
++
++static u32 ath12k_ahb_wcn_get_window_start(struct ath12k_base *ab, u32 offset)
++{
++	if ((offset ^ ab->reg_base->umac_base) < ATH12K_PCI_WINDOW_RANGE_MASK)
++		return 3 * ATH12K_PCI_WINDOW_START;
++
++	if ((offset ^ ab->reg_base->ce_reg_base) < ATH12K_PCI_WINDOW_RANGE_MASK)
++		return 2 * ATH12K_PCI_WINDOW_START;
++
++	return ATH12K_PCI_WINDOW_START;
++}
++
++static u32 ath12k_ahb_wcn_read32(struct ath12k_base *ab, u32 offset)
++{
++	struct ath12k_ahb *ab_ahb = ath12k_ab_to_ahb(ab);
++	u32 window_start, val;
++
++	if (offset < ATH12K_PCI_WINDOW_START)
++		return ioread32(ab->mem + offset);
++
++	window_start = ath12k_ahb_wcn_get_window_start(ab, offset);
++
++	if (window_start != ATH12K_PCI_WINDOW_START)
++		return ioread32(ab->mem + window_start +
++				(offset & ATH12K_PCI_WINDOW_RANGE_MASK));
++
++	spin_lock_bh(&ab_ahb->window_lock);
++	ath12k_ahb_wcn_select_window(ab, offset);
++	val = ioread32(ab->mem + window_start +
++		       (offset & ATH12K_PCI_WINDOW_RANGE_MASK));
++	spin_unlock_bh(&ab_ahb->window_lock);
++
++	return val;
++}
++
++static void ath12k_ahb_wcn_write32(struct ath12k_base *ab, u32 offset, u32 value)
++{
++	struct ath12k_ahb *ab_ahb = ath12k_ab_to_ahb(ab);
++	u32 window_start;
++
++	if (offset < ATH12K_PCI_WINDOW_START) {
++		iowrite32(value, ab->mem + offset);
++		return;
++	}
++
++	window_start = ath12k_ahb_wcn_get_window_start(ab, offset);
++
++	if (window_start != ATH12K_PCI_WINDOW_START) {
++		iowrite32(value, ab->mem + window_start +
++			  (offset & ATH12K_PCI_WINDOW_RANGE_MASK));
++		return;
++	}
++
++	spin_lock_bh(&ab_ahb->window_lock);
++	ath12k_ahb_wcn_select_window(ab, offset);
++	iowrite32(value, ab->mem + window_start +
++		  (offset & ATH12K_PCI_WINDOW_RANGE_MASK));
++	spin_unlock_bh(&ab_ahb->window_lock);
++}
++
++static void ath12k_ahb_wcn_get_msi_address(struct ath12k_base *ab,
++					   u32 *msi_addr_lo, u32 *msi_addr_hi)
++{
++	struct ath12k_ahb *ab_ahb = ath12k_ab_to_ahb(ab);
++
++	*msi_addr_lo = ab_ahb->msi_addr_lo;
++	*msi_addr_hi = ab_ahb->msi_addr_hi;
++}
++
++/* icnss2 layout: sequence number in the upper half, message id below */
++static void ath12k_ahb_wcn_send_smp2p(struct ath12k_base *ab,
++				      struct qcom_smem_state *state,
++				      enum ath12k_ahb_smp2p_msg_id msg_id)
++{
++	struct ath12k_ahb *ab_ahb = ath12k_ab_to_ahb(ab);
++	u32 value;
++	int ret;
++
++	if (!state)
++		return;
++
++	value = u32_encode_bits(ab_ahb->smp2p_seq++, ATH12K_AHB_SMP2P_SMEM_SEQ_NO) |
++		u32_encode_bits(msg_id, ATH12K_AHB_SMP2P_SMEM_MSG);
++
++	ret = qcom_smem_state_update_bits(state,
++					  ATH12K_AHB_SMP2P_SMEM_VALUE_MASK,
++					  value);
++	if (ret)
++		ath12k_warn(ab, "failed to send smp2p msg %u: %d\n", msg_id, ret);
++	else
++		ath12k_dbg(ab, ATH12K_DBG_AHB, "smp2p msg %u value 0x%08x\n",
++			   msg_id, value);
++}
++
++#define ATH12K_AHB_WCN_CE_IRQ_MAX_DEPTH	8
++
++/* Unmask from the real irq state; the flag can be stale after a restart. */
++static void ath12k_ahb_wcn_ce_irqs_force_enable(struct ath12k_base *ab)
++{
++	struct irq_data *d;
++	int i, irq, depth;
++
++	for (i = 0; i < ab->hw_params->ce_count; i++) {
++		if (ath12k_ce_get_attr_flags(ab, i) & CE_ATTR_DIS_INTR)
++			continue;
++
++		irq = ab->irq_num[ATH12K_PCI_IRQ_CE0_OFFSET + i];
++		d = irq > 0 ? irq_get_irq_data(irq) : NULL;
++		if (!d)
++			continue;
++
++		for (depth = 0; irqd_irq_disabled(d); depth++) {
++			if (depth >= ATH12K_AHB_WCN_CE_IRQ_MAX_DEPTH) {
++				ath12k_warn(ab, "ce%d irq %d still masked after %d enables\n",
++					    i, irq, depth);
++				break;
++			}
++			enable_irq(irq);
++		}
++	}
++
++	set_bit(ATH12K_FLAG_CE_IRQ_ENABLED, &ab->dev_flags);
++}
++
++/* The only message the firmware accepts while down. */
++static void ath12k_ahb_wcn_reset_smp2p(struct ath12k_base *ab,
++				       struct qcom_smem_state *state)
++{
++	struct ath12k_ahb *ab_ahb = ath12k_ab_to_ahb(ab);
++	u32 value;
++	int ret;
++
++	if (!state)
++		return;
++
++	ab_ahb->smp2p_seq = 0;
++
++	value = u32_encode_bits(ab_ahb->smp2p_seq, ATH12K_AHB_SMP2P_SMEM_SEQ_NO) |
++		u32_encode_bits(ATH12K_AHB_RESET_MSG, ATH12K_AHB_SMP2P_SMEM_MSG);
++
++	ret = qcom_smem_state_update_bits(state,
++					  ATH12K_AHB_SMP2P_SMEM_VALUE_MASK,
++					  value);
++	if (ret)
++		ath12k_warn(ab, "failed to reset smp2p entry: %d\n", ret);
++	else
++		ath12k_dbg(ab, ATH12K_DBG_AHB, "smp2p entry reset\n");
++}
++
++static int ath12k_ahb_wcn_start(struct ath12k_base *ab)
++{
++	struct ath12k_ahb *ab_ahb = ath12k_ab_to_ahb(ab);
++
++	ath12k_ahb_wcn_send_smp2p(ab, ab_ahb->ep_power_save_state,
++				  ATH12K_AHB_PCI_EP_POWER_SAVE_EXIT);
++
++	ath12k_ahb_wcn_ce_irqs_force_enable(ab);
++
++	ath12k_ce_rx_post_buf(ab);
++
++	return 0;
++}
++
++static void ath12k_ahb_wcn_stop(struct ath12k_base *ab)
++{
++	struct ath12k_ahb *ab_ahb = ath12k_ab_to_ahb(ab);
++
++	/* or the next recovery trips "Unbalanced enable for IRQ" */
++	ath12k_pci_hif_ce_irq_disable(ab);
++
++	if (test_bit(ATH12K_FLAG_CRASH_FLUSH, &ab->dev_flags)) {
++		ath12k_ahb_wcn_reset_smp2p(ab, ab_ahb->ep_power_save_state);
++	} else {
++		ath12k_ahb_wcn_send_smp2p(ab, ab_ahb->ep_power_save_state,
++					  ATH12K_AHB_PCI_EP_POWER_SAVE_ENTER);
++	}
++
++	ath12k_ce_cleanup_pipes(ab);
++}
++
++/* rail/XO settling before the die leaves reset */
++#define ATH12K_AHB_WCN_DIE_SETTLE_US	4000
++
++/* hold time for a real power cycle */
++#define ATH12K_AHB_WCN_DIE_RESET_MS	20
++
++/* rproc subdev prepare(): rails, PCIe->DDR vote, then release from reset. */
++static int ath12k_ahb_wcn_die_power_on(struct ath12k_base *ab)
++{
++	struct ath12k_ahb *ab_ahb = ath12k_ab_to_ahb(ab);
++	int ret;
++
++	ret = ath12k_ahb_wcn_vregs_on(ab);
++	if (ret)
++		return ret;
++
++	if (ab_ahb->icc_mem) {
++		ret = icc_set_bw(ab_ahb->icc_mem, 0, MBps_to_icc(800));
++		if (ret) {
++			ath12k_err(ab, "failed to vote pcie-mem bandwidth: %d\n",
++				   ret);
++			ath12k_ahb_wcn_vregs_off(ab);
++			return ret;
++		}
++	}
++
++	if (ab_ahb->wlan_en_gpio) {
++		gpiod_set_value_cansleep(ab_ahb->wlan_en_gpio, 1);
++		usleep_range(ATH12K_AHB_WCN_DIE_SETTLE_US,
++			     ATH12K_AHB_WCN_DIE_SETTLE_US + 1000);
++	}
++
++	return 0;
++}
++
++static void ath12k_ahb_wcn_die_power_off(struct ath12k_base *ab)
++{
++	struct ath12k_ahb *ab_ahb = ath12k_ab_to_ahb(ab);
++
++	if (ab_ahb->wlan_en_gpio)
++		gpiod_set_value_cansleep(ab_ahb->wlan_en_gpio, 0);
++
++	if (ab_ahb->icc_mem)
++		icc_set_bw(ab_ahb->icc_mem, 0, 0);
++
++	ath12k_ahb_wcn_vregs_off(ab);
++
++	/* remoteproc recovery calls unprepare()/prepare() ~1 ms apart */
++	msleep(ATH12K_AHB_WCN_DIE_RESET_MS);
++
++	/* the window register does not survive the power cycle */
++	spin_lock_bh(&ab_ahb->window_lock);
++	ab_ahb->register_window = 0;
++	spin_unlock_bh(&ab_ahb->window_lock);
++}
++
++static struct ath12k_base *ath12k_ahb_wcn_subdev_to_ab(struct rproc_subdev *subdev)
++{
++	struct ath12k_ahb *ab_ahb = container_of(subdev, struct ath12k_ahb,
++						 wpss_subdev);
++
++	return ab_ahb->ab;
++}
++
++static int ath12k_ahb_wcn_subdev_prepare(struct rproc_subdev *subdev)
++{
++	return ath12k_ahb_wcn_die_power_on(ath12k_ahb_wcn_subdev_to_ab(subdev));
++}
++
++/* Only notification that the firmware died; the die is still powered here. */
++static void ath12k_ahb_wcn_subdev_stop(struct rproc_subdev *subdev, bool crashed)
++{
++	struct ath12k_base *ab = ath12k_ahb_wcn_subdev_to_ab(subdev);
++
++	if (!crashed)
++		return;
++
++	ath12k_core_firmware_crashed(ab);
++}
++
++static void ath12k_ahb_wcn_subdev_unprepare(struct rproc_subdev *subdev)
++{
++	ath12k_ahb_wcn_die_power_off(ath12k_ahb_wcn_subdev_to_ab(subdev));
++}
++
++/* Subdev of the WPSS rproc, so remoteproc's own crash restart brackets the
++ * die as well.
++ */
++static void ath12k_ahb_wcn_add_subdev(struct ath12k_base *ab)
++{
++	struct ath12k_ahb *ab_ahb = ath12k_ab_to_ahb(ab);
++
++	if (ab_ahb->wpss_subdev_added)
++		return;
++
++	ab_ahb->wpss_subdev.prepare = ath12k_ahb_wcn_subdev_prepare;
++	ab_ahb->wpss_subdev.stop = ath12k_ahb_wcn_subdev_stop;
++	ab_ahb->wpss_subdev.unprepare = ath12k_ahb_wcn_subdev_unprepare;
++
++	rproc_add_subdev(ab_ahb->wpss_rproc, &ab_ahb->wpss_subdev);
++	ab_ahb->wpss_subdev_added = true;
++}
++
++static void ath12k_ahb_wcn_remove_subdev(struct ath12k_base *ab)
++{
++	struct ath12k_ahb *ab_ahb = ath12k_ab_to_ahb(ab);
++
++	if (!ab_ahb->wpss_subdev_added)
++		return;
++
++	rproc_remove_subdev(ab_ahb->wpss_rproc, &ab_ahb->wpss_subdev);
++	ab_ahb->wpss_subdev_added = false;
++}
++
++static int ath12k_ahb_wcn_power_up(struct ath12k_base *ab)
++{
++	struct ath12k_ahb *ab_ahb = ath12k_ab_to_ahb(ab);
++	int ret;
++
++	ret = rproc_boot(ab_ahb->wpss_rproc);
++	if (ret)
++		ath12k_err(ab, "failed to boot WPSS Q6: %d\n", ret);
++
++	return ret;
++}
++
++static void ath12k_ahb_wcn_power_down(struct ath12k_base *ab, bool is_suspend)
++{
++	struct ath12k_ahb *ab_ahb = ath12k_ab_to_ahb(ab);
++
++	rproc_shutdown(ab_ahb->wpss_rproc);
++}
++
++const struct ath12k_hif_ops ath12k_ahb_hif_ops_wcn7750 = {
++	.start = ath12k_ahb_wcn_start,
++	.stop = ath12k_ahb_wcn_stop,
++	.read32 = ath12k_ahb_wcn_read32,
++	.write32 = ath12k_ahb_wcn_write32,
++	.power_up = ath12k_ahb_wcn_power_up,
++	.power_down = ath12k_ahb_wcn_power_down,
++	.irq_enable = ath12k_pci_ext_irq_enable,
++	.irq_disable = ath12k_pci_ext_irq_disable,
++	.get_msi_address = ath12k_ahb_wcn_get_msi_address,
++	.get_user_msi_vector = ath12k_pci_get_user_msi_assignment,
++	.map_service_to_pipe = ath12k_pci_map_service_to_pipe,
++	.ce_irq_enable = ath12k_pci_hif_ce_irq_enable,
++	.ce_irq_disable = ath12k_pci_hif_ce_irq_disable,
++	.get_ce_msi_idx = ath12k_pci_get_ce_msi_idx,
++	.cfg_static_window = ath12k_ahb_wcn_cfg_static_window,
++};
++EXPORT_SYMBOL(ath12k_ahb_hif_ops_wcn7750);
++
++/* icnss_aop_pdc_reconfig(): the die's autonomous rail requests need these. */
++static int ath12k_ahb_wcn_pdc_init(struct ath12k_base *ab)
++{
++	struct qmp *qmp;
++	struct device_node *node = ab->dev->of_node;
++	const char *msg;
++	int count, i, ret;
++
++	count = of_property_count_strings(node, "qcom,pdc-init-table");
++	if (count <= 0) {
++		ath12k_dbg(ab, ATH12K_DBG_AHB, "no pdc init table\n");
++		return 0;
++	}
++
++	qmp = qmp_get(ab->dev);
++	if (IS_ERR(qmp))
++		return PTR_ERR(qmp);
++
++	for (i = 0; i < count; i++) {
++		ret = of_property_read_string_index(node, "qcom,pdc-init-table",
++						    i, &msg);
++		if (ret)
++			break;
++
++		ret = qmp_send(qmp, "%s", msg);
++		if (ret) {
++			ath12k_warn(ab, "failed to send pdc msg '%s': %d\n",
++				    msg, ret);
++			break;
++		}
++
++		ath12k_dbg(ab, ATH12K_DBG_AHB, "pdc msg '%s' sent\n", msg);
++	}
++
++	ath12k_dbg(ab, ATH12K_DBG_AHB, "pdc init table sent (%d entries)\n", i);
++
++	qmp_put(qmp);
++
++	return ret;
++}
++
++/* gates endpoint power save on the internal PCIe link */
++static int ath12k_ahb_wcn_get_ep_power_save_state(struct ath12k_base *ab)
++{
++	struct ath12k_ahb *ab_ahb = ath12k_ab_to_ahb(ab);
++	struct qcom_smem_state *state;
++	u32 bit;
++
++	state = devm_qcom_smem_state_get(ab->dev, "wlan-ep-powersave-smp2p-out",
++					 &bit);
++	if (IS_ERR(state))
++		return PTR_ERR(state);
++
++	ab_ahb->ep_power_save_state = state;
++
++	return 0;
++}
++
++/* MSI data base = first SPI number + this offset (ath11k/icnss) */
++#define ATH12K_AHB_WCN_MSI_SPI_OFFSET	32
++
++static void ath12k_ahb_wcn_unmap_msi_addr(struct ath12k_base *ab)
++{
++	struct ath12k_ahb *ab_ahb = ath12k_ab_to_ahb(ab);
++
++	if (!ab_ahb->msi_addr_iova)
++		return;
++
++	dma_unmap_resource(ab->dev, ab_ahb->msi_addr_iova, PAGE_SIZE,
++			   DMA_FROM_DEVICE, 0);
++	ab_ahb->msi_addr_iova = 0;
++}
++
++static int ath12k_ahb_wcn_setup_msi(struct ath12k_base *ab)
++{
++	struct ath12k_ahb *ab_ahb = ath12k_ab_to_ahb(ab);
++	struct platform_device *pdev = ab->pdev;
++	dma_addr_t msi_addr_iova;
++	phys_addr_t msi_addr_pa;
++	struct resource *res;
++	u32 int_prop;
++	int ret;
++
++	ab->msi_config = &ath12k_ahb_msi_config_wcn7750;
++
++	res = platform_get_resource_byname(pdev, IORESOURCE_MEM, "msi_addr");
++	if (!res) {
++		ath12k_err(ab, "failed to fetch msi_addr resource\n");
++		return -ENOENT;
++	}
++
++	msi_addr_pa = res->start;
++	msi_addr_iova = dma_map_resource(ab->dev, msi_addr_pa, PAGE_SIZE,
++					 DMA_FROM_DEVICE, 0);
++	if (dma_mapping_error(ab->dev, msi_addr_iova))
++		return -ENOMEM;
++
++	ab_ahb->msi_addr_iova = msi_addr_iova;
++	ab_ahb->msi_addr_lo = lower_32_bits(msi_addr_iova);
++	ab_ahb->msi_addr_hi = upper_32_bits(msi_addr_iova);
++
++	/* 2nd cell of the first interrupt = first SPI number */
++	ret = of_property_read_u32_index(ab->dev->of_node, "interrupts", 1,
++					 &int_prop);
++	if (ret) {
++		ath12k_ahb_wcn_unmap_msi_addr(ab);
++		return ret;
++	}
++
++	ab->msi_ep_base_data = int_prop + ATH12K_AHB_WCN_MSI_SPI_OFFSET;
++	ab->multi_msi_vectors = true;
++	ab->msi_irq_flags = IRQF_SHARED;
++
++	return 0;
++}
++
++static int ath12k_ahb_wcn_get_rproc(struct ath12k_base *ab)
++{
++	struct ath12k_ahb *ab_ahb = ath12k_ab_to_ahb(ab);
++	struct device *dev = ab->dev;
++	struct rproc *prproc;
++	phandle rproc_phandle;
++
++	if (of_property_read_u32(dev->of_node, "qcom,rproc", &rproc_phandle)) {
++		ath12k_err(ab, "failed to get qcom,rproc handle\n");
++		return -ENOENT;
++	}
++
++	prproc = rproc_get_by_phandle(rproc_phandle);
++	if (!prproc)
++		return dev_err_probe(dev, -EPROBE_DEFER,
++				     "failed to get WPSS rproc\n");
++
++	ab_ahb->wpss_rproc = prproc;
++
++	return 0;
++}
++
+ static irqreturn_t ath12k_userpd_irq_handler(int irq, void *data)
+ {
+ 	struct ath12k_base *ab = data;
+@@ -1070,6 +1760,10 @@ static int ath12k_ahb_resource_init(struct ath12k_base *ab)
+ 	struct resource *mem_res;
+ 	int ret;
+ 
++	/* WCN7750: no reg window until QMI reports it, no xo clock (WPSS PAS owns it). */
++	if (ab->hybrid_bus)
++		return 0;
++
+ 	ab->mem = devm_platform_get_and_ioremap_resource(pdev, 0, &mem_res);
+ 	if (IS_ERR(ab->mem)) {
+ 		ret = dev_err_probe(&pdev->dev, PTR_ERR(ab->mem), "ioremap error\n");
+@@ -1131,18 +1825,21 @@ static void ath12k_ahb_resource_deinit(struct ath12k_base *ab)
+ {
+ 	struct ath12k_ahb *ab_ahb = ath12k_ab_to_ahb(ab);
+ 
+-	if (ab->mem)
++	/* hybrid: ab->mem is a devm_ioremap() of the QMI-reported BAR */
++	if (!ab->hybrid_bus && ab->mem)
+ 		devm_iounmap(ab->dev, ab->mem);
+ 
+-	if (ab->mem_ce)
++	if (ab->mem_ce && ab->ce_remap)
+ 		iounmap(ab->mem_ce);
+ 
+ 	ab->mem = NULL;
+ 	ab->mem_ce = NULL;
+ 
+-	clk_disable_unprepare(ab_ahb->xo_clk);
+-	devm_clk_put(ab->dev, ab_ahb->xo_clk);
+-	ab_ahb->xo_clk = NULL;
++	if (ab_ahb->xo_clk) {
++		clk_disable_unprepare(ab_ahb->xo_clk);
++		devm_clk_put(ab->dev, ab_ahb->xo_clk);
++		ab_ahb->xo_clk = NULL;
++	}
+ }
+ 
+ static enum ath12k_device_family
+@@ -1188,6 +1885,7 @@ static int ath12k_ahb_probe(struct platform_device *pdev)
+ 
+ 	ab_ahb = ath12k_ab_to_ahb(ab);
+ 	ab_ahb->ab = ab;
++	spin_lock_init(&ab_ahb->window_lock);
+ 	ab->pdev = pdev;
+ 	platform_set_drvdata(pdev, ab);
+ 
+@@ -1215,10 +1913,17 @@ static int ath12k_ahb_probe(struct platform_device *pdev)
+ 	/* Set fixed_mem_region to true for platforms that support fixed memory
+ 	 * reservation from DT. If memory is reserved from DT for FW, ath12k driver
+ 	 * need not to allocate memory.
++	 *
++	 * WCN7750's memory-region points at an IOVA reservation, not a firmware
++	 * carveout, so it must not take the IPQ fixed-memory path.
+ 	 */
+-	if (!of_property_read_u32(ab->dev->of_node, "memory-region", &addr))
++	if (!ab->hybrid_bus &&
++	    !of_property_read_u32(ab->dev->of_node, "memory-region", &addr))
+ 		set_bit(ATH12K_FLAG_FIXED_MEM_REGION, &ab->dev_flags);
+ 
++	if (ab->hybrid_bus)
++		ath12k_ahb_wcn_parse_host_ddr_ranges(ab);
++
+ 	ret = ath12k_core_pre_init(ab);
+ 	if (ret)
+ 		goto err_core_free;
+@@ -1239,18 +1944,50 @@ static int ath12k_ahb_probe(struct platform_device *pdev)
+ 
+ 	ath12k_ahb_init_qmi_ce_config(ab);
+ 
+-	ret = ath12k_ahb_configure_rproc(ab);
+-	if (ret)
+-		goto err_ce_free;
++	if (ab->hybrid_bus) {
++		/* WCN7750: MSI + WPSS remoteproc, no UserPD */
++		ret = ath12k_ahb_wcn_get_vregs(ab);
++		if (ret)
++			goto err_ce_free;
+ 
+-	ret = ath12k_ahb_config_rproc_irq(ab);
+-	if (ret)
+-		goto err_rproc_deconfigure;
++		ret = ath12k_ahb_wcn_pdc_init(ab);
++		if (ret)
++			goto err_ce_free;
+ 
+-	ret = ath12k_ahb_config_irq(ab);
+-	if (ret) {
+-		ath12k_err(ab, "failed to configure irq: %d\n", ret);
+-		goto err_rproc_deconfigure;
++		ret = ath12k_ahb_wcn_setup_msi(ab);
++		if (ret)
++			goto err_ce_free;
++
++		ret = ath12k_ahb_wcn_get_ep_power_save_state(ab);
++		if (ret)
++			goto err_wcn_msi_unmap;
++
++		ret = ath12k_ahb_wcn_get_rproc(ab);
++		if (ret)
++			goto err_wcn_msi_unmap;
++
++		/* before the first rproc_boot() */
++		ath12k_ahb_wcn_add_subdev(ab);
++
++		ret = ath12k_pci_config_irq(ab);
++		if (ret) {
++			ath12k_err(ab, "failed to configure MSI irq: %d\n", ret);
++			goto err_wcn_rproc_put;
++		}
++	} else {
++		ret = ath12k_ahb_configure_rproc(ab);
++		if (ret)
++			goto err_ce_free;
++
++		ret = ath12k_ahb_config_rproc_irq(ab);
++		if (ret)
++			goto err_rproc_deconfigure;
++
++		ret = ath12k_ahb_config_irq(ab);
++		if (ret) {
++			ath12k_err(ab, "failed to configure irq: %d\n", ret);
++			goto err_rproc_deconfigure;
++		}
+ 	}
+ 
+ 	/* Invoke arch_init here so that arch-specific init operations
+@@ -1259,7 +1996,7 @@ static int ath12k_ahb_probe(struct platform_device *pdev)
+ 	ret = ab_ahb->device_family_ops->arch_init(ab);
+ 	if (ret) {
+ 		ath12k_err(ab, "AHB arch_init failed %d\n", ret);
+-		goto err_free_ext_napi;
++		goto err_irq_free;
+ 	}
+ 
+ 	ret = ath12k_core_init(ab);
+@@ -1273,13 +2010,25 @@ static int ath12k_ahb_probe(struct platform_device *pdev)
+ err_deinit_arch:
+ 	ab_ahb->device_family_ops->arch_deinit(ab);
+ 
+-err_free_ext_napi:
++err_irq_free:
++	if (ab->hybrid_bus) {
++		ath12k_pci_free_irq(ab);
++		goto err_wcn_rproc_put;
++	}
+ 	ath12k_ahb_free_ext_napi(ab);
+ 
+ err_rproc_deconfigure:
+ 	mutex_lock(&ath12k_rproc_info_lock);
+ 	ath12k_ahb_deconfigure_rproc(ab);
+ 	mutex_unlock(&ath12k_rproc_info_lock);
++	goto err_ce_free;
++
++err_wcn_rproc_put:
++	ath12k_ahb_wcn_remove_subdev(ab);
++	rproc_put(ab_ahb->wpss_rproc);
++
++err_wcn_msi_unmap:
++	ath12k_ahb_wcn_unmap_msi_addr(ab);
+ 
+ err_ce_free:
+ 	ath12k_ce_free_pipes(ab);
+@@ -1319,13 +2068,22 @@ static void ath12k_ahb_free_resources(struct ath12k_base *ab)
+ 	struct platform_device *pdev = ab->pdev;
+ 	struct ath12k_ahb *ab_ahb = ath12k_ab_to_ahb(ab);
+ 
+-	ath12k_ahb_free_ext_napi(ab);
++	/* WCN7750's NAPIs are the PCI IRQ code's; ath12k_pci_free_irq() frees them. */
++	if (!ab->hybrid_bus)
++		ath12k_ahb_free_ext_napi(ab);
+ 	ath12k_hal_srng_deinit(ab);
+ 	ath12k_ce_free_pipes(ab);
+ 	ath12k_ahb_resource_deinit(ab);
+-	mutex_lock(&ath12k_rproc_info_lock);
+-	ath12k_ahb_deconfigure_rproc(ab);
+-	mutex_unlock(&ath12k_rproc_info_lock);
++	if (ab->hybrid_bus) {
++		ath12k_pci_free_irq(ab);
++		ath12k_ahb_wcn_remove_subdev(ab);
++		ath12k_ahb_wcn_unmap_msi_addr(ab);
++		rproc_put(ab_ahb->wpss_rproc);
++	} else {
++		mutex_lock(&ath12k_rproc_info_lock);
++		ath12k_ahb_deconfigure_rproc(ab);
++		mutex_unlock(&ath12k_rproc_info_lock);
++	}
+ 	ab_ahb->device_family_ops->arch_deinit(ab);
+ 	ath12k_core_free(ab);
+ 	platform_set_drvdata(pdev, NULL);
+@@ -1338,7 +2096,11 @@ static void ath12k_ahb_remove(struct platform_device *pdev)
+ 	if (test_bit(ATH12K_FLAG_QMI_FAIL, &ab->dev_flags)) {
+ 		ath12k_core_stop_cal_restart(ab);
+ 
+-		ath12k_ahb_power_down(ab, false);
++		/* ath12k_core_deinit() powers down; a second rproc_shutdown() would strand
++		 * the WPSS count.
++		 */
++		if (!ab->hybrid_bus)
++			ath12k_ahb_power_down(ab, false);
+ 		goto qmi_fail;
+ 	}
+ 
+diff --git a/drivers/net/wireless/ath/ath12k/ahb.h b/drivers/net/wireless/ath/ath12k/ahb.h
+index cdb58b0..5bdc128 100644
+--- a/drivers/net/wireless/ath/ath12k/ahb.h
++++ b/drivers/net/wireless/ath/ath12k/ahb.h
+@@ -7,6 +7,10 @@
+ #define ATH12K_AHB_H
+ 
+ #include <linux/clk.h>
++#include <linux/gpio/consumer.h>
++#include <linux/interconnect.h>
++#include <linux/regulator/consumer.h>
++#include <linux/remoteproc.h>
+ #include <linux/remoteproc/qcom_rproc.h>
+ #include <linux/platform_device.h>
+ #include "core.h"
+@@ -49,8 +53,11 @@ struct ath12k_ahb_desc {
+ };
+ 
+ enum ath12k_ahb_smp2p_msg_id {
++	ATH12K_AHB_RESET_MSG = 0,
+ 	ATH12K_AHB_POWER_SAVE_ENTER = 1,
+ 	ATH12K_AHB_POWER_SAVE_EXIT,
++	ATH12K_AHB_PCI_EP_POWER_SAVE_ENTER = 6,
++	ATH12K_AHB_PCI_EP_POWER_SAVE_EXIT,
+ };
+ 
+ enum ath12k_ahb_userpd_irq {
+@@ -62,6 +69,7 @@ enum ath12k_ahb_userpd_irq {
+ 
+ struct ath12k_base;
+ extern const struct ath12k_hif_ops ath12k_ahb_hif_ops;
++extern const struct ath12k_hif_ops ath12k_ahb_hif_ops_wcn7750;
+ 
+ struct ath12k_ahb_device_family_ops {
+ 	int (*probe)(struct platform_device *pdev);
+@@ -94,6 +102,24 @@ struct ath12k_ahb {
+ 	const struct ath12k_ahb_ops *ahb_ops;
+ 	const struct ath12k_ahb_device_family_ops *device_family_ops;
+ 	bool scm_auth_enabled;
++	/* WCN7750 only */
++	struct rproc *wpss_rproc;
++	/* powers the die around the Q6, including remoteproc's own restarts */
++	struct rproc_subdev wpss_subdev;
++	bool wpss_subdev_added;
++	dma_addr_t msi_addr_iova;
++	u32 msi_addr_lo;
++	u32 msi_addr_hi;
++	struct regulator_bulk_data *vregs;
++	int num_vregs;
++	struct gpio_desc *wlan_en_gpio;
++	struct icc_path *icc_mem;
++	struct qcom_smem_state *ep_power_save_state;
++	u16 smp2p_seq;
++
++	/* dynamic register window */
++	spinlock_t window_lock;
++	u32 register_window;
+ 	struct ath12k_ahb_rproc_info *rproc_info;
+ };
+ 
+diff --git a/drivers/net/wireless/ath/ath12k/wifi7/ahb.c b/drivers/net/wireless/ath/ath12k/wifi7/ahb.c
+index 6e9e903..714cb55 100644
+--- a/drivers/net/wireless/ath/ath12k/wifi7/ahb.c
++++ b/drivers/net/wireless/ath/ath12k/wifi7/ahb.c
+@@ -26,6 +26,11 @@ static const struct ath12k_ahb_desc ath12k_wifi7_ahb_desc[] = {
+ 		.auth_enabled = false,
+ 		.ops = &ath12k_ahb_hif_ops,
+ 	},
++	[ATH12K_HW_WCN7750_HW10] = {
++		.hw_rev = ATH12K_HW_WCN7750_HW10,
++		.auth_enabled = false,
++		.ops = &ath12k_ahb_hif_ops_wcn7750,
++	},
+ };
+ 
+ static const struct of_device_id ath12k_wifi7_ahb_of_match[] = {
+@@ -35,6 +40,9 @@ static const struct of_device_id ath12k_wifi7_ahb_of_match[] = {
+ 	{ .compatible = "qcom,ipq5424-wifi",
+ 	  .data = (void *)&ath12k_wifi7_ahb_desc[ATH12K_HW_IPQ5424_HW10],
+ 	},
++	{ .compatible = "qcom,wcn7750-wifi",
++	  .data = (void *)&ath12k_wifi7_ahb_desc[ATH12K_HW_WCN7750_HW10],
++	},
+ 	{ }
+ };
+ 
+@@ -57,6 +65,11 @@ static int ath12k_wifi7_ahb_probe(struct platform_device *pdev)
+ 	ab->hw_rev = desc->hw_rev;
+ 	ab->hif.ops = desc->ops;
+ 	ab_ahb->scm_auth_enabled = desc->auth_enabled;
++	if (desc->hw_rev == ATH12K_HW_WCN7750_HW10) {
++		/* WPSS-hosted die: MSI and the PCI register windows, no UserPD */
++		ab->hybrid_bus = true;
++		ab->reg_base = &ath12k_wifi7_reg_base;
++	}
+ 	ab_ahb->userpd_id = ATH12K_AHB_USERPD_ID_0;
+ 	if (!ab_ahb->userpd_id)
+ 		return -EOPNOTSUPP;
+diff --git a/drivers/net/wireless/ath/ath12k/wifi7/core.h b/drivers/net/wireless/ath/ath12k/wifi7/core.h
+index 7e9689d..fe6d5dd 100644
+--- a/drivers/net/wireless/ath/ath12k/wifi7/core.h
++++ b/drivers/net/wireless/ath/ath12k/wifi7/core.h
+@@ -5,6 +5,9 @@
+ #ifndef ATH12K_CORE_WIFI7_H
+ #define ATH12K_CORE_WIFI7_H
+ 
++struct ath12k_pci_reg_base;
++extern const struct ath12k_pci_reg_base ath12k_wifi7_reg_base;
++
+ int ath12k_wifi7_arch_init(struct ath12k_base *ab);
+ void ath12k_wifi7_arch_deinit(struct ath12k_base *ab);
+ 
+diff --git a/drivers/net/wireless/ath/ath12k/wifi7/pci.c b/drivers/net/wireless/ath/ath12k/wifi7/pci.c
+index 39703d2..39c826e 100644
+--- a/drivers/net/wireless/ath/ath12k/wifi7/pci.c
++++ b/drivers/net/wireless/ath/ath12k/wifi7/pci.c
+@@ -202,7 +202,7 @@ static int ath12k_wifi7_pci_probe(struct pci_dev *pdev,
+ 	return 0;
+ }
+ 
+-static const struct ath12k_pci_reg_base ath12k_wifi7_reg_base = {
++const struct ath12k_pci_reg_base ath12k_wifi7_reg_base = {
+ 	.umac_base = HAL_SEQ_WCSS_UMAC_OFFSET,
+ 	.ce_reg_base = HAL_CE_WFSS_CE_REG_BASE,
+ };

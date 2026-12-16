@@ -1,0 +1,150 @@
+From: sunshineinabox <aqemail@gmail.com>
+Date: Fri, 4 Dec 2026 16:00:00 +0000
+Subject: [PATCH] arm64: dts: qcom: eliza: Add the broadcast timer for CPU power collapse
+
+A core's local timer stops when it power collapses. Mark the CPU idle
+states local-timer-stop and add the memory-mapped timer to take over,
+as the Retroid Pocket Duo's vendor DT does.
+---
+ arch/arm64/boot/dts/qcom/eliza.dtsi |   86 ++++++++++++++++++++++++++++++++++++
+ 1 file changed, 86 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/eliza.dtsi b/arch/arm64/boot/dts/qcom/eliza.dtsi
+--- a/arch/arm64/boot/dts/qcom/eliza.dtsi
++++ b/arch/arm64/boot/dts/qcom/eliza.dtsi
+@@ -318,6 +318,7 @@
+ 				entry-latency-us = <250>;
+ 				exit-latency-us = <900>;
+ 				min-residency-us = <3200>;
++				local-timer-stop;
+ 			};
+ 
+ 			cluster0_c4: cpu-sleep-0 {
+@@ -327,6 +328,7 @@
+ 				entry-latency-us = <550>;
+ 				exit-latency-us = <750>;
+ 				min-residency-us = <6700>;
++				local-timer-stop;
+ 			};
+ 
+ 			cluster1_c3: cpu-sleep-1-0 {
+@@ -336,6 +338,7 @@
+ 				entry-latency-us = <400>;
+ 				exit-latency-us = <1100>;
+ 				min-residency-us = <4011>;
++				local-timer-stop;
+ 			};
+ 
+ 			cluster1_c4: cpu-sleep-1 {
+@@ -345,6 +348,7 @@
+ 				entry-latency-us = <550>;
+ 				exit-latency-us = <1050>;
+ 				min-residency-us = <7951>;
++				local-timer-stop;
+ 			};
+ 
+ 			cluster2_c3: cpu-sleep-2-0 {
+@@ -354,6 +358,7 @@
+ 				entry-latency-us = <450>;
+ 				exit-latency-us = <1200>;
+ 				min-residency-us = <6230>;
++				local-timer-stop;
+ 			};
+ 
+ 			cluster2_c4: cpu-sleep-2 {
+@@ -363,6 +368,7 @@
+ 				entry-latency-us = <500>;
+ 				exit-latency-us = <1350>;
+ 				min-residency-us = <7480>;
++				local-timer-stop;
+ 			};
+ 		};
+ 
+@@ -4187,7 +4193,87 @@
+ 				#msi-cells = <1>;
+ 			};
+ 		};
++
++		timer@17420000 {
++			compatible = "arm,armv7-timer-mem";
++			reg = <0x0 0x17420000 0x0 0x1000>;
++			clock-frequency = <19200000>;
++
++			ranges = <0x0 0x0 0x0 0x20000000>;
++			#address-cells = <1>;
++			#size-cells = <1>;
++
++			frame@17421000 {
++				reg = <0x17421000 0x1000>,
++				      <0x17422000 0x1000>;
++
++				interrupts = <GIC_SPI 8 IRQ_TYPE_LEVEL_HIGH>,
++					     <GIC_SPI 6 IRQ_TYPE_LEVEL_HIGH>;
++
++				frame-number = <0>;
++			};
+ 
++			frame@17423000 {
++				reg = <0x17423000 0x1000>;
++
++				interrupts = <GIC_SPI 9 IRQ_TYPE_LEVEL_HIGH>;
++
++				frame-number = <1>;
++
++				status = "disabled";
++			};
++
++			frame@17425000 {
++				reg = <0x17425000 0x1000>;
++
++				interrupts = <GIC_SPI 10 IRQ_TYPE_LEVEL_HIGH>;
++
++				frame-number = <2>;
++
++				status = "disabled";
++			};
++
++			frame@17427000 {
++				reg = <0x17427000 0x1000>;
++
++				interrupts = <GIC_SPI 11 IRQ_TYPE_LEVEL_HIGH>;
++
++				frame-number = <3>;
++
++				status = "disabled";
++			};
++
++			frame@17429000 {
++				reg = <0x17429000 0x1000>;
++
++				interrupts = <GIC_SPI 12 IRQ_TYPE_LEVEL_HIGH>;
++
++				frame-number = <4>;
++
++				status = "disabled";
++			};
++
++			frame@1742b000 {
++				reg = <0x1742b000 0x1000>;
++
++				interrupts = <GIC_SPI 13 IRQ_TYPE_LEVEL_HIGH>;
++
++				frame-number = <5>;
++
++				status = "disabled";
++			};
++
++			frame@1742d000 {
++				reg = <0x1742d000 0x1000>;
++
++				interrupts = <GIC_SPI 14 IRQ_TYPE_LEVEL_HIGH>;
++
++				frame-number = <6>;
++
++				status = "disabled";
++			};
++		};
++
+ 		apps_rsc: rsc@17a00000 {
+ 			compatible = "qcom,rpmh-rsc";
+ 			reg = <0x0 0x17a00000 0x0 0x10000>,

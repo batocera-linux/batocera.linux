@@ -1,0 +1,122 @@
+From: spycat88 <spycat88@users.noreply.github.com>
+Subject: [PATCH] pwm: clk: park the line in its sleep state at 0% duty
+
+A clock may not reach 0% duty: qcom RCGs clamp D to at least 1, so a
+pwm-backlight at brightness 0 (which keeps the PWM enabled at 0% when it
+has no enable GPIO or supply) still pulses the line and the panel stays
+faintly lit. With an optional "sleep" pinctrl state, the line is now
+parked in it while the PWM is disabled or at 0% duty, and handed back
+to the clock ("default") once a nonzero duty is programmed. Without a
+sleep state nothing changes.
+
+The Retroid Pocket Duo Lite Plus's bottom backlight is a clk-pwm on GCC
+GP1 (gpio53); its Android DT has the same default/sleep pair
+(lcd-bl-pwm-io-default/-sleep: gcc_gp1, or gpio pulled down).
+
+retroforge: not posted. HW 2026-12-13 on a Duo Lite Plus: the bottom
+backlight lit faintly at brightness 0 before this.
+---
+  drivers/pwm/pwm-clk.c | 48 +++++++++++++++++++++++++++++++++++++++++++++++-
+  1 file changed, 47 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/pwm/pwm-clk.c b/drivers/pwm/pwm-clk.c
+index 1907f2f10..a1160db33 100644
+--- a/drivers/pwm/pwm-clk.c
++++ b/drivers/pwm/pwm-clk.c
+@@ -16,6 +16,8 @@
+  *   line state will depend on the clock.
+  * - The clk API doesn't expose the necessary calls to implement
+  *   .get_state().
++ * - With a "sleep" pinctrl state the line is parked in it while the PWM
++ *   is disabled or at 0% duty, for clocks that cannot reach 0%.
+  */
+ 
+ #include <linux/kernel.h>
+@@ -23,6 +25,7 @@
+ #include <linux/err.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
++#include <linux/pinctrl/consumer.h>
+ #include <linux/platform_device.h>
+ #include <linux/clk.h>
+ #include <linux/pwm.h>
+@@ -30,6 +33,10 @@
+ struct pwm_clk_chip {
+ 	struct clk *clk;
+ 	bool clk_enabled;
++	struct pinctrl *pinctrl;
++	struct pinctrl_state *pins_default;
++	struct pinctrl_state *pins_sleep;
++	bool parked;
+ };
+ 
+ static inline struct pwm_clk_chip *to_pwm_clk_chip(struct pwm_chip *chip)
+@@ -37,6 +44,17 @@ static inline struct pwm_clk_chip *to_pwm_clk_chip(struct pwm_chip *chip)
+ 	return pwmchip_get_drvdata(chip);
+ }
+ 
++/* Park the line in the "sleep" pinctrl state, or give it back to the clock. */
++static void pwm_clk_park(struct pwm_clk_chip *pcchip, bool park)
++{
++	if (!pcchip->pins_sleep || pcchip->parked == park)
++		return;
++
++	if (!pinctrl_select_state(pcchip->pinctrl, park ? pcchip->pins_sleep :
++							  pcchip->pins_default))
++		pcchip->parked = park;
++}
++
+ static int pwm_clk_apply(struct pwm_chip *chip, struct pwm_device *pwm,
+ 			 const struct pwm_state *state)
+ {
+@@ -51,6 +69,7 @@ static int pwm_clk_apply(struct pwm_chip *chip, struct pwm_device *pwm,
+ 			clk_disable(pcchip->clk);
+ 			pcchip->clk_enabled = false;
+ 		}
++		pwm_clk_park(pcchip, true);
+ 		return 0;
+ 	} else if (!pwm->state.enabled) {
+ 		ret = clk_enable(pcchip->clk);
+@@ -74,7 +93,21 @@ static int pwm_clk_apply(struct pwm_chip *chip, struct pwm_device *pwm,
+ 	if (state->polarity == PWM_POLARITY_INVERSED)
+ 		duty_cycle = period - duty_cycle;
+ 
+-	return clk_set_duty_cycle(pcchip->clk, duty_cycle, period);
++	/*
++	 * A clock may not reach 0% (qcom RCGs keep D at 1 or more), so a 0%
++	 * duty would still pulse; with a sleep state the line is held there.
++	 */
++	if (!duty_cycle && pcchip->pins_sleep) {
++		pwm_clk_park(pcchip, true);
++		return 0;
++	}
++
++	ret = clk_set_duty_cycle(pcchip->clk, duty_cycle, period);
++	if (ret)
++		return ret;
++
++	pwm_clk_park(pcchip, false);
++	return 0;
+ }
+ 
+ static const struct pwm_ops pwm_clk_ops = {
+@@ -97,6 +130,19 @@ static int pwm_clk_probe(struct platform_device *pdev)
+ 		return dev_err_probe(&pdev->dev, PTR_ERR(pcchip->clk),
+ 				     "Failed to get clock\n");
+ 
++	pcchip->pinctrl = devm_pinctrl_get(&pdev->dev);
++	if (!IS_ERR(pcchip->pinctrl)) {
++		pcchip->pins_default = pinctrl_lookup_state(pcchip->pinctrl,
++							    PINCTRL_STATE_DEFAULT);
++		pcchip->pins_sleep = pinctrl_lookup_state(pcchip->pinctrl,
++							  PINCTRL_STATE_SLEEP);
++		if (IS_ERR(pcchip->pins_default) || IS_ERR(pcchip->pins_sleep))
++			pcchip->pins_sleep = NULL;
++	}
++
++	/* The PWM starts disabled */
++	pwm_clk_park(pcchip, true);
++
+ 	chip->ops = &pwm_clk_ops;
+ 
+ 	ret = pwmchip_add(chip);

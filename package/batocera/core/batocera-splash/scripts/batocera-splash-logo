@@ -21,9 +21,10 @@
 
 # Draw the boot logo on each active screen with its own size and rotation.
 # fbdev shares one buffer, sized for the smallest screen, between all of them.
-# usage: batocera-splash-logo card image TYPE=rotation...
+# usage: batocera-splash-logo card image TYPE|NAME=rotation...
 
 import fcntl
+import glob
 import mmap
 import os
 import struct
@@ -77,6 +78,17 @@ def screens(fd):
         yield conn, enc[2], TYPES.get(c[9], "Unknown"), crtc[8:]
 
 
+def names(card):
+    found = {}
+    for path in glob.glob("/sys/class/drm/%s-*/connector_id" % os.path.basename(card)):
+        try:
+            with open(path) as f:
+                found[int(f.read())] = os.path.basename(os.path.dirname(path)).split("-", 1)[1]
+        except (OSError, ValueError):
+            pass
+    return found
+
+
 def logo(image, width, height, rotation):
     w, h = (height, width) if rotation in ("1", "3") else (width, height)
     vf = "scale=w=%d:h=%d:force_original_aspect_ratio=increase,crop=%d:%d" % (w, h, w, h)
@@ -93,11 +105,12 @@ def logo(image, width, height, rotation):
                            "-pix_fmt", "bgr0", "-f", "rawvideo", "-"], stdout=subprocess.PIPE, check=True).stdout
 
 
-def draw(fd, image, rotations):
+def draw(fd, image, rotations, connectors):
     drawn = 0
     for conn, crtc, ctype, mode in list(screens(fd)):
         width, height = mode[1], mode[6]
-        pixels = logo(image, width, height, rotations.get(ctype, "0"))
+        rotation = rotations.get(connectors.get(conn), rotations.get(ctype, "0"))
+        pixels = logo(image, width, height, rotation)
         dumb = ioctl(fd, 0xB2, "IIIIIIQ", height, width, 32, 0, 0, 0, 0)
         handle, pitch, size = dumb[4], dumb[5], dumb[6]
         offset = ioctl(fd, 0xB3, "IIQ", handle, 0, 0)[2]
@@ -107,7 +120,7 @@ def draw(fd, image, rotations):
         fb = ioctl(fd, 0xAE, "IIIIIII", 0, width, height, pitch, 32, 24, handle)[0]
         connector = bytearray(struct.pack("I", conn))
         ioctl(fd, 0xA2, CRTC, ptr(connector), 1, crtc, fb, 0, 0, 0, 1, *mode)
-        print("%s %dx%d rotation %s" % (ctype, width, height, rotations.get(ctype, "0")))
+        print("%s %dx%d rotation %s" % (connectors.get(conn, ctype), width, height, rotation))
         drawn += 1
     return drawn
 
@@ -139,7 +152,7 @@ def main():
             time.sleep(0.05)
     else:
         return 1
-    if draw(fd, image, rotations) == 0:
+    if draw(fd, image, rotations, names(card)) == 0:
         return 1
     fcntl.ioctl(fd, 0x641F)
     sys.stdout.flush()

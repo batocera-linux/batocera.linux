@@ -1,0 +1,18 @@
+From: sunshineinabox <aqemail@gmail.com>
+Subject: [PATCH] Bluetooth: hci_qca: power the wcn7750 supplies off
+
+qca_power_off() only drove BT_EN low on the WCN7750, so its regulators
+stayed on after the controller went down. Turn them off as for the
+WCN6750, whose power-up path it shares.
+---
+diff --git a/drivers/bluetooth/hci_qca.c b/drivers/bluetooth/hci_qca.c
+--- a/drivers/bluetooth/hci_qca.c
++++ b/drivers/bluetooth/hci_qca.c
+@@ -2390,6 +2390,7 @@
+ 
+ 	case QCA_WCN6750:
+ 	case QCA_WCN6855:
++	case QCA_WCN7750:
+ 		gpiod_set_value_cansleep(qcadev->bt_en, 0);
+ 		msleep(100);
+ 		qca_regulator_disable(qcadev);

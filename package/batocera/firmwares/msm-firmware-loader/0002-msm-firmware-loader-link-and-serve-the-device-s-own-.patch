@@ -1,0 +1,312 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sunshineinabox <aqemail@gmail.com>
+Date: Sat, 28 Nov 2026 16:35:31 -0800
+Subject: [PATCH 2/3] msm-firmware-loader: link and serve the device's own
+ firmware
+
+Link each partition's blobs by file name into one folder, vendor's
+firmware/ first, then the modem's image/ and its subfolders, the first copy
+of a name winning, as Android's ueventd searches them. OEMs put rebuilt DSP
+images in vendor, and comparing whole names keeps vendor's
+wlanmdsp.otaupdate from hiding the modem's wlanmdsp.mbn. Folders are linked
+with one ln -s each, and a folder whose glob matched nothing is skipped
+rather than linked as a dangling '*'.
+
+Expose those blobs only where the kernel asks for this device's firmware:
+qcom/ for the GPU microcode, the SoC's qcom/<soc> from the devicetree's
+qcom,<soc> compatibles for zap shaders and DSPs, and the device folders its
+firmware-names use. A device folder named like one of the modem's image/
+subfolders gets that subfolder's files, since the Retroid Pocket Duo has a
+wpss.mdt in both image/qca6750/ and image/wcn7750/. Bare names and other
+folders such as qcom/venus-* keep resolving to /lib/firmware, so the
+partitions' venus or touch firmware no longer shadow the image's; the
+sns.reg, venus, WCNSS and firmware-prefix fixups go. The bluetooth
+partition is served only under qca/, where btqca asks for it.
+
+Android names the A722's SQE gen70e00_sqe.fw and the msm driver asks for
+gen71700_sqe.fw: link it under the driver's name too, unless the partitions
+carry that name.
+
+Files under /usr/lib/msm-firmware-loader/override, laid out as under
+/lib/firmware, win over the partitions for their paths, so one board can be
+given a known-good blob without changing the rule for every board.
+---
+ msm-firmware-loader.sh | 205 +++++++++++++++++++++--------------------
+ 1 file changed, 107 insertions(+), 98 deletions(-)
+
+diff --git a/msm-firmware-loader.sh b/msm-firmware-loader.sh
+index fd10b81..2dddd1a 100644
+--- a/msm-firmware-loader.sh
++++ b/msm-firmware-loader.sh
+@@ -90,18 +90,25 @@ gpt_get_slot() {
+ # Resolve the slot once, the GPT fallback is too slow to repeat
+ AB_SLOT="$(ab_get_slot)"
+ 
++# Succeed if $1, the first word of an expanded glob, names something: a glob
++# that matched nothing stays as the pattern itself. A dangling link counts.
++glob_matched() {
++	[ -e "$1" ] || [ -L "$1" ]
++}
++
+ # Check path $1 for existence and link it to $2
+ link_path() {
+ 	if [ -e "$1" ]
+ 	then
+-		mkdir -p "$(dirname "$2")"
++		mkdir -p "${2%/*}"
+ 		ln -s "$1" "$2"
+ 	fi
+ }
+ 
+ # Configurations:
+ 
+-# List of partitions to be mounted and inspected for blobs.
++# List of partitions to be mounted and inspected for blobs. bluetooth's are
++# only served under qca/, where btqca asks for them.
+ FW_PARTITIONS="
+ 	apnhlos
+ 	bluetooth$AB_SLOT
+@@ -121,16 +128,19 @@ SUPER_PARTITIONS="
+ # Base directory to be used to unfold the partitions into.
+ BASEDIR="/run/msm-firmware-loader"
+ 
++# Files here, laid out as under /lib/firmware, win over the partitions' copies.
++OVERRIDE_DIR="/usr/lib/msm-firmware-loader/override"
++
+ # Preparations:
+ 
+ # This script is intended to run before udev. This means that writeable fs
+ # may not be available yet. Since this script only creates symlinks, it
+ # uses tmpfs to work around the early-run limitations as well as to reduce
+ # disk wear slightly.
++mkdir -p "$BASEDIR"
+ mount -o mode=755,nodev,noexec,nosuid -t tmpfs none "$BASEDIR"
+ 
+-mkdir -p "$BASEDIR/mnt"
+-mkdir -p "$BASEDIR/target"
++mkdir -p "$BASEDIR/mnt" "$BASEDIR/blobs" "$BASEDIR/target"
+ 
+ # Scanning and mounting partitions we're interested in:
+ 
+@@ -216,45 +226,41 @@ done
+ # This is needed for devices that require blobs either not present
+ # on the partitions (e.g. venus on many msm8916 devices) or if
+ # the device has secure-boot disabled and can run newer blobs.
+-EXTRA_PATH="$(cat /sys/module/firmware_class/parameters/path)"
++read -r EXTRA_PATH < /sys/module/firmware_class/parameters/path || :
+ 
+ if [ -d "$EXTRA_PATH" ]
+ then
+ 	for blob in "$EXTRA_PATH"/*
+ 	do
+ 		if ! [ -e "$blob" ]; then break; fi
+-		ln -s "$blob" "$BASEDIR/target/$(basename "$blob")"
++		ln -s "$blob" "$BASEDIR/blobs/${blob##*/}"
+ 	done
+ fi
+ 
+-# Scan through mounted partitions and symlink all of the blobs.
+-# This loop ignores blobs with names already present in the
+-# target to allow preinstalled blobs to override ones in the partitions.
+-for blob in "$BASEDIR"/mnt/*/image/* "$BASEDIR"/mnt/*/firmware/*
++# Link each partition's blobs by file name, the first copy of a name winning.
++# Vendor's firmware/ goes first: Android's ueventd searches /vendor/firmware
++# before the modem partition, and OEMs ship rebuilt DSP images there. Whole
++# names are compared, as ueventd does, so vendor's wlanmdsp.otaupdate does not
++# hide the modem's wlanmdsp.mbn. ln -s without -f keeps a name that exists and
++# goes on with the rest, which is exactly that rule, with no loop per file.
++for dir in "$BASEDIR"/mnt/*/firmware "$BASEDIR"/mnt/*/image
+ do
+-	if ! [ -e "$blob" ]; then continue; fi;
+-
+-	DIR="$(dirname "$blob")"
+-	BLOBBASE="${blob##*/}"
+-	BLOBBASE="${BLOBBASE%.*}"
+-
+-	# Skip blob prefix if it's already present.
+-	for prefix in "$BASEDIR/target/$BLOBBASE."*
+-	do
+-		if [ -e "$prefix" ]; then continue 2; fi
+-	done
+-
+-	for part in "$DIR"/"$BLOBBASE"*
+-	do
+-		if [ -f "$part" ]
+-		then
+-			ln -s "$part" "$BASEDIR/target/$(basename "$part")"
+-		fi
+-	done
++	case "$dir" in "$BASEDIR"/mnt/bluetooth*) continue ;; esac
++	set -- "$dir"/*
++	glob_matched "$1" || continue
++	ln -s "$@" "$BASEDIR/blobs/" 2>/dev/null || :
+ done
+ 
+-# Check for sns.reg in persist partition
+-link_path "$BASEDIR"/mnt/persist/sensors/sns.reg "$BASEDIR"/target/qcom/sensors/sns.reg
++# Some modem images keep a subsystem in a subfolder of image/: the SM4450
++# boards' WPSS is image/adrastea/wpss.mdt. Link those files too, after every
++# top-level blob, so a top-level name still wins.
++for dir in "$BASEDIR"/mnt/*/image/*/
++do
++	case "$dir" in "$BASEDIR"/mnt/bluetooth*) continue ;; esac
++	set -- "$dir"*
++	glob_matched "$1" || continue
++	ln -s "$@" "$BASEDIR/blobs/" 2>/dev/null || :
++done
+ 
+ # Mount hexagonrpc paths, see
+ # https://github.com/linux-msm/hexagonrpc#hexagonfs
+@@ -279,85 +285,85 @@ link_path "$BASEDIR/mnt/vendor$AB_SLOT/etc/sensors/sns_reg_config" "$BASEDIR/hex
+ # runtime-specific, the closest we have is socinfo from runtime kernel.
+ link_path "/sys/devices/soc0" "$BASEDIR/hexagonrpc/socinfo"
+ 
+-# Check WCNSS_qcom_wlan_nv.bin in persist partition
+-link_path "$BASEDIR"/mnt/persist/WCNSS_qcom_wlan_nv.bin "$BASEDIR"/target/WCNSS_qcom_wlan_nv.bin
+-
+-# Fixup the directory structure:
+-
+-# venus (video encoder/decoder) blobs are expected to be in a subdir.
+-# Re-link the blobs if the venus firmware wasn't already preinstalled.
+-# Different platforms expect firmware in different subdirs
+-# (as in linux-firmware-qcom) so the venus dir is duplicated multiple times
+-# under possible names for the script to be generic without complex detection.
+-
+-if [ -f "$BASEDIR/target/venus.mdt" ] && ! [ -d "$BASEDIR/target/qcom/venus-x" ]
+-then
+-	mkdir -p "$BASEDIR/target/qcom/venus-x"
+-	for part in "$BASEDIR"/target/venus.*
+-	do
+-		ln -s "$part" "$BASEDIR/target/qcom/venus-x/$(basename "$part")"
+-	done
+-fi
+-
+-VENUS_DIRS="
+-	venus-1.8
+-	venus-3.0
+-	venus-4.2
+-	venus-4.4
+-	venus-5.2
+-	venus-5.4
+-	vpu-1.0
+-	vpu-2.0
+-"
+-
+-for vdir in $VENUS_DIRS
++# Some kernel versions expect .mbn instead of legacy .mdt
++# Symlink these files together, the kernel can autodetect the type.
++for mdt in "$BASEDIR"/blobs/*.mdt
+ do
+-	if ! [ -d "$BASEDIR/target/qcom/$vdir" ] && [ -f "$BASEDIR/target/venus.mdt" ]
++	if [ -e "$mdt" ] && ! [ -e "${mdt%.mdt}.mbn" ]
+ 	then
+-		ln -s "$BASEDIR/target/qcom/venus-x" \
+-			"$BASEDIR/target/qcom/$vdir"
++		ln -s "$mdt" "${mdt%.mdt}.mbn"
+ 	fi
+ done
+ 
+-# WCNSS_qcom_wlan_nv.bin needs to be relocated too
+-if [ -h "$BASEDIR"/target/WCNSS_qcom_wlan_nv.bin ]
+-then
+-	if ! [ -f "$BASEDIR"/target/wlan/prima/WCNSS_qcom_wlan_nv.bin ]
++# Some GPU microcode has another name in the msm driver than on Android.
++# Pairs of the driver's name and Android's: A722 SQE.
++set -- gen71700_sqe.fw gen70e00_sqe.fw
++while [ $# -ge 2 ]
++do
++	if [ -e "$BASEDIR/blobs/$2" ] && ! [ -e "$BASEDIR/blobs/$1" ]
+ 	then
+-		link_path "$BASEDIR"/target/WCNSS_qcom_wlan_nv.bin "$BASEDIR"/target/wlan/prima/WCNSS_qcom_wlan_nv.bin
++		ln -s "$BASEDIR/blobs/$2" "$BASEDIR/blobs/$1"
+ 	fi
+-fi
++	shift 2
++done
+ 
+-# Devices with ath10k wcn3990 wifi/bt have bluetooth firmware on a separate
+-# "bluetooth" partition. Files from it need to be placed into qca/ subdir.
+-# Check if bluetooth partition was mounted, and if so, link files into qca/
+-if [ -d "$BASEDIR/mnt/bluetooth$AB_SLOT" ]
+-then
+-	for btblob in "$BASEDIR/mnt/bluetooth$AB_SLOT/image"/*
++# Expose the blobs where the kernel asks for this device's own firmware:
++# qcom/ (the GPU microcode the msm driver names), the SoC's folder qcom/<soc>
++# (from the devicetree's qcom,<soc> compatibles: zap shaders, DSPs) and the
++# device folders (qcom/<soc>/<vendor>[/<device>]) its firmware-names use.
++# Other folders (qcom/venus-6.0, qcom/vpu) and bare file names keep
++# resolving to the firmware shipped in /lib/firmware.
++{
++	echo qcom
++	tr '\000' '\n' < /sys/firmware/devicetree/base/compatible |
++		sed -n 's|^qcom,\([^/]*\)$|qcom/\1|p'
++	find /sys/firmware/devicetree -name firmware-name -exec cat {} + | tr '\000' '\n' |
++		sed -n 's|^\(qcom/[^/]*/.*\)/[^/]*$|\1|p'
++} | sort -u |
++	while read -r dir
+ 	do
+-		link_path "$btblob" "$BASEDIR"/target/qca/"$(basename "$btblob")"
++		# A device folder named like a modem image/ subfolder gets that subfolder's
++		# files, since the Duo has a wpss.mdt in both image/qca6750/ and image/wcn7750/.
++		set -- "$BASEDIR"/blobs/*
++		case "$dir" in
++		qcom/*/*/*)
++			set -- "$BASEDIR"/mnt/*/image/"${dir##*/}"/*
++			glob_matched "$1" || set -- "$BASEDIR"/blobs/*
++			;;
++		esac
++		glob_matched "$1" || continue
++		mkdir -p "$BASEDIR/target/$dir"
++		ln -s "$@" "$BASEDIR/target/$dir/" 2>/dev/null || :
++		for mdt in "$BASEDIR/target/$dir"/*.mdt
++		do
++			if [ -e "$mdt" ] && ! [ -e "${mdt%.mdt}.mbn" ]
++			then
++				ln -s "$mdt" "${mdt%.mdt}.mbn"
++			fi
++		done
+ 	done
+-fi
+ 
+-# Some kernel versions expect .mbn instead of legacy .mdt
+-# Symlink these files together, the kernel can autodetect the type.
+-find "$BASEDIR"/target/ \
+-	-name '*.mdt' \
+-	-exec sh -c 'ln -s $0 ${0%.mdt}.mbn' {} \;
+-
+-# It's customary to define device-model-specific firmware prefix in
+-# devicetree to separate similarly named but differently signed blobs
+-# between different devices. This script handles those by guessing
+-# the common prefix and symlinking the firmware tree to it, which
+-# relies on following implications:
+-#  - The device uses the same firmware prefix for all blobs;
+-#  - All blob file names in the prefix are same as in downstream,
+-#    with the exception that .mbn instead of legacy .mdt may be used
+-FIRMWARE_PREFIX=$(find /sys/firmware/devicetree -name "firmware-name" | head -n1 | xargs cat | xargs dirname)
+-
+-if [ -n "$FIRMWARE_PREFIX" ]
++# Bluetooth firmware: the bluetooth partition's image/, as qca/<name>.
++for dir in "$BASEDIR"/mnt/bluetooth*/image
++do
++	set -- "$dir"/*
++	glob_matched "$1" || continue
++	mkdir -p "$BASEDIR/target/qca"
++	ln -s "$@" "$BASEDIR/target/qca/" 2>/dev/null || :
++done
++
++# Overrides: the way to give one board a known-good blob for one path when its
++# own partitions carry a bad one. Signed images (DSPs, zap shaders) only load
++# from the same device's own copy, so this suits open ones (GPU microcode,
++# Bluetooth, amp configs) or a copy taken from that device.
++if [ -d "$OVERRIDE_DIR" ]
+ then
+-	link_path "$BASEDIR/target" "$BASEDIR/target/$FIRMWARE_PREFIX"
++	(cd "$OVERRIDE_DIR" && find . -type f) | while read -r f
++	do
++		f="${f#./}"
++		case "$f" in */*) mkdir -p "$BASEDIR/target/${f%/*}" ;; esac
++		ln -sfn "$OVERRIDE_DIR/$f" "$BASEDIR/target/$f"
++	done
+ fi
+ 
+ # Set the new custom firmware path:

@@ -1,0 +1,33 @@
+From: sunshineinabox <aqemail@gmail.com>
+Date: Fri, 4 Dec 2026 16:00:00 +0000
+Subject: [PATCH] iommu/arm-smmu-qcom: Add Eliza MDSS compatible
+
+Give the Eliza MDSS an identity domain at boot and the ACTLR value the
+other recent MDSS entries use. The vendor DT of the Retroid Pocket Duo
+does both for the display stream: qcom,handoff-smrs = <0x800 0x2> keeps
+the bootloader's mapping, and qcom,actlr = <0x800 0x2 0x1> sets CMTLB
+with the default prefetch.
+---
+ drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c |    3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c b/drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c
+--- a/drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c
++++ b/drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c
+@@ -39,6 +39,8 @@
+ 			.data = (const void *) (PREFETCH_DEEP | CPRE | CMTLB) },
+ 	{ .compatible = "qcom,adreno-smmu",
+ 			.data = (const void *) (PREFETCH_DEEP | CPRE | CMTLB) },
++	{ .compatible = "qcom,eliza-mdss",
++			.data = (const void *) (PREFETCH_DEFAULT | CMTLB) },
+ 	{ .compatible = "qcom,fastrpc-compute-cb",
+ 			.data = (const void *) (PREFETCH_DEEP | CPRE | CMTLB) },
+ 	{ .compatible = "qcom,glymur-mdss",
+@@ -408,6 +410,7 @@
+ static const struct of_device_id qcom_smmu_client_of_match[] __maybe_unused = {
+ 	{ .compatible = "qcom,adreno" },
+ 	{ .compatible = "qcom,adreno-gmu" },
++	{ .compatible = "qcom,eliza-mdss" },
+ 	{ .compatible = "qcom,glymur-mdss" },
+ 	{ .compatible = "qcom,mdp4" },
+ 	{ .compatible = "qcom,mdss" },

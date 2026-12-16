@@ -1,0 +1,327 @@
+drm/panel: vtdr6130-cog: add the AYN Odin 2 Portal VTDR6130
+
+Odin 2 Portal units with a Visionox VTDR6130 AMOLED instead of the
+ICNA3512 (compatible vtdr6130,odin2portal): the on-command sequence of
+AYN's Android panel node (qcom,mdss_dsi_vtdr6130_dsc_cmd), the Odin 3
+Portal's command set and timings (0558's modes), sent as DCS writes with
+the PPS before display on, DSC, and a 1..3413 backlight range
+(qcom,mdss-dsi-bl-max-level).
+
+The panel has no EDID, so gamescope never looks up a known-display
+profile for it; publish a built-in one (factory P3/D65 primaries and gamma
+2.2 from the Android QDCM data). The frame length (0xb1) equals the
+vertical front porch in lines, so it is taken from the mode being set
+instead of two fixed values: modes with a stretched front porch (gamescope
+dynamic_modegen) run at their own rate, rates up to 60 Hz on the 60 Hz
+drive slot. Because the length follows the mode, this panel has no
+frame_len knobs (0557's knobs store two fixed values).
+
+Below about DBV 100 the panel goes dark, and gamescope maps Steam's slider
+linearly with a ~1 % floor, so its minimum read as a black screen: levels
+1..max are spread over DBV 100..max (0 stays off), and get_brightness maps
+the DBV back to a level.
+
+Supplies vddio 1.8 V, vdd 2.8 V, vci 3.0 V and blvdd 5.0 V with Android's
+loads, brought up in order with reset held (0558's supply_config).
+
+From ROCKNIX/distribution PR #3664 (TheWeaklessOne: 0510 panel, 0511 EDID
+and frame length from the mode, 0512 backlight floor; tested by its author
+on one unit, RAM-booted on 7.3.5) as the base, with the supply list and
+Android supply loads from armada-os/armada PR #931 (Eterst, 1308). Both
+PRs are open. The get_brightness inverse of 0512's spread is ours.
+
+diff --git a/drivers/gpu/drm/panel/panel-visionox-vtdr6130-cog.c b/drivers/gpu/drm/panel/panel-visionox-vtdr6130-cog.c
+index aefb207..0535456 100644
+--- a/drivers/gpu/drm/panel/panel-visionox-vtdr6130-cog.c
++++ b/drivers/gpu/drm/panel/panel-visionox-vtdr6130-cog.c
+@@ -21,6 +21,7 @@
+ #include <drm/drm_of.h>
+ #include <drm/drm_connector.h>
+ #include <drm/drm_crtc.h>
++#include <drm/drm_edid.h>
+ #include <drm/drm_mipi_dsi.h>
+ #include <drm/drm_modes.h>
+ #include <drm/drm_panel.h>
+@@ -85,6 +86,17 @@ struct panel_desc {
+ 	bool off_in_lpm;
+ 	unsigned int display_off_delay_ms;
+ 
++	/* Backlight range in DBV; 0 means 4095. */
++	unsigned int bl_max;
++	/*
++	 * Lowest DBV that still lights the panel visibly: backlight levels
++	 * 1..bl_max are spread over bl_min..bl_max, 0 stays off.
++	 */
++	unsigned int bl_min;
++	/* Built-in EDID, for panels whose users (gamescope) need one. */
++	const u8 *edid;
++	size_t edid_size;
++
+ 	/*
+ 	 * DDIC frame-length calibration: the writer for this panel's layout and
+ 	 * its stock 120/60 Hz values. A panel without a writer has no knobs.
+@@ -539,6 +551,171 @@ static struct panel_desc vtdr6130_odin3portal_desc = {
+ 	.supply_config = odin3portal_supply_config,
+ };
+ 
++/*
++ * AYN Odin 2 Portal units with a Visionox VTDR6130 instead of the ICNA3512
++ * (AYN's Android selects qcom,mdss_dsi_vtdr6130_dsc_cmd on them): the
++ * on-command of that Android node, the Odin 3 Portal's command set and
++ * timings, sent as DCS writes with the PPS before display on.
++ *
++ * The frame length is the vertical front porch in lines (18 at 120 Hz, 1974
++ * at 60 Hz), so it is taken from the mode being set: a mode with a stretched
++ * front porch (gamescope's dynamic_modegen) runs at its own rate. 0x6c 0x00
++ * selects the 120 Hz drive slot (offset 0x04), 0x6c 0x01 the 60 Hz one
++ * (offset 0x0b); rates up to 60 Hz use the latter. No frame_len knobs: the
++ * length follows the mode, not two stored values.
++ */
++#define VTDR6130_ODIN2PORTAL_MIN_FRAME_LEN	18
++
++static u16 vtdr6130_odin2portal_frame_len(struct panel_info *pinfo, bool *slow)
++{
++	const struct drm_display_mode *m = &pinfo->desc->modes[0];
++	struct drm_connector *connector = pinfo->connector;
++
++	if (connector && connector->state && connector->state->crtc &&
++	    connector->state->crtc->state->mode.vdisplay == m->vdisplay)
++		m = &connector->state->crtc->state->mode;
++
++	*slow = drm_mode_vrefresh(m) <= 60;
++	return max_t(int, m->vsync_start - m->vdisplay,
++		     VTDR6130_ODIN2PORTAL_MIN_FRAME_LEN);
++}
++
++static int vtdr6130_odin2portal_init_sequence(struct panel_info *pinfo)
++{
++	struct mipi_dsi_multi_context dsi_ctx = { .dsi = pinfo->dsi };
++	struct drm_dsc_picture_parameter_set pps;
++	bool slow;
++	u16 fl = vtdr6130_odin2portal_frame_len(pinfo, &slow);
++
++	pinfo->dsi->mode_flags |= MIPI_DSI_MODE_LPM;
++
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x03, 0x01);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x35, 0x00);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x53, 0x20);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x51, 0x0d, 0x75);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x59, 0x09);
++	if (slow)
++		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x6c, 0x01);
++	else
++		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x6c, 0x00);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x6f, 0x02);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x70,
++				     0x11, 0x00, 0x00, 0x89, 0x30, 0x80, 0x07, 0x80,
++				     0x04, 0x38, 0x00, 0x08, 0x02, 0x1c, 0x02, 0x1c,
++				     0x02, 0x00, 0x02, 0x0e, 0x00, 0x20, 0x00, 0xbb,
++				     0x00, 0x07, 0x00, 0x0c, 0x0d, 0xb7, 0x0c, 0xb7,
++				     0x18, 0x00, 0x10, 0xf0, 0x03, 0x0c, 0x20, 0x00,
++				     0x06, 0x0b, 0x0b, 0x33, 0x0e, 0x1c, 0x2a, 0x38,
++				     0x46, 0x54, 0x62, 0x69, 0x70, 0x77, 0x79, 0x7b,
++				     0x7d, 0x7e, 0x01, 0x02, 0x01, 0x00, 0x09, 0x40,
++				     0x09, 0xbe, 0x19, 0xfc, 0x19, 0xfa, 0x19, 0xf8,
++				     0x1a, 0x38, 0x1a, 0x78, 0x1a, 0xb6, 0x2a, 0xb6,
++				     0x2a, 0xf4, 0x2a, 0xf4, 0x4b, 0x34, 0x63, 0x74,
++				     0x00, 0x00, 0x00, 0x00, 0x00, 0x00);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x72, 0x00);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xf0, 0xaa, 0x10);
++	if (slow)
++		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x65, 0x0b);
++	else
++		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x65, 0x04);
++	mipi_dsi_dcs_write_buffer_multi(&dsi_ctx, (u8[]){ 0xb1, fl >> 8, fl & 0xff }, 3);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0x80);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x65, 0x0a);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xf9, 0xa8);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0x81);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x65, 0x06);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xf3, 0x87);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x65, 0x09);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xf3, 0x00);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x65, 0x0a);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xf3, 0x10);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x65, 0x10);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xf3, 0x10);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xf0, 0xaa, 0x00);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0x00);
++
++	mipi_dsi_dcs_exit_sleep_mode_multi(&dsi_ctx);
++	mipi_dsi_msleep(&dsi_ctx, 120);
++
++	drm_dsc_pps_payload_pack(&pps, &pinfo->desc->dsc);
++	mipi_dsi_picture_parameter_set_multi(&dsi_ctx, &pps);
++
++	mipi_dsi_dcs_set_display_on_multi(&dsi_ctx);
++	mipi_dsi_msleep(&dsi_ctx, 20);
++
++	return dsi_ctx.accum_err;
++}
++
++/*
++ * EDID 1.4: PNP "AYN", product 0x6130, "Odin2 Portal" / "VTDR6130", 10 bpc,
++ * gamma 2.2, DCI-P3 primaries with a D65 white point (Android's
++ * qdcm_calib_data_vtdr6130_amoled_cmd_mode_dsi_visionox_1080p_panel_with_DSC),
++ * one detailed timing: the 120 Hz mode above, 87x155 mm.
++ */
++static const u8 vtdr6130_odin2portal_edid[] = {
++	0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00, 0x07, 0x2e, 0x30, 0x61,
++	0x00, 0x00, 0x00, 0x00, 0x00, 0x22, 0x01, 0x04, 0xb0, 0x09, 0x10, 0x78,
++	0x02, 0x0f, 0x91, 0xae, 0x52, 0x43, 0xb0, 0x26, 0x0f, 0x50, 0x54, 0x00,
++	0x00, 0x00, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
++	0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x24, 0x71, 0x38, 0x9a, 0x40, 0x80,
++	0x24, 0x70, 0x2c, 0x0a, 0x24, 0x04, 0x57, 0x9b, 0x00, 0x00, 0x00, 0x18,
++	0x00, 0x00, 0x00, 0xfc, 0x00, 0x4f, 0x64, 0x69, 0x6e, 0x32, 0x20, 0x50,
++	0x6f, 0x72, 0x74, 0x61, 0x6c, 0x0a, 0x00, 0x00, 0x00, 0xfe, 0x00, 0x56,
++	0x54, 0x44, 0x52, 0x36, 0x31, 0x33, 0x30, 0x0a, 0x20, 0x20, 0x20, 0x20,
++	0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x41,
++};
++
++/* Android's supply table for that node: vddio, vdd (2.8 V), vci, blvdd. */
++static const struct regulator_bulk_data odin2portal_panel_supplies[] = {
++	{ .supply = "vddio" },
++	{ .supply = "vdd" },
++	{ .supply = "vci" },
++	{ .supply = "blvdd" },
++};
++
++static const struct vtdr6130_supply_config odin2portal_supply_config[] = {
++	{ 1800000, 1800000, 200000, 0, 20, 0 },
++	{ 2800000, 2800000, 299000, 0, 0, 0 },
++	{ 3000000, 3000000, 10000, 0, 0, 0 },
++	{ 5000000, 5000000, 0, 0, 0, 0 },
++};
++
++static struct panel_desc vtdr6130_odin2portal_desc = {
++	.modes = vtdr6130_portal_modes,
++	.num_modes = ARRAY_SIZE(vtdr6130_portal_modes),
++	.width_mm = 155,
++	.height_mm = 87,
++	.bpc = 8,
++	.lanes = 4,
++	.format = MIPI_DSI_FMT_RGB888,
++	.mode_flags = MIPI_DSI_MODE_NO_EOT_PACKET |
++		      MIPI_DSI_CLOCK_NON_CONTINUOUS | MIPI_DSI_MODE_LPM,
++	.init_sequence = vtdr6130_odin2portal_init_sequence,
++	/* Android: qcom,mdss-dsi-bl-max-level = <0xd55> */
++	.bl_max = 3413,
++	/*
++	 * Below about DBV 100 this panel goes dark: at 60 nothing is visible,
++	 * at 100 it is dim but usable (ROCKNIX, checked on a unit).
++	 */
++	.bl_min = 100,
++	.edid = vtdr6130_odin2portal_edid,
++	.edid_size = sizeof(vtdr6130_odin2portal_edid),
++	.dsc = {
++		.dsc_version_major = 1,
++		.dsc_version_minor = 1,
++		.slice_height = 12,
++		.slice_width = 540,
++		.slice_count = 2,
++		.bits_per_component = 8,
++		.bits_per_pixel = 8 << 4,
++		.block_pred_enable = true,
++	},
++	.supplies = odin2portal_panel_supplies,
++	.num_supplies = ARRAY_SIZE(odin2portal_panel_supplies),
++	.supply_config = odin2portal_supply_config,
++};
++
+ static int vtdr6130_power_off(struct panel_info *pinfo, unsigned int count)
+ {
+ 	const struct vtdr6130_supply_config *config = pinfo->desc->supply_config;
+@@ -710,6 +887,15 @@ static int vtdr6130_get_modes(struct drm_panel *panel,
+ 		drm_mode_probed_add(connector, mode);
+ 	}
+ 
++	/* Publish the EDID property only; the modes stay the panel's own. */
++	if (pinfo->desc->edid) {
++		const struct drm_edid *drm_edid = drm_edid_alloc(pinfo->desc->edid,
++								 pinfo->desc->edid_size);
++
++		drm_edid_connector_update(connector, drm_edid);
++		drm_edid_free(drm_edid);
++	}
++
+ 	connector->display_info.width_mm = pinfo->desc->width_mm;
+ 	connector->display_info.height_mm = pinfo->desc->height_mm;
+ 	connector->display_info.bpc = pinfo->desc->bpc;
+@@ -733,13 +919,31 @@ static const struct drm_panel_funcs vtdr6130_panel_funcs = {
+ 	.get_orientation = vtdr6130_get_orientation,
+ };
+ 
++/* The inverse of the bl_min spread in update_status, so actual_brightness reads levels. */
++static int vtdr6130_dbv_to_level(struct panel_info *pinfo, unsigned int max, u16 dbv)
++{
++	unsigned int min = pinfo->desc->bl_min;
++
++	if (!dbv || !min || min >= max)
++		return dbv;
++	if (dbv <= min)
++		return 1;
++
++	return 1 + DIV_ROUND_CLOSEST((dbv - min) * (max - 1), max - min);
++}
++
+ static int vtdr6130_bl_update_status(struct backlight_device *bl)
+ {
+ 	struct mipi_dsi_device *dsi = bl_get_data(bl);
+ 	struct panel_info *pinfo = mipi_dsi_get_drvdata(dsi);
+ 	u16 brightness = backlight_get_brightness(bl);
++	unsigned int min = pinfo->desc->bl_min, max = bl->props.max_brightness;
+ 	int ret;
+ 
++	/* Levels 1..max over DBV bl_min..max (bl_min: see the descriptor). */
++	if (brightness && min && min < max)
++		brightness = min + DIV_ROUND_CLOSEST((brightness - 1) * (max - min), max - 1);
++
+ 	guard(mutex)(&pinfo->lock);
+ 
+ 	dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;
+@@ -770,7 +974,7 @@ static int vtdr6130_bl_get_brightness(struct backlight_device *bl)
+ 
+ 	dsi->mode_flags |= MIPI_DSI_MODE_LPM;
+ 
+-	return brightness;
++	return vtdr6130_dbv_to_level(pinfo, bl->props.max_brightness, brightness);
+ }
+ 
+ static const struct backlight_ops vtdr6130_bl_ops = {
+@@ -778,13 +982,14 @@ static const struct backlight_ops vtdr6130_bl_ops = {
+ 	.get_brightness = vtdr6130_bl_get_brightness,
+ };
+ 
+-static struct backlight_device *vtdr6130_create_backlight(struct mipi_dsi_device *dsi)
++static struct backlight_device *vtdr6130_create_backlight(struct mipi_dsi_device *dsi,
++							   unsigned int max)
+ {
+ 	struct device *dev = &dsi->dev;
+ 	const struct backlight_properties props = {
+ 		.type = BACKLIGHT_RAW,
+-		.brightness = 4095,
+-		.max_brightness = 4095,
++		.brightness = max,
++		.max_brightness = max,
+ 	};
+ 
+ 	return devm_backlight_device_register(dev, dev_name(dev), dev, dsi,
+@@ -927,7 +1132,8 @@ static int vtdr6130_probe(struct mipi_dsi_device *dsi)
+ 
+ 	pinfo->panel.prepare_prev_first = true;
+ 
+-    pinfo->panel.backlight = vtdr6130_create_backlight(dsi);
++    pinfo->panel.backlight = vtdr6130_create_backlight(dsi,
++						       pinfo->desc->bl_max ?: 4095);
+ 	if (IS_ERR(pinfo->panel.backlight))
+ 		return dev_err_probe(dev, PTR_ERR(pinfo->panel.backlight),
+ 				     "Failed to create backlight\n");
+@@ -950,6 +1156,7 @@ static int vtdr6130_probe(struct mipi_dsi_device *dsi)
+ }
+ 
+ static const struct of_device_id vtdr6130_of_match[] = {
++	{ .compatible = "vtdr6130,odin2portal", .data = &vtdr6130_odin2portal_desc },
+ 	{ .compatible = "vtdr6130,odin3portal", .data = &vtdr6130_odin3portal_desc },
+ 	{ .compatible = "vtdr6130,rp6", .data = &vtdr6130_rp6_desc },
+ 	{ .compatible = "vtdr6130,rp5", .data = &vtdr6130_sm8250_desc },

@@ -1,0 +1,887 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sunshineinabox <aqemail@gmail.com>
+Date: Sat, 5 Dec 2026 22:23:09 -0800
+Subject: [PATCH] Input: aw86927 - support the AW8692x family and vendor
+ waveform libraries
+
+The vendor driver runs the AW86925 to AW86928 through one code path, so
+accept all four, and read the chip ID before the soft reset as it does.
+
+Boards can name their Android waveform library (haptic_ram.bin) with
+firmware-name. The chip is then driven the way the vendor driver plays a
+constant effect: the library loaded into RAM, its last waveform looped
+with auto brake, the boost bypassed and the gain scaled to the battery
+voltage. awinic,boost-microvolt sets the boost, 8.5 V by default.
+---
+ .../bindings/input/awinic,aw86927.yaml        |  16 +
+ drivers/input/misc/aw86927.c                  | 658 ++++++++++++++++--
+ 2 files changed, 634 insertions(+), 40 deletions(-)
+
+diff --git a/Documentation/devicetree/bindings/input/awinic,aw86927.yaml b/Documentation/devicetree/bindings/input/awinic,aw86927.yaml
+index bd74b81..3ae535c 100644
+--- a/Documentation/devicetree/bindings/input/awinic,aw86927.yaml
++++ b/Documentation/devicetree/bindings/input/awinic,aw86927.yaml
+@@ -15,6 +15,9 @@ properties:
+       - const: awinic,aw86927
+       - items:
+           - enum:
++              - awinic,aw86925
++              - awinic,aw86926
++              - awinic,aw86928
+               - awinic,aw86938
+           - const: awinic,aw86927
+ 
+@@ -27,6 +30,19 @@ properties:
+   interrupts:
+     maxItems: 1
+ 
++  firmware-name:
++    maxItems: 1
++    description:
++      Waveform library from the vendor's Android driver (haptic_ram.bin), AW8692x
++      parts only. With it the chip is set up as that driver sets it up and rumble
++      plays the library's last waveform in a loop, instead of the built-in sine.
++
++  awinic,boost-microvolt:
++    description: Boost converter output voltage, AW8692x parts only.
++    minimum: 6000000
++    maximum: 11437000
++    default: 8500000
++
+ required:
+   - compatible
+   - reg
+diff --git a/drivers/input/misc/aw86927.c b/drivers/input/misc/aw86927.c
+index f53b8f0..23ae2c0 100644
+--- a/drivers/input/misc/aw86927.c
++++ b/drivers/input/misc/aw86927.c
+@@ -10,13 +10,18 @@
+ #include <linux/bitfield.h>
+ #include <linux/bits.h>
+ #include <linux/delay.h>
++#include <linux/firmware.h>
+ #include <linux/gpio/consumer.h>
+ #include <linux/i2c.h>
+ #include <linux/input.h>
+ #include <linux/module.h>
++#include <linux/property.h>
+ #include <linux/regmap.h>
+ #include <linux/regulator/consumer.h>
++#include <linux/slab.h>
++#include <linux/string.h>
+ #include <linux/types.h>
++#include <linux/unaligned.h>
+ 
+ #define AW86927_RSTCFG_REG			0x00
+ #define AW86927_RSTCFG_SOFTRST			0xaa
+@@ -55,8 +60,10 @@
+ #define AW86927_PLAYCFG3_AUTO_BST_MASK		GENMASK(4, 4)
+ #define AW86927_PLAYCFG3_AUTO_BST_ENABLE	1
+ #define AW86927_PLAYCFG3_AUTO_BST_DISABLE	0
++#define AW86927_PLAYCFG3_BRK_EN_MASK		GENMASK(2, 2)
+ #define AW86927_PLAYCFG3_PLAY_MODE_MASK		GENMASK(1, 0)
+ #define AW86927_PLAYCFG3_PLAY_MODE_RAM		0
++#define AW86927_PLAYCFG3_PLAY_MODE_STOP		3
+ 
+ #define AW86927_PLAYCFG4_REG			0x09
+ #define AW86927_PLAYCFG4_STOP			BIT(1)
+@@ -88,8 +95,19 @@
+ #define AW86927_CONTCFG13_BEME_SET_MASK		GENMASK(3, 0)
+ 
+ #define AW86927_BASEADDRH_REG			0x2d
++#define AW86927_BASEADDRH_MASK			GENMASK(4, 0)
+ #define AW86927_BASEADDRL_REG			0x2e
+ 
++/* RTP FIFO almost-empty/almost-full thresholds: high nibbles, then the low bytes */
++#define AW86927_RTPCFG3_REG			0x2f
++#define AW86927_RTPCFG3_FIFO_AEH_MASK		GENMASK(7, 4)
++#define AW86927_RTPCFG3_FIFO_AFH_MASK		GENMASK(3, 0)
++
++/* TRGCFG1-3 and TRGCFG4-6: rising and falling edge of trigger 1-3 */
++#define AW86927_TRGCFG1_REG			0x33
++#define AW86927_TRGCFG_NUM			6
++#define AW86927_TRGCFG_ENABLE_MASK		GENMASK(7, 7)
++
+ #define AW86927_GLBRD5_REG			0x3f
+ #define AW86927_GLBRD5_STATE_MASK		GENMASK(3, 0)
+ #define AW86927_GLBRD5_STATE_STANDBY		0
+@@ -117,6 +135,8 @@
+ #define AW86927_SYSCTRL4_INT_MODE_EDGE		1
+ #define AW86927_SYSCTRL4_GAIN_BYPASS_MASK	GENMASK(0, 0)
+ 
++#define AW86927_SYSCTRL5_REG			0x47
++
+ #define AW86927_PWMCFG1_REG			0x48
+ #define AW86927_PWMCFG1_PRC_EN_MASK		GENMASK(7, 7)
+ #define AW86927_PWMCFG1_PRC_DISABLE		0
+@@ -131,6 +151,7 @@
+ #define AW86927_VBATCTRL_REG			0x4c
+ #define AW86927_VBATCTRL_VBAT_MODE_MASK		GENMASK(6, 6)
+ #define AW86927_VBATCTRL_VBAT_MODE_SW		0
++#define AW86927_VBATCTRL_VBAT_MODE_HW		1
+ 
+ #define AW86927_DETCFG1_REG			0x4d
+ #define AW86927_DETCFG1_DET_GO_MASK		GENMASK(1, 0)
+@@ -143,15 +164,35 @@
+ #define AW86927_DETCFG2_D2S_GAIN_MASK		GENMASK(2, 0)
+ #define AW86927_DETCFG2_D2S_GAIN_10		4
+ 
++#define AW86927_DETRD1_REG			0x4f
++#define AW86927_DETRD1_AVG_DATA_MASK		GENMASK(1, 0)
++
+ #define AW86927_CHIPIDH_REG			0x57
+ #define AW86927_CHIPIDL_REG			0x58
++#define AW86925_CHIPID				0x9250
++#define AW86926_CHIPID				0x9260
+ #define AW86927_CHIPID				0x9270
++#define AW86928_CHIPID				0x9280
+ #define AW86938_CHIPID				0x9380
+ 
+ #define AW86927_TMCFG_REG			0x5b
+ #define AW86927_TMCFG_UNLOCK			0x7d
+ #define AW86927_TMCFG_LOCK			0x00
+ 
++/* eFuse: reload command, then the lock, trim and oscillator-trim bytes */
++#define AW86927_EFCFG1_REG			0x5c
++#define AW86927_EFCFG1_RELOAD			0x09
++#define AW86927_EFCFG6_REG			0x61
++#define AW86927_EFCFG6_LOCK			BIT(7)
++#define AW86927_EFCFG7_RESERVED			BIT(7)
++#define AW86927_EFCFG8_BST_IPEAK_MASK		GENMASK(7, 4)
++#define AW86927_EFCFG9_REG			0x64
++#define AW86927_EFCFG9_TRIM_OSC_MASK		GENMASK(3, 0)
++#define AW86927_EFCFG9_TRIM_OSC_MIN		5
++
++#define AW86927_ANACFG2_REG			0x67
++#define AW86927_ANACFG2_INIT			0x80
++
+ #define AW86927_ANACFG11_REG			0x70
+ 
+ #define AW86927_ANACFG12_REG			0x71
+@@ -170,6 +211,26 @@
+ #define AW86927_ANACFG16_BST_SRC_MASK		GENMASK(4, 4)
+ #define AW86927_ANACFG16_BST_SRC_3NS		0
+ 
++#define AW86927_ANACFG20_REG			0x79
++#define AW86927_ANACFG20_TRIM_LRA_MASK		GENMASK(5, 0)
++
++/* Boost output: 3.5 V plus 62.5 mV per step */
++#define AW86927_BST_MIN_UV			6000000
++#define AW86927_BST_MAX_UV			11437000
++#define AW86927_BST_VREFSET(uv)			(((uv) / 1000 - 3500) * 10 / 625)
++
++/*
++ * haptic_ram.bin is a big-endian checksum and RAM base address, then the RAM
++ * image: a version byte, start/end pairs and the waveforms. Battery gain
++ * compensation scales to 4.2 V and stops at what 3.0 V would need.
++ */
++#define AW86927_LIB_HDR_LEN			4
++#define AW86927_LIB_CHUNK			2048
++#define AW86927_VBAT_REF_MV			4200
++#define AW86927_VBAT_MIN_MV			3000
++#define AW86927_VBAT_MAX_MV			4500
++#define AW86927_GAIN_FULL			0x80
++
+ /* default value of base addr */
+ #define AW86927_RAM_BASE_ADDR			0x800
+ #define AW86927_BASEADDRH_VAL			0x08
+@@ -194,6 +255,12 @@ struct aw86927_data {
+ 	struct regmap *regmap;
+ 	struct gpio_desc *reset_gpio;
+ 	u16 level;
++	u32 boost_uv;
++	/* waveform library mode: the file, the waveform looped, last battery reading */
++	const char *lib_name;
++	u8 lib_seq;
++	u32 vbat_mv;
++	bool playing;
+ };
+ 
+ static const struct regmap_config aw86927_regmap_config = {
+@@ -402,6 +469,222 @@ static int aw86927_play_sine(struct aw86927_data *haptics)
+ 	return 0;
+ }
+ 
++static int aw86927_raminit(struct aw86927_data *haptics, bool on)
++{
++	int err;
++
++	err = regmap_update_bits(haptics->regmap, AW86927_SYSCTRL3_REG,
++				 AW86927_SYSCTRL3_EN_RAMINIT_MASK,
++				 FIELD_PREP(AW86927_SYSCTRL3_EN_RAMINIT_MASK,
++					    on ? AW86927_SYSCTRL3_EN_RAMINIT_ON :
++						 AW86927_SYSCTRL3_EN_RAMINIT_OFF));
++	if (!err && on)
++		usleep_range(500, 600);
++
++	return err;
++}
++
++static int aw86927_set_ram_addr(struct aw86927_data *haptics, u16 addr)
++{
++	int err;
++
++	err = regmap_write(haptics->regmap, AW86927_RAMADDRH_REG, addr >> 8);
++	if (err)
++		return err;
++
++	return regmap_write(haptics->regmap, AW86927_RAMADDRL_REG, addr & 0xff);
++}
++
++/*
++ * Stop as the vendor's AW8692x driver does, forcing standby if the chip doesn't
++ * get there itself.
++ */
++static int aw86927_lib_stop(struct aw86927_data *haptics)
++{
++	int err;
++
++	haptics->playing = false;
++
++	err = aw86927_raminit(haptics, true);
++	if (err)
++		return err;
++
++	err = regmap_update_bits(haptics->regmap, AW86927_PLAYCFG3_REG,
++				 AW86927_PLAYCFG3_PLAY_MODE_MASK,
++				 FIELD_PREP(AW86927_PLAYCFG3_PLAY_MODE_MASK,
++					    AW86927_PLAYCFG3_PLAY_MODE_STOP));
++	if (err)
++		return err;
++
++	err = regmap_write(haptics->regmap, AW86927_PLAYCFG4_REG, AW86927_PLAYCFG4_GO);
++	if (err)
++		return err;
++
++	err = aw86927_raminit(haptics, false);
++	if (err)
++		return err;
++
++	if (aw86927_wait_enter_standby(haptics))
++		return aw86927_play_mode(haptics, AW86927_STANDBY_MODE);
++
++	return 0;
++}
++
++/* The vendor driver's battery reading: one VBAT detection run with RAM init on */
++static int aw86927_lib_read_vbat(struct aw86927_data *haptics)
++{
++	u8 buf[2];
++	u32 code;
++	int err, err2;
++
++	err = aw86927_lib_stop(haptics);
++	if (err)
++		return err;
++
++	err = aw86927_raminit(haptics, true);
++	if (err)
++		return err;
++
++	err = regmap_update_bits(haptics->regmap, AW86927_DETCFG2_REG,
++				 AW86927_DETCFG2_DET_SEQ0_MASK,
++				 FIELD_PREP(AW86927_DETCFG2_DET_SEQ0_MASK,
++					    AW86927_DETCFG2_DET_SEQ0_VBAT));
++	if (err)
++		goto raminit_off;
++
++	err = regmap_update_bits(haptics->regmap, AW86927_DETCFG1_REG,
++				 AW86927_DETCFG1_DET_GO_MASK,
++				 FIELD_PREP(AW86927_DETCFG1_DET_GO_MASK,
++					    AW86927_DETCFG1_DET_GO_DET_SEQ0));
++	if (err)
++		goto raminit_off;
++
++	usleep_range(3000, 3500);
++
++	err = regmap_update_bits(haptics->regmap, AW86927_DETCFG1_REG,
++				 AW86927_DETCFG1_DET_GO_MASK,
++				 FIELD_PREP(AW86927_DETCFG1_DET_GO_MASK,
++					    AW86927_DETCFG1_DET_GO_NA));
++	if (err)
++		goto raminit_off;
++
++	err = regmap_bulk_read(haptics->regmap, AW86927_DETRD1_REG, buf, sizeof(buf));
++	if (err)
++		goto raminit_off;
++
++	code = FIELD_GET(AW86927_DETRD1_AVG_DATA_MASK, buf[0]) << 8 | buf[1];
++	haptics->vbat_mv = clamp(5 * 1215 * code / 1024,
++				 AW86927_VBAT_MIN_MV, AW86927_VBAT_MAX_MV);
++
++raminit_off:
++	err2 = aw86927_raminit(haptics, false);
++
++	return err ?: err2;
++}
++
++/* The rumble level on the vendor's gain scale, compensated for the battery */
++static u8 aw86927_lib_gain(struct aw86927_data *haptics)
++{
++	u32 gain = haptics->level * AW86927_GAIN_FULL / 0xffff;
++
++	gain = gain * AW86927_VBAT_REF_MV / haptics->vbat_mv;
++
++	return min_t(u32, gain,
++		     AW86927_GAIN_FULL * AW86927_VBAT_REF_MV / AW86927_VBAT_MIN_MV);
++}
++
++/*
++ * Play like the vendor driver's constant effect: the last waveform looped in
++ * RAM mode with auto brake. A new level while playing only changes the gain.
++ */
++static int aw86927_lib_play(struct aw86927_data *haptics)
++{
++	unsigned int trim;
++	int err;
++
++	if (haptics->playing)
++		return regmap_write(haptics->regmap, AW86927_PLAYCFG2_REG,
++				    aw86927_lib_gain(haptics));
++
++	err = aw86927_lib_stop(haptics);
++	if (err)
++		return err;
++
++	/*
++	 * The vendor driver uploads this LRA trim before each playback; without its
++	 * f0 calibration it is 0.
++	 */
++	err = regmap_write(haptics->regmap, AW86927_TMCFG_REG, AW86927_TMCFG_UNLOCK);
++	if (err)
++		return err;
++
++	err = regmap_write(haptics->regmap, AW86927_ANACFG20_REG, 0);
++	if (err)
++		return err;
++
++	err = regmap_write(haptics->regmap, AW86927_TMCFG_REG, AW86927_TMCFG_LOCK);
++	if (err)
++		return err;
++
++	err = aw86927_lib_read_vbat(haptics);
++	if (err)
++		return err;
++
++	err = regmap_write(haptics->regmap, AW86927_PLAYCFG2_REG, aw86927_lib_gain(haptics));
++	if (err)
++		return err;
++
++	err = regmap_write(haptics->regmap, AW86927_WAVCFG1_REG, haptics->lib_seq);
++	if (err)
++		return err;
++
++	err = regmap_update_bits(haptics->regmap, AW86927_WAVCFG9_REG,
++				 AW86927_WAVCFG9_SEQ1LOOP_MASK,
++				 FIELD_PREP(AW86927_WAVCFG9_SEQ1LOOP_MASK,
++					    AW86927_WAVCFG9_SEQ1LOOP_INFINITELY));
++	if (err)
++		return err;
++
++	err = regmap_update_bits(haptics->regmap, AW86927_PLAYCFG3_REG,
++				 AW86927_PLAYCFG3_PLAY_MODE_MASK | AW86927_PLAYCFG3_BRK_EN_MASK,
++				 FIELD_PREP(AW86927_PLAYCFG3_PLAY_MODE_MASK,
++					    AW86927_PLAYCFG3_PLAY_MODE_RAM) |
++				 FIELD_PREP(AW86927_PLAYCFG3_BRK_EN_MASK, 1));
++	if (err)
++		return err;
++
++	err = regmap_update_bits(haptics->regmap, AW86927_PLAYCFG1_REG,
++				 AW86927_PLAYCFG1_BST_MODE_MASK,
++				 FIELD_PREP(AW86927_PLAYCFG1_BST_MODE_MASK,
++					    AW86927_PLAYCFG1_BST_MODE_BYPASS));
++	if (err)
++		return err;
++
++	err = regmap_update_bits(haptics->regmap, AW86927_VBATCTRL_REG,
++				 AW86927_VBATCTRL_VBAT_MODE_MASK,
++				 FIELD_PREP(AW86927_VBATCTRL_VBAT_MODE_MASK,
++					    AW86927_VBATCTRL_VBAT_MODE_SW));
++	if (err)
++		return err;
++
++	/* Like the vendor driver, GO only with a valid trim in place */
++	err = regmap_read(haptics->regmap, AW86927_ANACFG20_REG, &trim);
++	if (err)
++		return err;
++
++	if (trim > AW86927_ANACFG20_TRIM_LRA_MASK)
++		return regmap_write(haptics->regmap, AW86927_PLAYCFG4_REG,
++				    AW86927_PLAYCFG4_STOP);
++
++	err = regmap_write(haptics->regmap, AW86927_PLAYCFG4_REG, AW86927_PLAYCFG4_GO);
++	if (err)
++		return err;
++
++	haptics->playing = true;
++
++	return 0;
++}
++
+ static void aw86927_close(struct input_dev *input)
+ {
+ 	struct aw86927_data *haptics = input_get_drvdata(input);
+@@ -410,7 +693,10 @@ static void aw86927_close(struct input_dev *input)
+ 
+ 	cancel_work_sync(&haptics->play_work);
+ 
+-	err = aw86927_stop(haptics);
++	if (haptics->lib_name)
++		err = aw86927_lib_stop(haptics);
++	else
++		err = aw86927_stop(haptics);
+ 	if (err)
+ 		dev_err(dev, "Failed to close the Driver: %d\n", err);
+ }
+@@ -422,7 +708,10 @@ static void aw86927_haptics_play_work(struct work_struct *work)
+ 	struct device *dev = &haptics->client->dev;
+ 	int err;
+ 
+-	if (haptics->level)
++	if (haptics->lib_name)
++		err = haptics->level ? aw86927_lib_play(haptics) :
++				       aw86927_lib_stop(haptics);
++	else if (haptics->level)
+ 		err = aw86927_play_sine(haptics);
+ 	else
+ 		err = aw86927_stop(haptics);
+@@ -502,19 +791,29 @@ static int aw86927_haptic_init(struct aw86927_data *haptics)
+ 	if (err)
+ 		return err;
+ 
+-	err = regmap_update_bits(haptics->regmap,
+-				 AW86927_CONTCFG1_REG,
+-				 AW86927_CONTCFG1_BRK_BST_MD_MASK,
+-				 FIELD_PREP(AW86927_CONTCFG1_BRK_BST_MD_MASK, 0x00));
+-	if (err)
+-		return err;
++	/* With a waveform library, set up the brake as the vendor's AW8692x driver does. */
++	if (haptics->lib_name) {
++		err = regmap_update_bits(haptics->regmap,
++					 AW86927_CONTCFG5_REG,
++					 AW86927_CONTCFG5_BRK_GAIN_MASK,
++					 FIELD_PREP(AW86927_CONTCFG5_BRK_GAIN_MASK, 0x08));
++		if (err)
++			return err;
++	} else {
++		err = regmap_update_bits(haptics->regmap,
++					 AW86927_CONTCFG1_REG,
++					 AW86927_CONTCFG1_BRK_BST_MD_MASK,
++					 FIELD_PREP(AW86927_CONTCFG1_BRK_BST_MD_MASK, 0x00));
++		if (err)
++			return err;
+ 
+-	err = regmap_write(haptics->regmap,
+-			   AW86927_CONTCFG5_REG,
+-			   FIELD_PREP(AW86927_CONTCFG5_BST_BRK_GAIN_MASK, 0x05) |
+-				FIELD_PREP(AW86927_CONTCFG5_BRK_GAIN_MASK, 0x08));
+-	if (err)
+-		return err;
++		err = regmap_write(haptics->regmap,
++				   AW86927_CONTCFG5_REG,
++				   FIELD_PREP(AW86927_CONTCFG5_BST_BRK_GAIN_MASK, 0x05) |
++					FIELD_PREP(AW86927_CONTCFG5_BRK_GAIN_MASK, 0x08));
++		if (err)
++			return err;
++	}
+ 
+ 	err = regmap_update_bits(haptics->regmap, AW86927_CONTCFG10_REG,
+ 				 AW86927_CONTCFG10_BRK_TIME_MASK,
+@@ -523,12 +822,14 @@ static int aw86927_haptic_init(struct aw86927_data *haptics)
+ 	if (err)
+ 		return err;
+ 
+-	err = regmap_write(haptics->regmap,
+-			   AW86927_CONTCFG13_REG,
+-			   FIELD_PREP(AW86927_CONTCFG13_TSET_MASK, 0x06) |
+-				FIELD_PREP(AW86927_CONTCFG13_BEME_SET_MASK, 0x02));
+-	if (err)
+-		return err;
++	if (!haptics->lib_name) {
++		err = regmap_write(haptics->regmap,
++				   AW86927_CONTCFG13_REG,
++				   FIELD_PREP(AW86927_CONTCFG13_TSET_MASK, 0x06) |
++					FIELD_PREP(AW86927_CONTCFG13_BEME_SET_MASK, 0x02));
++		if (err)
++			return err;
++	}
+ 
+ 	err = regmap_update_bits(haptics->regmap,
+ 				 AW86927_DETCFG2_REG,
+@@ -584,7 +885,7 @@ static int aw86927_haptic_init(struct aw86927_data *haptics)
+ 					 AW86927_PLAYCFG1_REG,
+ 					 AW86927_PLAYCFG1_BST_VOUT_VREFSET_MASK,
+ 					 FIELD_PREP(AW86927_PLAYCFG1_BST_VOUT_VREFSET_MASK,
+-						    AW86927_PLAYCFG1_BST_8500MV));
++						    AW86927_BST_VREFSET(haptics->boost_uv)));
+ 		if (err)
+ 			return err;
+ 		break;
+@@ -607,7 +908,21 @@ static int aw86927_haptic_init(struct aw86927_data *haptics)
+ 	if (err)
+ 		return err;
+ 
+-	return 0;
++	if (!haptics->lib_name)
++		return 0;
++
++	/*
++	 * The rest of the vendor's AW8692x setup: broadcast off, and hardware battery
++	 * compensation outside RAM playback.
++	 */
++	err = regmap_write(haptics->regmap, AW86927_SYSCTRL5_REG, haptics->client->addr);
++	if (err)
++		return err;
++
++	return regmap_update_bits(haptics->regmap, AW86927_VBATCTRL_REG,
++				  AW86927_VBATCTRL_VBAT_MODE_MASK,
++				  FIELD_PREP(AW86927_VBATCTRL_VBAT_MODE_MASK,
++					     AW86927_VBATCTRL_VBAT_MODE_HW));
+ }
+ 
+ static int aw86927_ram_init(struct aw86927_data *haptics)
+@@ -700,6 +1015,214 @@ static int aw86927_ram_init(struct aw86927_data *haptics)
+ 	return 0;
+ }
+ 
++/*
++ * Load a waveform library into RAM as the vendor driver does and read it back.
++ * The last waveform is the one played.
++ */
++static int aw86927_lib_load(struct aw86927_data *haptics)
++{
++	const struct firmware *fw;
++	const u8 *ram;
++	u8 fifo[3], *buf = NULL;
++	size_t len, off, n, i;
++	u16 sum = 0, base, first;
++	unsigned int ae, af, waves;
++	int err, err2;
++
++	err = request_firmware(&fw, haptics->lib_name, haptics->dev);
++	if (err)
++		return dev_err_probe(haptics->dev, err, "Failed to load %s\n",
++				     haptics->lib_name);
++
++	err = -EINVAL;
++	if (fw->size < AW86927_LIB_HDR_LEN + 3) {
++		dev_err(haptics->dev, "%s is too short\n", haptics->lib_name);
++		goto out;
++	}
++
++	for (i = 2; i < fw->size; i++)
++		sum += fw->data[i];
++	if (sum != get_unaligned_be16(fw->data)) {
++		dev_err(haptics->dev, "%s: bad checksum\n", haptics->lib_name);
++		goto out;
++	}
++
++	base = get_unaligned_be16(fw->data + 2);
++	ram = fw->data + AW86927_LIB_HDR_LEN;
++	len = fw->size - AW86927_LIB_HDR_LEN;
++
++	/* The first waveform starts after the version byte and the address table */
++	first = get_unaligned_be16(ram + 1);
++	waves = first > base ? (first - base - 1) / 4 : 0;
++	if (!waves || waves > FIELD_MAX(AW86927_WAVCFG1_WAVSEQ1_MASK) ||
++	    first - base >= len) {
++		dev_err(haptics->dev, "%s: bad waveform table\n", haptics->lib_name);
++		goto out;
++	}
++	haptics->lib_seq = waves;
++
++	buf = kmalloc(len, GFP_KERNEL);
++	if (!buf) {
++		err = -ENOMEM;
++		goto out;
++	}
++
++	err = aw86927_lib_stop(haptics);
++	if (err)
++		goto out;
++
++	err = aw86927_raminit(haptics, true);
++	if (err)
++		goto out;
++
++	ae = base >> 1;
++	af = base - (base >> 2);
++	fifo[0] = FIELD_PREP(AW86927_RTPCFG3_FIFO_AEH_MASK, ae >> 8) |
++		  FIELD_PREP(AW86927_RTPCFG3_FIFO_AFH_MASK, af >> 8);
++	fifo[1] = ae & 0xff;
++	fifo[2] = af & 0xff;
++	err = regmap_bulk_write(haptics->regmap, AW86927_RTPCFG3_REG, fifo, sizeof(fifo));
++	if (err)
++		goto raminit_off;
++
++	err = regmap_update_bits(haptics->regmap, AW86927_BASEADDRH_REG,
++				 AW86927_BASEADDRH_MASK, base >> 8);
++	if (err)
++		goto raminit_off;
++
++	err = regmap_write(haptics->regmap, AW86927_BASEADDRL_REG, base & 0xff);
++	if (err)
++		goto raminit_off;
++
++	err = aw86927_set_ram_addr(haptics, base);
++	if (err)
++		goto raminit_off;
++
++	for (off = 0; off < len; off += n) {
++		n = min_t(size_t, len - off, AW86927_LIB_CHUNK);
++		err = regmap_noinc_write(haptics->regmap, AW86927_RAMDATA_REG,
++					 ram + off, n);
++		if (err)
++			goto raminit_off;
++	}
++
++	err = aw86927_set_ram_addr(haptics, base);
++	if (err)
++		goto raminit_off;
++
++	for (off = 0; off < len; off += n) {
++		n = min_t(size_t, len - off, AW86927_LIB_CHUNK);
++		err = regmap_noinc_read(haptics->regmap, AW86927_RAMDATA_REG,
++					buf + off, n);
++		if (err)
++			goto raminit_off;
++	}
++
++	if (memcmp(buf, ram, len)) {
++		dev_err(haptics->dev, "%s: RAM read-back differs\n", haptics->lib_name);
++		err = -EIO;
++	}
++
++raminit_off:
++	err2 = aw86927_raminit(haptics, false);
++	if (!err)
++		err = err2;
++out:
++	kfree(buf);
++	release_firmware(fw);
++
++	return err;
++}
++
++/*
++ * Boards with a waveform library drive the chip over I2C only, so leave every
++ * trigger input off.
++ */
++static int aw86927_lib_triggers_off(struct aw86927_data *haptics)
++{
++	unsigned int i;
++	int err;
++
++	for (i = 0; i < AW86927_TRGCFG_NUM; i++) {
++		err = regmap_update_bits(haptics->regmap, AW86927_TRGCFG1_REG + i,
++					 AW86927_TRGCFG_ENABLE_MASK, 0);
++		if (err)
++			return err;
++	}
++
++	return 0;
++}
++
++/*
++ * The vendor's eFuse check before the soft reset: the part must be qualified,
++ * its eFuse loaded (reloaded once if not) and its oscillator trimmed.
++ */
++static int aw86927_check_efuse(struct aw86927_data *haptics)
++{
++	unsigned int osc;
++	u8 ef[3];
++	int err, err2;
++
++	err = regmap_bulk_read(haptics->regmap, AW86927_EFCFG6_REG, ef, sizeof(ef));
++	if (err)
++		return err;
++
++	if (!(ef[0] & AW86927_EFCFG6_LOCK)) {
++		dev_err(haptics->dev, "Unqualified chip: eFuse not locked\n");
++		return -ENODEV;
++	}
++
++	err = regmap_write(haptics->regmap, AW86927_TMCFG_REG, AW86927_TMCFG_UNLOCK);
++	if (err)
++		return err;
++
++	if ((ef[1] & AW86927_EFCFG7_RESERVED) || (ef[2] & AW86927_EFCFG8_BST_IPEAK_MASK)) {
++		err = aw86927_raminit(haptics, true);
++		if (err)
++			goto lock;
++
++		err = regmap_write(haptics->regmap, AW86927_EFCFG1_REG, AW86927_EFCFG1_RELOAD);
++		if (err)
++			goto lock;
++
++		usleep_range(2500, 3000);
++
++		err = aw86927_raminit(haptics, false);
++		if (err)
++			goto lock;
++
++		err = regmap_bulk_read(haptics->regmap, AW86927_EFCFG6_REG + 1,
++				       &ef[1], 2);
++		if (err)
++			goto lock;
++
++		if ((ef[1] & AW86927_EFCFG7_RESERVED) ||
++		    (ef[2] & AW86927_EFCFG8_BST_IPEAK_MASK)) {
++			dev_err(haptics->dev, "eFuse did not reload\n");
++			err = -EIO;
++			goto lock;
++		}
++	}
++
++	err = regmap_write(haptics->regmap, AW86927_ANACFG2_REG, AW86927_ANACFG2_INIT);
++	if (err)
++		goto lock;
++
++	err = regmap_read(haptics->regmap, AW86927_EFCFG9_REG, &osc);
++	if (err)
++		goto lock;
++
++	if (FIELD_GET(AW86927_EFCFG9_TRIM_OSC_MASK, osc) < AW86927_EFCFG9_TRIM_OSC_MIN) {
++		dev_err(haptics->dev, "Unqualified chip: oscillator trim 0x%x\n", osc);
++		err = -ENODEV;
++	}
++
++lock:
++	err2 = regmap_write(haptics->regmap, AW86927_TMCFG_REG, AW86927_TMCFG_LOCK);
++
++	return err ?: err2;
++}
++
+ static irqreturn_t aw86927_irq(int irq, void *data)
+ {
+ 	struct aw86927_data *haptics = data;
+@@ -734,10 +1257,24 @@ static irqreturn_t aw86927_irq(int irq, void *data)
+ 	return IRQ_HANDLED;
+ }
+ 
++/* The vendor driver runs the four AW8692x parts through one code path */
++static const struct {
++	u16 id;
++	enum aw86927_model model;
++	const char *name;
++} aw86927_chips[] = {
++	{ AW86925_CHIPID, AW86927, "AW86925" },
++	{ AW86926_CHIPID, AW86927, "AW86926" },
++	{ AW86927_CHIPID, AW86927, "AW86927" },
++	{ AW86928_CHIPID, AW86927, "AW86928" },
++	{ AW86938_CHIPID, AW86938, "AW86938" },
++};
++
+ static int aw86927_detect(struct aw86927_data *haptics)
+ {
+ 	__be16 read_buf;
+ 	u16 chip_id;
++	unsigned int i;
+ 	int err;
+ 
+ 	err = regmap_bulk_read(haptics->regmap, AW86927_CHIPIDH_REG, &read_buf, 2);
+@@ -746,19 +1283,17 @@ static int aw86927_detect(struct aw86927_data *haptics)
+ 
+ 	chip_id = be16_to_cpu(read_buf);
+ 
+-	switch (chip_id) {
+-	case AW86927_CHIPID:
+-		haptics->model = AW86927;
+-		break;
+-	case AW86938_CHIPID:
+-		haptics->model = AW86938;
+-		break;
+-	default:
+-		dev_err(haptics->dev, "Unexpected CHIPID value 0x%x\n", chip_id);
+-		return -ENODEV;
++	for (i = 0; i < ARRAY_SIZE(aw86927_chips); i++) {
++		if (aw86927_chips[i].id == chip_id) {
++			haptics->model = aw86927_chips[i].model;
++			dev_info(haptics->dev, "%s, chip id 0x%04x\n",
++				 aw86927_chips[i].name, chip_id);
++			return 0;
++		}
+ 	}
+ 
+-	return 0;
++	dev_err(haptics->dev, "Unexpected CHIPID value 0x%x\n", chip_id);
++	return -ENODEV;
+ }
+ 
+ static int aw86927_probe(struct i2c_client *client)
+@@ -772,6 +1307,7 @@ static int aw86927_probe(struct i2c_client *client)
+ 
+ 	haptics->dev = &client->dev;
+ 	haptics->client = client;
++	haptics->vbat_mv = AW86927_VBAT_REF_MV;
+ 
+ 	i2c_set_clientdata(client, haptics);
+ 
+@@ -789,9 +1325,33 @@ static int aw86927_probe(struct i2c_client *client)
+ 		return dev_err_probe(haptics->dev, PTR_ERR(haptics->reset_gpio),
+ 				     "Failed to get reset gpio\n");
+ 
++	/* A waveform library from the vendor's Android driver, if the board has one */
++	device_property_read_string(haptics->dev, "firmware-name", &haptics->lib_name);
++
++	haptics->boost_uv = 8500000;
++	device_property_read_u32(haptics->dev, "awinic,boost-microvolt", &haptics->boost_uv);
++	if (haptics->boost_uv < AW86927_BST_MIN_UV || haptics->boost_uv > AW86927_BST_MAX_UV)
++		return dev_err_probe(haptics->dev, -EINVAL, "Boost voltage %u uV out of range\n",
++				     haptics->boost_uv);
++
+ 	/* Hardware reset */
+ 	aw86927_hw_reset(haptics);
+ 
++	/* The vendor driver reads the chip ID and qualifies the part before its soft reset */
++	err = aw86927_detect(haptics);
++	if (err)
++		return dev_err_probe(haptics->dev, err, "Failed to find chip\n");
++
++	if (haptics->lib_name) {
++		if (haptics->model != AW86927)
++			return dev_err_probe(haptics->dev, -EINVAL,
++					     "Waveform libraries are supported on the AW8692x only\n");
++
++		err = aw86927_check_efuse(haptics);
++		if (err)
++			return dev_err_probe(haptics->dev, err, "eFuse check failed\n");
++	}
++
+ 	/* Software reset */
+ 	err = regmap_write(haptics->regmap, AW86927_RSTCFG_REG, AW86927_RSTCFG_SOFTRST);
+ 	if (err)
+@@ -800,10 +1360,6 @@ static int aw86927_probe(struct i2c_client *client)
+ 	/* Wait ~3ms until I2C is accessible */
+ 	usleep_range(3000, 3500);
+ 
+-	err = aw86927_detect(haptics);
+-	if (err)
+-		return dev_err_probe(haptics->dev, err, "Failed to find chip\n");
+-
+ 	/* IRQ config */
+ 	err = regmap_write(haptics->regmap, AW86927_SYSCTRL4_REG,
+ 			   FIELD_PREP(AW86927_SYSCTRL4_INT_MODE_MASK,
+@@ -849,9 +1405,19 @@ static int aw86927_probe(struct i2c_client *client)
+ 		return dev_err_probe(haptics->dev, err, "Haptic init failed\n");
+ 
+ 	/* RAM init, upload the waveform for playback */
+-	err = aw86927_ram_init(haptics);
+-	if (err)
+-		return dev_err_probe(haptics->dev, err, "Failed to init aw86927 sram\n");
++	if (haptics->lib_name) {
++		err = aw86927_lib_load(haptics);
++		if (err)
++			return dev_err_probe(haptics->dev, err, "Failed to load the waveform library\n");
++
++		err = aw86927_lib_triggers_off(haptics);
++		if (err)
++			return dev_err_probe(haptics->dev, err, "Failed to disable the triggers\n");
++	} else {
++		err = aw86927_ram_init(haptics);
++		if (err)
++			return dev_err_probe(haptics->dev, err, "Failed to init aw86927 sram\n");
++	}
+ 
+ 	err = input_register_device(haptics->input_dev);
+ 	if (err)

@@ -13,6 +13,7 @@ case "$1" in
             STATUS=$(ls /sys/class/drm/card*-$BOTTOM_PANEL/status 2>/dev/null)
             if [ -w "$STATUS" ]; then
                 echo "off" > "$STATUS"
+                touch /var/run/dual-display.off
                 sleep 0.1
                 # fbdev sized the console to the smaller panel, grow it back
                 python3 -c '

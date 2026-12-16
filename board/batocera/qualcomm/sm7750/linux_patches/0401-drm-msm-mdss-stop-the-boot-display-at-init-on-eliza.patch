@@ -1,0 +1,275 @@
+From: sunshineinabox <aqemail@gmail.com>
+Date: Sat, 5 Dec 2026 16:00:00 +0000
+Subject: [PATCH] drm/msm/mdss: Stop the boot display at init on Eliza
+
+The Retroid Pocket Duo's bootloader leaves its DSI command-mode panel
+refreshing the splash on its own (TE-driven autorefresh). DPU cannot
+take that interface over ("disable autorefresh failed", then every
+commit times out), and 0370 only stops timing engines, in
+dpu_kms_hw_init().
+
+At MDSS init, stop every Eliza interface: a timing engine the way 0370
+does (cleared, INTF_STATUS polled), autorefresh the way
+dpu_hw_intf_disable_autorefresh() and the vendor driver's
+_sde_encoder_phys_disable_autorefresh() do (TE disconnected,
+autorefresh off, the frame in flight let end). The clocks this enables
+stay held until MDSS first resumes and takes its own vote. It runs
+before the core reset, though the Duo's DT has none: as in the vendor
+DT, resetting MDSS there resets the SoC.
+---
+ drivers/gpu/drm/msm/msm_mdss.c |  169 ++++++++++++++++++++++++++++++++++++++---
+ 1 file changed, 158 insertions(+), 11 deletions(-)
+
+diff --git a/drivers/gpu/drm/msm/msm_mdss.c b/drivers/gpu/drm/msm/msm_mdss.c
+--- a/drivers/gpu/drm/msm/msm_mdss.c
++++ b/drivers/gpu/drm/msm/msm_mdss.c
+@@ -7,10 +7,12 @@
+ #include <linux/clk.h>
+ #include <linux/delay.h>
+ #include <linux/interconnect.h>
++#include <linux/iopoll.h>
+ #include <linux/irq.h>
+ #include <linux/irqchip.h>
+ #include <linux/irqdesc.h>
+ #include <linux/irqchip/chained_irq.h>
++#include <linux/of_address.h>
+ #include <linux/of_platform.h>
+ #include <linux/platform_device.h>
+ #include <linux/pm_runtime.h>
+@@ -26,6 +28,9 @@
+ 
+ struct msm_mdss_data {
+ 	u32 reg_bus_bw;
++	/* interface blocks inside the DPU "mdp" region to stop at init */
++	const u32 *splash_intf;
++	unsigned int num_splash_intf;
+ };
+ 
+ struct msm_mdss {
+@@ -44,6 +49,9 @@
+ 	struct icc_path *mdp_path[2];
+ 	u32 num_mdp_paths;
+ 	struct icc_path *reg_bus_path;
++	/* clocks held from stopping the boot display until the first resume */
++	struct clk_bulk_data *splash_clks;
++	int num_splash_clks;
+ };
+ 
+ static int msm_mdss_parse_data_bus_icc_path(struct device *dev,
+@@ -304,8 +312,130 @@
+ 	msm_mdss->irq_controller.domain = NULL;
+ 	irq = platform_get_irq(pdev, 0);
+ 	irq_set_chained_handler_and_data(irq, NULL, NULL);
++}
++
++#define MDSS_INTF_TIMING_ENGINE_EN		0x000
++#define MDSS_INTF_STATUS			0x26c
++#define MDSS_INTF_TEAR_SYNC_CONFIG_VSYNC	0x288
++#define MDSS_INTF_TEAR_LINE_COUNT		0x2b0
++#define MDSS_INTF_TEAR_AUTOREFRESH_CONFIG	0x2b4
++#define MDSS_INTF_TEAR_EXTERNAL_TE		BIT(20)
++#define MDSS_INTF_TEAR_AUTOREFRESH_EN		BIT(31)
++
++static void msm_mdss_release_splash_clks(void *data)
++{
++	struct msm_mdss *msm_mdss = data;
++
++	if (!msm_mdss->splash_clks)
++		return;
++
++	clk_bulk_disable_unprepare(msm_mdss->num_splash_clks,
++				   msm_mdss->splash_clks);
++	clk_bulk_put_all(msm_mdss->num_splash_clks, msm_mdss->splash_clks);
++	msm_mdss->splash_clks = NULL;
++}
++
++static void msm_mdss_wait_cmd_frame(struct device *dev, void __iomem *intf,
++				    unsigned int idx)
++{
++	u32 prev, cur;
++	int i;
++
++	/* the tear write pointer moves while a frame is still going out */
++	prev = readl_relaxed(intf + MDSS_INTF_TEAR_LINE_COUNT) & 0xffff;
++	for (i = 0; i < 25; i++) {
++		usleep_range(2000, 2500);
++		cur = readl_relaxed(intf + MDSS_INTF_TEAR_LINE_COUNT) & 0xffff;
++		if (cur == prev)
++			return;
++		prev = cur;
++	}
++	dev_err(dev, "intf %u: boot frame transfer did not end\n", idx);
+ }
+ 
++/*
++ * The bootloader can leave a DSI command-mode panel refreshing its splash on
++ * its own (TE-driven autorefresh) and a video-mode interface running. Mainline
++ * DPU cannot take such a command-mode interface over ("disable autorefresh
++ * failed"), and 0370's dpu_kms_stop_boot_scanout() only stops timing engines,
++ * so stop every interface here: a timing engine the way 0370 does (cleared,
++ * INTF_STATUS polled), autorefresh the way dpu_hw_intf_disable_autorefresh()
++ * and the vendor's _sde_encoder_phys_disable_autorefresh() do (TE
++ * disconnected, autorefresh off, the frame in flight let end).
++ *
++ * The clocks this enables stay held until MDSS first resumes and takes its own
++ * vote, so they are not gated in between.
++ */
++static void msm_mdss_stop_splash(struct msm_mdss *msm_mdss,
++				 const struct msm_mdss_data *data)
++{
++	struct device *dev = msm_mdss->dev;
++	struct clk_bulk_data *clks;
++	struct device_node *child;
++	struct resource res;
++	void __iomem *mdp;
++	bool found = false;
++	unsigned int i;
++	int num_clks, idx;
++	u32 val;
++
++	for_each_available_child_of_node(dev->of_node, child) {
++		idx = of_property_match_string(child, "reg-names", "mdp");
++		if (idx >= 0 && !of_address_to_resource(child, idx, &res)) {
++			of_node_put(child);
++			found = true;
++			break;
++		}
++	}
++	if (!found)
++		return;
++
++	num_clks = clk_bulk_get_all(dev, &clks);
++	if (num_clks < 0)
++		return;
++	if (clk_bulk_prepare_enable(num_clks, clks)) {
++		clk_bulk_put_all(num_clks, clks);
++		return;
++	}
++	msm_mdss->splash_clks = clks;
++	msm_mdss->num_splash_clks = num_clks;
++	if (devm_add_action_or_reset(dev, msm_mdss_release_splash_clks, msm_mdss))
++		return;
++
++	mdp = ioremap(res.start, resource_size(&res));
++	if (!mdp)
++		return;
++
++	for (i = 0; i < data->num_splash_intf; i++) {
++		void __iomem *intf = mdp + data->splash_intf[i];
++		u32 tg = readl_relaxed(intf + MDSS_INTF_TIMING_ENGINE_EN);
++		u32 ar = readl_relaxed(intf + MDSS_INTF_TEAR_AUTOREFRESH_CONFIG);
++
++		if ((ar & MDSS_INTF_TEAR_AUTOREFRESH_EN) || (tg & BIT(0)))
++			dev_info(dev, "stopping the boot display on intf %u (autorefresh %#x, timing engine %#x)\n",
++				 i, ar, tg);
++
++		if (ar & MDSS_INTF_TEAR_AUTOREFRESH_EN) {
++			u32 vsync = readl_relaxed(intf + MDSS_INTF_TEAR_SYNC_CONFIG_VSYNC);
++
++			writel(vsync & ~MDSS_INTF_TEAR_EXTERNAL_TE,
++			       intf + MDSS_INTF_TEAR_SYNC_CONFIG_VSYNC);
++			writel(ar & ~MDSS_INTF_TEAR_AUTOREFRESH_EN,
++			       intf + MDSS_INTF_TEAR_AUTOREFRESH_CONFIG);
++			msm_mdss_wait_cmd_frame(dev, intf, i);
++		}
++
++		if (tg & BIT(0)) {
++			writel(0, intf + MDSS_INTF_TIMING_ENGINE_EN);
++			if (readl_poll_timeout(intf + MDSS_INTF_STATUS, val,
++					       !(val & BIT(0)), 1000, 50000))
++				dev_err(dev, "intf %u: boot scanout did not stop\n", i);
++		}
++	}
++
++	iounmap(mdp);
++}
++
+ static int msm_mdss_reset(struct device *dev)
+ {
+ 	struct reset_control *reset;
+@@ -369,22 +499,27 @@
+ 	int ret;
+ 	int irq;
+ 
+-	ret = msm_mdss_reset(&pdev->dev);
+-	if (ret)
+-		return ERR_PTR(ret);
+-
+ 	msm_mdss = devm_kzalloc(&pdev->dev, sizeof(*msm_mdss), GFP_KERNEL);
+ 	if (!msm_mdss)
+ 		return ERR_PTR(-ENOMEM);
+ 
+-	msm_mdss->mdss_data = qcom_ubwc_config_get_data();
+-	if (IS_ERR(msm_mdss->mdss_data))
+-		return ERR_CAST(msm_mdss->mdss_data);
++	msm_mdss->dev = &pdev->dev;
+ 
+ 	mdss_data = of_device_get_match_data(&pdev->dev);
+ 	if (!mdss_data)
+ 		return ERR_PTR(-EINVAL);
+ 
++	if (mdss_data->num_splash_intf)
++		msm_mdss_stop_splash(msm_mdss, mdss_data);
++
++	ret = msm_mdss_reset(&pdev->dev);
++	if (ret)
++		return ERR_PTR(ret);
++
++	msm_mdss->mdss_data = qcom_ubwc_config_get_data();
++	if (IS_ERR(msm_mdss->mdss_data))
++		return ERR_CAST(msm_mdss->mdss_data);
++
+ 	msm_mdss->reg_bus_bw = mdss_data->reg_bus_bw;
+ 
+ 	msm_mdss->mmio = devm_platform_ioremap_resource_byname(pdev, is_mdp5 ? "mdss_phys" : "mdss");
+@@ -408,8 +543,6 @@
+ 	msm_mdss->num_clocks = ret;
+ 	msm_mdss->is_mdp5 = is_mdp5;
+ 
+-	msm_mdss->dev = &pdev->dev;
+-
+ 	irq = platform_get_irq(pdev, 0);
+ 	if (irq < 0)
+ 		return ERR_PTR(irq);
+@@ -438,10 +571,15 @@
+ static int __maybe_unused mdss_runtime_resume(struct device *dev)
+ {
+ 	struct msm_mdss *mdss = dev_get_drvdata(dev);
++	int ret;
+ 
+ 	DBG("");
+ 
+-	return msm_mdss_enable(mdss);
++	ret = msm_mdss_enable(mdss);
++	if (!ret)
++		msm_mdss_release_splash_clks(mdss);
++
++	return ret;
+ }
+ 
+ static int __maybe_unused mdss_pm_suspend(struct device *dev)
+@@ -512,6 +650,15 @@
+ 	.reg_bus_bw = 57000,
+ };
+ 
++/* intf_0..intf_3 of catalog/dpu_12_4_eliza.h, offsets in the DPU "mdp" region */
++static const u32 eliza_splash_intf[] = { 0x34000, 0x35000, 0x36000, 0x37000 };
++
++static const struct msm_mdss_data data_eliza = {
++	.reg_bus_bw = 57000,
++	.splash_intf = eliza_splash_intf,
++	.num_splash_intf = ARRAY_SIZE(eliza_splash_intf),
++};
++
+ static const struct msm_mdss_data data_74k = {
+ 	.reg_bus_bw = 74000,
+ };
+@@ -526,7 +673,7 @@
+ 
+ static const struct of_device_id mdss_dt_match[] = {
+ 	{ .compatible = "qcom,mdss", .data = &data_153k6 },
+-	{ .compatible = "qcom,eliza-mdss", .data = &data_57k },
++	{ .compatible = "qcom,eliza-mdss", .data = &data_eliza },
+ 	{ .compatible = "qcom,glymur-mdss", .data = &data_57k },
+ 	{ .compatible = "qcom,kaanapali-mdss", .data = &data_57k },
+ 	{ .compatible = "qcom,milos-mdss", .data = &data_14k },

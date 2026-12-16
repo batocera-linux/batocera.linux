@@ -1,0 +1,85 @@
+From: sunshineinabox <aqemail@gmail.com>
+Subject: [PATCH] ASoC: qdsp6: q6apm: ask for the SPF state again until the DSP
+ answers
+
+On many boots the Retroid Pocket Duo's DSP drops the first
+APM_CMD_GET_SPF_STATE, sent as soon as the GPR service appears, and the
+probe waits out the full 5 s command timeout before the sound card can
+come up. Qualcomm's downstream driver asks again every 50 ms, giving
+each query 1 s, until the APM reports ready.
+
+Do the same in the probe, for up to 10 s, and give the query from
+q6apm_is_adsp_ready() the same 1 s limit, since q6prm defers and asks
+again anyway.
+---
+ sound/soc/qcom/qdsp6/q6apm.c | 41 +++++++++++++++++++++++++++++++++++++----
+ 1 file changed, 37 insertions(+), 4 deletions(-)
+
+diff --git a/sound/soc/qcom/qdsp6/q6apm.c b/sound/soc/qcom/qdsp6/q6apm.c
+index 8a75624..3b119a1 100644
+--- a/sound/soc/qcom/qdsp6/q6apm.c
++++ b/sound/soc/qcom/qdsp6/q6apm.c
+@@ -140,18 +140,51 @@ static void q6apm_put_audioreach_graph(struct kref *ref)
+ }
+ 
+ 
+-static int q6apm_get_apm_state(struct q6apm *apm)
++/* As downstream: one second per query, 50 ms between queries, up to 10 s. */
++#define APM_STATE_QUERY_TIMEOUT		HZ
++#define APM_STATE_POLL_MS		50
++#define APM_STATE_WAIT_MS		10000
++
++/*
++ * The DSP drops a state query that arrives before its APM is up, so ask with
++ * a short timeout and let the caller ask again.
++ */
++static bool q6apm_get_apm_state(struct q6apm *apm)
+ {
+ 	struct gpr_pkt *pkt __free(kfree) = audioreach_alloc_apm_cmd_pkt(0,
+ 								APM_CMD_GET_SPF_STATE, 0);
+ 	if (IS_ERR(pkt))
+-		return PTR_ERR(pkt);
++		return false;
+ 
+-	q6apm_send_cmd_sync(apm, pkt, APM_CMD_RSP_GET_SPF_STATE);
++	mutex_lock(&apm->lock);
++	apm->result.opcode = 0;
++	apm->state = 0;
++	if (gpr_send_pkt(apm->gdev, pkt) >= 0)
++		wait_event_timeout(apm->wait,
++				   apm->result.opcode == APM_CMD_RSP_GET_SPF_STATE,
++				   APM_STATE_QUERY_TIMEOUT);
++	mutex_unlock(&apm->lock);
+ 
+ 	return apm->state;
+ }
+ 
++static void q6apm_wait_ready(struct q6apm *apm)
++{
++	unsigned long start = jiffies;
++
++	while (!q6apm_get_apm_state(apm)) {
++		if (time_after(jiffies, start + msecs_to_jiffies(APM_STATE_WAIT_MS))) {
++			dev_warn(apm->dev, "DSP audio framework not ready after %d ms\n",
++				 APM_STATE_WAIT_MS);
++			return;
++		}
++		msleep(APM_STATE_POLL_MS);
++	}
++
++	dev_info(apm->dev, "DSP audio framework ready after %u ms\n",
++		 jiffies_to_msecs(jiffies - start));
++}
++
+ bool q6apm_is_adsp_ready(void)
+ {
+ 	if (g_apm)
+@@ -900,7 +933,7 @@ static int apm_probe(gpr_device_t *gdev)
+ 	dev_set_drvdata(dev, apm);
+ 	g_apm = apm;
+ 
+-	q6apm_get_apm_state(apm);
++	q6apm_wait_ready(apm);
+ 
+ 	ret = snd_soc_register_component(dev, &q6apm_audio_component, NULL, 0);
+ 	if (ret < 0) {

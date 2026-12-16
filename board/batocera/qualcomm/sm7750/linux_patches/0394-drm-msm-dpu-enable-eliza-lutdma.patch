@@ -1,0 +1,20 @@
+From: Armada <noreply@armada>
+Subject: [PATCH] drm/msm/dpu: enable LUTDMA on Eliza
+
+retroforge: community, armada-os/armada 1b91794 1168. Its DT half is 1190.
+---
+ drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_12_4_eliza.h | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_12_4_eliza.h b/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_12_4_eliza.h
+index 3a7da2ada..4b7bd6716 100644
+--- a/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_12_4_eliza.h
++++ b/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_12_4_eliza.h
+@@ -344,6 +344,7 @@ const struct dpu_mdss_cfg dpu_eliza_cfg = {
+ 	.mixer = eliza_lm,
+ 	.dspp_count = ARRAY_SIZE(eliza_dspp),
+ 	.dspp = eliza_dspp,
++	.reg_dma = &sm8650_reg_dma,
+ 	.pingpong_count = ARRAY_SIZE(eliza_pp),
+ 	.pingpong = eliza_pp,
+ 	.dsc_count = ARRAY_SIZE(eliza_dsc),

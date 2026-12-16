@@ -13,6 +13,8 @@
 - Initial support for the Anbernic RG DDS
 - Initial support for the AYN Odin 3 Portal
 - Initial support for the Retroid Pocket Duo Lite
+- Initial support for the Retroid Pocket Duo
+- Initial support for the Retroid Pocket Duo Lite Plus
 - Initial support for the Avaota A1
 - Initial support for the Radxa Cubie A5E
 ### Added

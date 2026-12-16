@@ -1,0 +1,14 @@
+config BR2_PACKAGE_MAKE_DYNPART_MAPPINGS
+	bool "make-dynpart-mappings"
+	depends on BR2_TOOLCHAIN_HAS_THREADS # lvm2
+	depends on BR2_USE_MMU # lvm2
+	depends on !BR2_STATIC_LIBS # lvm2
+	select BR2_PACKAGE_LVM2
+	select BR2_PACKAGE_LIBMD
+	select BR2_PACKAGE_UTIL_LINUX
+	select BR2_PACKAGE_UTIL_LINUX_LIBBLKID
+	help
+	  Maps the logical partitions inside an Android super
+	  partition with device-mapper.
+
+	  https://gitlab.com/flamingradian/make-dynpart-mappings

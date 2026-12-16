@@ -1,0 +1,26 @@
+From: Armada <noreply@armada>
+Subject: [PATCH] arm64: dts: qcom: eliza: add the DPU LUTDMA register set
+
+retroforge: community, armada-os/armada 1b91794 1169. Its driver half is 0394.
+---
+ arch/arm64/boot/dts/qcom/eliza.dtsi | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/eliza.dtsi b/arch/arm64/boot/dts/qcom/eliza.dtsi
+index b862b21e7..dcf2c5a80 100644
+--- a/arch/arm64/boot/dts/qcom/eliza.dtsi
++++ b/arch/arm64/boot/dts/qcom/eliza.dtsi
+@@ -2624,9 +2624,11 @@ &mc_virt SLAVE_EBI1 QCOM_ICC_TAG_ALWAYS>,
+ 			mdss_mdp: display-controller@ae01000 {
+ 				compatible = "qcom,eliza-dpu";
+ 				reg = <0x0 0x0ae01000 0x0 0x93000>,
+-				      <0x0 0x0aeb0000 0x0 0x3000>;
++				      <0x0 0x0aeb0000 0x0 0x3000>,
++				      <0x0 0x0af80000 0x0 0x7000>;
+ 				reg-names = "mdp",
+-					    "vbif";
++					    "vbif",
++					    "lutdma";
+ 
+ 				interrupts-extended = <&mdss 0>;
+ 
