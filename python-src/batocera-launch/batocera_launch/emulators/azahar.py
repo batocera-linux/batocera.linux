@@ -276,7 +276,7 @@ class Azahar(Emulator):
         azahar_config.set(
             'Renderer',
             'use_hw_shader',
-            self.config.get_bool('azahar_use_hw_shader', False, return_values=('true', 'false')),
+            self.config.get_bool('azahar_use_hw_shader', True, return_values=('true', 'false')),
         )
         azahar_config.set('Renderer', r'use_hw_shader\default', 'false')
         # Accurate Multiplication

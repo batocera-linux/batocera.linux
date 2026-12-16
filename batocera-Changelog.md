@@ -161,6 +161,7 @@
 - AE light gun driver is no longer included, it was seen as a generic mouse like some trackballs
 - Anbernic H700 devices charge the battery at the vendor 1500 mA
 - Anbernic RG 55G1 back key opens the BCC now
+- Azahar hardware shader is on by default again, which is faster on weaker CPUs
 - Bluetooth controller unpair and re-pair is more reliable
 - Boot logo is drawn on each screen of dual-screen devices with that screen's size and rotation
 - BCC is now drawn by EmulationStation so it follows the GUI theme
