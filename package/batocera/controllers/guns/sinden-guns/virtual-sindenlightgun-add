@@ -122,44 +122,15 @@ then
 	fi
 
 	# Recoil settings
-	RECOIL_MODE=$(batocera-settings-get controllers.guns.recoil)
-	case "${RECOIL_MODE}" in
-	    "machinegun")
-		RECOIL_ENABLED=1
-		RECOIL_NORMALORREPEAT=1
-		RECOIL_STRENGTH=100
-		RECOIL_STARTDELAY=1
-		RECOIL_PULSEDELAY=10
-	    ;;
-	    "machinegun-quiet")
-		RECOIL_ENABLED=1
-		RECOIL_NORMALORREPEAT=1
-		RECOIL_STRENGTH=40
-		RECOIL_STARTDELAY=1
-		RECOIL_PULSEDELAY=10
-	    ;;
-	    "gun")
-		RECOIL_ENABLED=1
-		RECOIL_NORMALORREPEAT=1
-		RECOIL_STRENGTH=100
-		RECOIL_STARTDELAY=150
-		RECOIL_PULSEDELAY=10
-	    ;;
-	    "gun-quiet")
-		RECOIL_ENABLED=1
-		RECOIL_NORMALORREPEAT=1
-		RECOIL_STRENGTH=40
-		RECOIL_STARTDELAY=150
-		RECOIL_PULSEDELAY=10
-	    ;;
-	    *)
-		RECOIL_ENABLED=0
-		RECOIL_NORMALORREPEAT=1
-		RECOIL_STRENGTH=100
-		RECOIL_STARTDELAY=150
-		RECOIL_PULSEDELAY=10
-	    ;;
-	esac
+	RECOIL_ENABLED=$(batocera-settings-get controllers.guns.sinden.recoil)
+	RECOIL_STRENGTH=$(batocera-settings-get controllers.guns.sinden.recoilstrength)
+	RECOIL_STARTDELAY=$(batocera-settings-get controllers.guns.sinden.rapidfiredelay)
+	RECOIL_NORMALORREPEAT=1
+	RECOIL_PULSEDELAY=10
+
+	test "${RECOIL_ENABLED}" = "0" || RECOIL_ENABLED=1
+	[[ ${RECOIL_STRENGTH} =~ ^([1-9][0-9]|100)$ ]] || RECOIL_STRENGTH=100
+	[[ ${RECOIL_STARTDELAY} =~ ^(0|[1-9][0-9]{0,2})$ ]] && (( RECOIL_STARTDELAY <= 200 )) || RECOIL_STARTDELAY=150
 
 	# Camera settings
 	OPT_CONTRAST=$(batocera-settings-get controllers.guns.sinden.contrast)
