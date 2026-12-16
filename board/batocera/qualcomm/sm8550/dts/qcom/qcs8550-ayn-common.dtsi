@@ -1340,7 +1340,7 @@
 	no-mmc;
 
 	qcom,dll-config = <0x0007442c>;
-	sdhci-caps-mask = <0x3 0x0>;
+	// Batocera - no sdhci-caps-mask, keep SDR50/SDR104 (UHS) for the SD slot
 
 	status = "okay";
 };
