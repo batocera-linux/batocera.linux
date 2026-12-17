@@ -25,6 +25,11 @@ endif
 LIBRETRO_BEETLE_PSX_EXTRAOPT =
 LIBRETRO_BEETLE_PSX_OUTFILE = mednafen_psx_libretro.so
 
+ifneq ($(filter rpi4_64 rpi5_64,$(LIBRETRO_BEETLE_PSX_PLATFORM)),)
+# Lightrec force-includes system headers before rthreads.c can define _GNU_SOURCE.
+LIBRETRO_BEETLE_PSX_EXTRAOPT += EXTRA_FLAGS=-D_GNU_SOURCE
+endif
+
 # Batocera - SBC required_hw_api = "OpenGL Core >= 3.3 | Vulkan >= 1.0"
 ifeq ($(BR2_PACKAGE_BATOCERA_VULKAN)$(BR2_PACKAGE_BATOCERA_GLES3),yy)
 LIBRETRO_BEETLE_PSX_EXTRAOPT += HAVE_HW=1
