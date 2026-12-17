@@ -1,11 +1,11 @@
 #!/bin/bash
 
 start() {
+    grep -q "^/dev/zram0 " /proc/swaps && return 0
     /sbin/modprobe zram
     [ -e /dev/zram0 ] || exit 1
     totalmem=$(free -b | grep "^Mem:" | tr -s ' ' | cut -d ' ' -f2)
-    swapmem=$(( totalmem  / 2 ))
-    echo $swapmem > /sys/block/zram0/disksize
+    echo $totalmem > /sys/block/zram0/disksize
     /sbin/mkswap /dev/zram0 || exit 1
     /sbin/swapon -p 1000 /dev/zram0 || exit 1
 }
