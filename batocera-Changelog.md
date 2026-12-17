@@ -127,6 +127,7 @@
 - RPCS3 data move copied symlinked dev_hdd0 folders (e.g. games on another drive) in full, and failed when dev_hdd0 itself was a link
 - Screenshots and batocera-resolution failed on Wayland without a login environment (e.g. over SSH)
 - SDLPoP was stretched to 16:10 behind its 4:3 bezel
+- SDL3 programs on Wayland lost their OpenGL context on threads that render without a window, so they drew nothing or failed to compile shaders
 - Single game scrapes were not saved to the gamelist until EmulationStation exited
 - SM8550 devices: speakers came back at full volume after suspend, and USB on the AYANEO Pocket DS stopped working after resume
 - SM8750 devices had headphone crosstalk when the compander was off
