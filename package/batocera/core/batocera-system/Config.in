@@ -439,7 +439,7 @@ config BR2_PACKAGE_BATOCERA_SYSTEM
 						   BR2_PACKAGE_BATOCERA_TARGET_BCM2835	|| \
 						   BR2_PACKAGE_BATOCERA_TARGET_BCM2836	|| \
 						   BR2_PACKAGE_BATOCERA_TARGET_BCM2837
-	select BR2_PACKAGE_ZRAMSWAP                # swap on zram, optional user-enabled service
+	select BR2_PACKAGE_ZRAMSWAP                # swap on zram, on by default below 1.5 GiB
 
 	# irq balancing
 	select BR2_PACKAGE_IRQBALANCE    if BR2_PACKAGE_BATOCERA_TARGET_X86_ANY

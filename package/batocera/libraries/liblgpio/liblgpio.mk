@@ -15,8 +15,8 @@ endef
 
 define LIBLGPIO_BUILD_CMDS
 	$(TARGET_MAKE_ENV) $(TARGET_CONFIGURE_OPTS) \
-	CFLAGS="$(TARGET_CFLAGS) -fPIC" \
-	CXXFLAGS="$(TARGET_CXXFLAGS) -fPIC" \
+	CFLAGS="$(TARGET_CFLAGS) -fPIC -Wno-error=incompatible-pointer-types -std=gnu17" \
+	CXXFLAGS="$(TARGET_CXXFLAGS) -fPIC -Wno-error=incompatible-pointer-types -std=gnu17" \
 	CROSS_PREFIX="$(TARGET_CROSS)" \
 	$(MAKE) CC="$(TARGET_CC)" STRIP="$(TARGET_STRIP)" -C $(@D)/lg -f Makefile
 endef

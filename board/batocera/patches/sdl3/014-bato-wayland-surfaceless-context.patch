@@ -1,0 +1,23 @@
+From f2b353eb9d23dcbe1b2a440d7e3dec0ab2511f5f Mon Sep 17 00:00:00 2001
+From: Daniel Martin <dmanlfc@gmail.com>
+Date: Thu, 17 Dec 2026 04:59:50 +1000
+Subject: [PATCH] wayland: Keep the context when making it current without a
+ window
+
+Wayland_GLES_MakeCurrent() released the current context when it was given a
+context but no window, so SDL_GL_MakeCurrent(NULL, context) returned true but left
+the thread without a context. Pass EGL_NO_SURFACE with the context, as the shared
+SDL_EGL_MakeCurrent_impl() does for the other EGL backends; SDL_EGL_MakeCurrent()
+already refuses it when surfaceless contexts are unsupported.
+---
+--- a/src/video/wayland/SDL_waylandopengles.c
++++ b/src/video/wayland/SDL_waylandopengles.c
+@@ -200,7 +200,7 @@
+     if (window && context) {
+         result = SDL_EGL_MakeCurrent(_this, window->internal->egl_surface, context);
+     } else {
+-        result = SDL_EGL_MakeCurrent(_this, NULL, NULL);
++        result = SDL_EGL_MakeCurrent(_this, EGL_NO_SURFACE, context);
+     }
+ 
+     WAYLAND_wl_display_flush(_this->internal->display);

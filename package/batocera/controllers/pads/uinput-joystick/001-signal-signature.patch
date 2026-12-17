@@ -1,0 +1,25 @@
+diff --git a/common.c b/common.c
+index f08ddfb..7ed993f 100755
+--- a/common.c
++++ b/common.c
+@@ -225,7 +225,7 @@ int initport(int fd,long baudrate,int flow_ctrl)
+ }
+ 
+ 
+-void signalHandler()
++void signalHandler(int _)
+ {
+ 	printf("\n Closing device %s\n",UART_DEV_NAME);
+ 	gettimeofday(&ut.end_time,NULL);
+diff --git a/common.h b/common.h
+index ebd4f3d..a4095be 100755
+--- a/common.h
++++ b/common.h
+@@ -53,6 +53,6 @@ int initport(int fd,long int baudrate,int flow_ctrl);
+ 
+ void close_port();
+ 
+-void signalHandler();
++void signalHandler(int _);
+ 
+ int get_rand_value(int max);

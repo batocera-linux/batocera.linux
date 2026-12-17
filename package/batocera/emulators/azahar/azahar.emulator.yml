@@ -72,10 +72,10 @@ custom_features:
   azahar_use_hw_shader:
     submenu: GRAPHICS
     prompt: HARDWARE SHADER
-    description: Helps improve performance and requires a powerful GPU. May cause some games not launch when enabled.
+    description: Runs the 3DS vertex shaders on the GPU instead of the CPU. Turn off if a game fails to launch.
     choices:
-      Off (Default): 0
-      'On': 1
+      'Off': 0
+      'On (Default)': 1
   azahar_accurate_multiplication:
     submenu: GRAPHICS
     prompt: ACCURATE MULTIPLICATION

@@ -127,6 +127,7 @@
 - RPCS3 data move copied symlinked dev_hdd0 folders (e.g. games on another drive) in full, and failed when dev_hdd0 itself was a link
 - Screenshots and batocera-resolution failed on Wayland without a login environment (e.g. over SSH)
 - SDLPoP was stretched to 16:10 behind its 4:3 bezel
+- SDL3 programs on Wayland lost their OpenGL context on threads that render without a window, so they drew nothing or failed to compile shaders
 - Single game scrapes were not saved to the gamelist until EmulationStation exited
 - SM8550 devices: speakers came back at full volume after suspend, and USB on the AYANEO Pocket DS stopped working after resume
 - SM8750 devices had headphone crosstalk when the compander was off
@@ -161,6 +162,8 @@
 - AE light gun driver is no longer included, it was seen as a generic mouse like some trackballs
 - Anbernic H700 devices charge the battery at the vendor 1500 mA
 - Anbernic RG 55G1 back key opens the BCC now
+- Azahar hardware shader is on by default again, which is faster on weaker CPUs
+- Devices with less than 1.5 GB of memory now swap to compressed memory (zram) by default, so bigger games are no longer killed for running out of memory
 - Bluetooth controller unpair and re-pair is more reliable
 - Boot logo is drawn on each screen of dual-screen devices with that screen's size and rotation
 - BCC is now drawn by EmulationStation so it follows the GUI theme
