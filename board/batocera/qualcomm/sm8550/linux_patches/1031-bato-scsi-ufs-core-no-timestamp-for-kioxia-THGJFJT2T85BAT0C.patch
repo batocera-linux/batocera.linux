@@ -1,0 +1,16 @@
+Kioxia THGJFJT2T85BAT0C (Odin 2 Portal) is UFS 4.0 but rejects the
+qTimestamp attribute, logging "failed to set timestamp -22" on every
+runtime resume. Not yet sent upstream.
+
+--- a/drivers/ufs/core/ufshcd.c
++++ b/drivers/ufs/core/ufshcd.c
+@@ -321,6 +321,9 @@
+ 	{ .wmanufacturerid = UFS_VENDOR_TOSHIBA,
+ 	  .model = "THGJFJT1E45BATP",
+ 	  .quirk = UFS_DEVICE_QUIRK_NO_TIMESTAMP_SUPPORT },
++	{ .wmanufacturerid = UFS_VENDOR_TOSHIBA,
++	  .model = "THGJFJT2T85BAT0C",
++	  .quirk = UFS_DEVICE_QUIRK_NO_TIMESTAMP_SUPPORT },
+ 	{}
+ };
+ 
