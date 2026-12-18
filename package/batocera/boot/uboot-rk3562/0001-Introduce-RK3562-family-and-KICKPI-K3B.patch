@@ -4,42 +4,6 @@ Date: Wed, 15 Jul 2026 15:34:07 +0800
 Subject: [PATCH 1/2] Introduce RK3562 family and KICKPI K3B
 
 ---
- arch/arm/dts/rk3562-kickpi-k3b-u-boot.dtsi    |   32 +
- arch/arm/dts/rk3562-u-boot.dtsi               |  141 ++
- arch/arm/include/asm/arch-rk3562/boot0.h      |   11 +
- arch/arm/include/asm/arch-rk3562/gpio.h       |   11 +
- arch/arm/include/asm/arch-rockchip/clock.h    |    2 +
- arch/arm/include/asm/arch-rockchip/cru.h      |    2 +
- .../include/asm/arch-rockchip/cru_rk3562.h    |  414 ++++
- .../include/asm/arch-rockchip/grf_rk3562.h    |   86 +
- .../include/asm/arch-rockchip/ioc_rk3562.h    |  213 ++
- arch/arm/mach-rockchip/Kconfig                |   30 +
- arch/arm/mach-rockchip/Makefile               |    1 +
- arch/arm/mach-rockchip/rk3562/Kconfig         |   27 +
- arch/arm/mach-rockchip/rk3562/Makefile        |    9 +
- arch/arm/mach-rockchip/rk3562/clk_rk3562.c    |   31 +
- arch/arm/mach-rockchip/rk3562/rk3562.c        |  261 +++
- arch/arm/mach-rockchip/rk3562/syscon_rk3562.c |   27 +
- board/kickpi/k3b_rk3562/Kconfig               |   12 +
- configs/kickpi-k3b-rk3562_defconfig           |   74 +
- drivers/clk/rockchip/Makefile                 |    1 +
- drivers/clk/rockchip/clk_rk3562.c             | 1827 +++++++++++++++++
- drivers/misc/rockchip-otp.c                   |    4 +
- drivers/mmc/rockchip_sdhci.c                  |   16 +
- drivers/phy/rockchip/phy-rockchip-inno-usb2.c |   20 +
- .../rockchip/phy-rockchip-naneng-combphy.c    |  159 ++
- drivers/pinctrl/rockchip/Makefile             |    1 +
- drivers/pinctrl/rockchip/pinctrl-rk3562.c     |  314 +++
- drivers/ram/rockchip/Makefile                 |    1 +
- drivers/ram/rockchip/sdram_rk3568.c           |    1 +
- drivers/serial/serial_rockchip.c              |    1 +
- drivers/usb/gadget/Kconfig                    |    1 +
- .../src/arm64/rockchip/rk3562-kickpi-k3b.dts  |  346 ++++
- dts/upstream/src/arm64/rockchip/rk3562.dtsi   |   89 +
- include/configs/kickpi_k3b_rk3562.h           |   15 +
- include/configs/rk3562_common.h               |   40 +
- tools/rkcommon.c                              |    1 +
- 35 files changed, 4221 insertions(+)
  create mode 100644 arch/arm/dts/rk3562-kickpi-k3b-u-boot.dtsi
  create mode 100644 arch/arm/dts/rk3562-u-boot.dtsi
  create mode 100644 arch/arm/include/asm/arch-rk3562/boot0.h
@@ -62,7 +26,7 @@ Subject: [PATCH 1/2] Introduce RK3562 family and KICKPI K3B
 
 diff --git a/arch/arm/dts/rk3562-kickpi-k3b-u-boot.dtsi b/arch/arm/dts/rk3562-kickpi-k3b-u-boot.dtsi
 new file mode 100644
-index 00000000..8b67056d
+index 0000000..8b67056
 --- /dev/null
 +++ b/arch/arm/dts/rk3562-kickpi-k3b-u-boot.dtsi
 @@ -0,0 +1,32 @@
@@ -100,7 +64,7 @@ index 00000000..8b67056d
 +};
 diff --git a/arch/arm/dts/rk3562-u-boot.dtsi b/arch/arm/dts/rk3562-u-boot.dtsi
 new file mode 100644
-index 00000000..7ce00d8d
+index 0000000..7ce00d8
 --- /dev/null
 +++ b/arch/arm/dts/rk3562-u-boot.dtsi
 @@ -0,0 +1,141 @@
@@ -247,7 +211,7 @@ index 00000000..7ce00d8d
 +};
 diff --git a/arch/arm/include/asm/arch-rk3562/boot0.h b/arch/arm/include/asm/arch-rk3562/boot0.h
 new file mode 100644
-index 00000000..dea2b202
+index 0000000..dea2b20
 --- /dev/null
 +++ b/arch/arm/include/asm/arch-rk3562/boot0.h
 @@ -0,0 +1,11 @@
@@ -264,7 +228,7 @@ index 00000000..dea2b202
 +#endif
 diff --git a/arch/arm/include/asm/arch-rk3562/gpio.h b/arch/arm/include/asm/arch-rk3562/gpio.h
 new file mode 100644
-index 00000000..b48c0a5c
+index 0000000..b48c0a5
 --- /dev/null
 +++ b/arch/arm/include/asm/arch-rk3562/gpio.h
 @@ -0,0 +1,11 @@
@@ -280,7 +244,7 @@ index 00000000..b48c0a5c
 +
 +#endif
 diff --git a/arch/arm/include/asm/arch-rockchip/clock.h b/arch/arm/include/asm/arch-rockchip/clock.h
-index 95b08bfd..0f0f5efe 100644
+index 95b08bf..0f0f5ef 100644
 --- a/arch/arm/include/asm/arch-rockchip/clock.h
 +++ b/arch/arm/include/asm/arch-rockchip/clock.h
 @@ -39,6 +39,8 @@ enum {
@@ -293,7 +257,7 @@ index 95b08bfd..0f0f5efe 100644
  
  /* Standard Rockchip clock numbers */
 diff --git a/arch/arm/include/asm/arch-rockchip/cru.h b/arch/arm/include/asm/arch-rockchip/cru.h
-index c3259b8e..0c38a8d0 100644
+index c3259b8..0c38a8d 100644
 --- a/arch/arm/include/asm/arch-rockchip/cru.h
 +++ b/arch/arm/include/asm/arch-rockchip/cru.h
 @@ -15,6 +15,8 @@
@@ -307,7 +271,7 @@ index c3259b8e..0c38a8d0 100644
  #elif defined(CONFIG_ROCKCHIP_RK3588)
 diff --git a/arch/arm/include/asm/arch-rockchip/cru_rk3562.h b/arch/arm/include/asm/arch-rockchip/cru_rk3562.h
 new file mode 100644
-index 00000000..946fa44b
+index 0000000..946fa44
 --- /dev/null
 +++ b/arch/arm/include/asm/arch-rockchip/cru_rk3562.h
 @@ -0,0 +1,414 @@
@@ -727,7 +691,7 @@ index 00000000..946fa44b
 +#endif
 diff --git a/arch/arm/include/asm/arch-rockchip/grf_rk3562.h b/arch/arm/include/asm/arch-rockchip/grf_rk3562.h
 new file mode 100644
-index 00000000..d9617a97
+index 0000000..d9617a9
 --- /dev/null
 +++ b/arch/arm/include/asm/arch-rockchip/grf_rk3562.h
 @@ -0,0 +1,86 @@
@@ -819,7 +783,7 @@ index 00000000..d9617a97
 +#endif
 diff --git a/arch/arm/include/asm/arch-rockchip/ioc_rk3562.h b/arch/arm/include/asm/arch-rockchip/ioc_rk3562.h
 new file mode 100644
-index 00000000..254d465d
+index 0000000..254d465
 --- /dev/null
 +++ b/arch/arm/include/asm/arch-rockchip/ioc_rk3562.h
 @@ -0,0 +1,213 @@
@@ -1037,7 +1001,7 @@ index 00000000..254d465d
 +
 +#endif
 diff --git a/arch/arm/mach-rockchip/Kconfig b/arch/arm/mach-rockchip/Kconfig
-index d92fcae2..e097b189 100644
+index 1a2e784..c109706 100644
 --- a/arch/arm/mach-rockchip/Kconfig
 +++ b/arch/arm/mach-rockchip/Kconfig
 @@ -412,6 +412,35 @@ config ROCKCHIP_RK3528
@@ -1085,7 +1049,7 @@ index d92fcae2..e097b189 100644
  source "arch/arm/mach-rockchip/rk3576/Kconfig"
  source "arch/arm/mach-rockchip/rk3588/Kconfig"
 diff --git a/arch/arm/mach-rockchip/Makefile b/arch/arm/mach-rockchip/Makefile
-index d3bc0689..6f307ba0 100644
+index d3bc068..6f307ba 100644
 --- a/arch/arm/mach-rockchip/Makefile
 +++ b/arch/arm/mach-rockchip/Makefile
 @@ -44,6 +44,7 @@ obj-$(CONFIG_ROCKCHIP_RK3368) += rk3368/
@@ -1098,7 +1062,7 @@ index d3bc0689..6f307ba0 100644
  obj-$(CONFIG_ROCKCHIP_RK3588) += rk3588/
 diff --git a/arch/arm/mach-rockchip/rk3562/Kconfig b/arch/arm/mach-rockchip/rk3562/Kconfig
 new file mode 100644
-index 00000000..d6567c63
+index 0000000..d6567c6
 --- /dev/null
 +++ b/arch/arm/mach-rockchip/rk3562/Kconfig
 @@ -0,0 +1,27 @@
@@ -1131,7 +1095,7 @@ index 00000000..d6567c63
 +endif
 diff --git a/arch/arm/mach-rockchip/rk3562/Makefile b/arch/arm/mach-rockchip/rk3562/Makefile
 new file mode 100644
-index 00000000..2fc9bedb
+index 0000000..2fc9bed
 --- /dev/null
 +++ b/arch/arm/mach-rockchip/rk3562/Makefile
 @@ -0,0 +1,9 @@
@@ -1146,7 +1110,7 @@ index 00000000..2fc9bedb
 +obj-y += syscon_rk3562.o
 diff --git a/arch/arm/mach-rockchip/rk3562/clk_rk3562.c b/arch/arm/mach-rockchip/rk3562/clk_rk3562.c
 new file mode 100644
-index 00000000..4db3e03a
+index 0000000..4db3e03
 --- /dev/null
 +++ b/arch/arm/mach-rockchip/rk3562/clk_rk3562.c
 @@ -0,0 +1,31 @@
@@ -1183,7 +1147,7 @@ index 00000000..4db3e03a
 +}
 diff --git a/arch/arm/mach-rockchip/rk3562/rk3562.c b/arch/arm/mach-rockchip/rk3562/rk3562.c
 new file mode 100644
-index 00000000..efc06565
+index 0000000..efc0656
 --- /dev/null
 +++ b/arch/arm/mach-rockchip/rk3562/rk3562.c
 @@ -0,0 +1,261 @@
@@ -1450,7 +1414,7 @@ index 00000000..efc06565
 +}
 diff --git a/arch/arm/mach-rockchip/rk3562/syscon_rk3562.c b/arch/arm/mach-rockchip/rk3562/syscon_rk3562.c
 new file mode 100644
-index 00000000..81cdda5c
+index 0000000..81cdda5
 --- /dev/null
 +++ b/arch/arm/mach-rockchip/rk3562/syscon_rk3562.c
 @@ -0,0 +1,27 @@
@@ -1483,7 +1447,7 @@ index 00000000..81cdda5c
 +};
 diff --git a/board/kickpi/k3b_rk3562/Kconfig b/board/kickpi/k3b_rk3562/Kconfig
 new file mode 100644
-index 00000000..eaae50ba
+index 0000000..eaae50b
 --- /dev/null
 +++ b/board/kickpi/k3b_rk3562/Kconfig
 @@ -0,0 +1,12 @@
@@ -1501,7 +1465,7 @@ index 00000000..eaae50ba
 +endif
 diff --git a/configs/kickpi-k3b-rk3562_defconfig b/configs/kickpi-k3b-rk3562_defconfig
 new file mode 100644
-index 00000000..c00368a2
+index 0000000..c00368a
 --- /dev/null
 +++ b/configs/kickpi-k3b-rk3562_defconfig
 @@ -0,0 +1,74 @@
@@ -1580,7 +1544,7 @@ index 00000000..c00368a2
 +CONFIG_USB_DWC3_GENERIC=y
 +CONFIG_ERRNO_STR=y
 diff --git a/drivers/clk/rockchip/Makefile b/drivers/clk/rockchip/Makefile
-index 07525c36..a4e2dad1 100644
+index 07525c3..a4e2dad 100644
 --- a/drivers/clk/rockchip/Makefile
 +++ b/drivers/clk/rockchip/Makefile
 @@ -17,6 +17,7 @@ obj-$(CONFIG_ROCKCHIP_RK3368) += clk_rk3368.o
@@ -1593,7 +1557,7 @@ index 07525c36..a4e2dad1 100644
  obj-$(CONFIG_ROCKCHIP_RK3588) += clk_rk3588.o
 diff --git a/drivers/clk/rockchip/clk_rk3562.c b/drivers/clk/rockchip/clk_rk3562.c
 new file mode 100644
-index 00000000..0ef1cd6c
+index 0000000..0ef1cd6
 --- /dev/null
 +++ b/drivers/clk/rockchip/clk_rk3562.c
 @@ -0,0 +1,1827 @@
@@ -3425,7 +3389,7 @@ index 00000000..0ef1cd6c
 +};
 +#endif
 diff --git a/drivers/misc/rockchip-otp.c b/drivers/misc/rockchip-otp.c
-index 64b62389..0aa38d76 100644
+index 64b6238..0aa38d7 100644
 --- a/drivers/misc/rockchip-otp.c
 +++ b/drivers/misc/rockchip-otp.c
 @@ -398,6 +398,10 @@ static const struct udevice_id rockchip_otp_ids[] = {
@@ -3440,7 +3404,7 @@ index 64b62389..0aa38d76 100644
  		.compatible = "rockchip,rk3568-otp",
  		.data = (ulong)&rk3568_data,
 diff --git a/drivers/mmc/rockchip_sdhci.c b/drivers/mmc/rockchip_sdhci.c
-index b685da86..e54f4eb8 100644
+index b685da8..e54f4eb 100644
 --- a/drivers/mmc/rockchip_sdhci.c
 +++ b/drivers/mmc/rockchip_sdhci.c
 @@ -687,6 +687,18 @@ static const struct sdhci_data rk3528_data = {
@@ -3474,7 +3438,7 @@ index b685da86..e54f4eb8 100644
  		.compatible = "rockchip,rk3568-dwcmshc",
  		.data = (ulong)&rk3568_data,
 diff --git a/drivers/phy/rockchip/phy-rockchip-inno-usb2.c b/drivers/phy/rockchip/phy-rockchip-inno-usb2.c
-index f80b2789..bd8958d6 100644
+index f80b278..bd8958d 100644
 --- a/drivers/phy/rockchip/phy-rockchip-inno-usb2.c
 +++ b/drivers/phy/rockchip/phy-rockchip-inno-usb2.c
 @@ -453,6 +453,22 @@ static const struct rockchip_usb2phy_cfg rk3528_phy_cfgs[] = {
@@ -3512,7 +3476,7 @@ index f80b2789..bd8958d6 100644
  		.compatible = "rockchip,rk3568-usb2phy",
  		.data = (ulong)&rk3568_phy_cfgs,
 diff --git a/drivers/phy/rockchip/phy-rockchip-naneng-combphy.c b/drivers/phy/rockchip/phy-rockchip-naneng-combphy.c
-index 82353ae7..ec450b8d 100644
+index 82353ae..ec450b8 100644
 --- a/drivers/phy/rockchip/phy-rockchip-naneng-combphy.c
 +++ b/drivers/phy/rockchip/phy-rockchip-naneng-combphy.c
 @@ -18,6 +18,9 @@
@@ -3703,7 +3667,7 @@ index 82353ae7..ec450b8d 100644
  		.compatible = "rockchip,rk3568-naneng-combphy",
  		.data = (ulong)&rk3568_combphy_cfgs
 diff --git a/drivers/pinctrl/rockchip/Makefile b/drivers/pinctrl/rockchip/Makefile
-index 0405df12..37e66a03 100644
+index 0405df1..37e66a0 100644
 --- a/drivers/pinctrl/rockchip/Makefile
 +++ b/drivers/pinctrl/rockchip/Makefile
 @@ -16,6 +16,7 @@ obj-$(CONFIG_ROCKCHIP_RK3368) += pinctrl-rk3368.o
@@ -3716,7 +3680,7 @@ index 0405df12..37e66a03 100644
  obj-$(CONFIG_ROCKCHIP_RK3588) += pinctrl-rk3588.o
 diff --git a/drivers/pinctrl/rockchip/pinctrl-rk3562.c b/drivers/pinctrl/rockchip/pinctrl-rk3562.c
 new file mode 100644
-index 00000000..d8f1a765
+index 0000000..d8f1a76
 --- /dev/null
 +++ b/drivers/pinctrl/rockchip/pinctrl-rk3562.c
 @@ -0,0 +1,314 @@
@@ -4035,7 +3999,7 @@ index 00000000..d8f1a765
 +	.probe		= rockchip_pinctrl_probe,
 +};
 diff --git a/drivers/ram/rockchip/Makefile b/drivers/ram/rockchip/Makefile
-index 27921ae4..a49ccd28 100644
+index 27921ae..a49ccd2 100644
 --- a/drivers/ram/rockchip/Makefile
 +++ b/drivers/ram/rockchip/Makefile
 @@ -15,6 +15,7 @@ obj-$(CONFIG_ROCKCHIP_RK3328) = sdram_rk3328.o sdram_pctl_px30.o sdram_phy_px30.
@@ -4047,7 +4011,7 @@ index 27921ae4..a49ccd28 100644
  obj-$(CONFIG_ROCKCHIP_RK3576) += sdram_rk3576.o
  obj-$(CONFIG_ROCKCHIP_RK3588) += sdram_rk3588.o
 diff --git a/drivers/ram/rockchip/sdram_rk3568.c b/drivers/ram/rockchip/sdram_rk3568.c
-index a252d5c7..6183dc62 100644
+index a252d5c..6183dc6 100644
 --- a/drivers/ram/rockchip/sdram_rk3568.c
 +++ b/drivers/ram/rockchip/sdram_rk3568.c
 @@ -42,6 +42,7 @@ static struct ram_ops rk3568_dmc_ops = {
@@ -4059,7 +4023,7 @@ index a252d5c7..6183dc62 100644
  	{ }
  };
 diff --git a/drivers/serial/serial_rockchip.c b/drivers/serial/serial_rockchip.c
-index 8a15173f..41b0da38 100644
+index 8a15173..41b0da3 100644
 --- a/drivers/serial/serial_rockchip.c
 +++ b/drivers/serial/serial_rockchip.c
 @@ -54,3 +54,4 @@ DM_DRIVER_ALIAS(rockchip_uart, rockchip_rk3188_uart)
@@ -4068,7 +4032,7 @@ index 8a15173f..41b0da38 100644
  DM_DRIVER_ALIAS(rockchip_uart, rockchip_rk3368_uart)
 +DM_DRIVER_ALIAS(rockchip_uart, rockchip_rk3562_uart)
 diff --git a/drivers/usb/gadget/Kconfig b/drivers/usb/gadget/Kconfig
-index 53908782..126009fe 100644
+index e42d5a4..8fb49af 100644
 --- a/drivers/usb/gadget/Kconfig
 +++ b/drivers/usb/gadget/Kconfig
 @@ -88,6 +88,7 @@ config USB_GADGET_PRODUCT_NUM
@@ -4081,7 +4045,7 @@ index 53908782..126009fe 100644
  	default 0x4ee0 if ARCH_SNAPDRAGON
 diff --git a/dts/upstream/src/arm64/rockchip/rk3562-kickpi-k3b.dts b/dts/upstream/src/arm64/rockchip/rk3562-kickpi-k3b.dts
 new file mode 100644
-index 00000000..9350826e
+index 0000000..9350826
 --- /dev/null
 +++ b/dts/upstream/src/arm64/rockchip/rk3562-kickpi-k3b.dts
 @@ -0,0 +1,346 @@
@@ -4432,7 +4396,7 @@ index 00000000..9350826e
 +	status = "okay";
 +};
 diff --git a/dts/upstream/src/arm64/rockchip/rk3562.dtsi b/dts/upstream/src/arm64/rockchip/rk3562.dtsi
-index f84676b4..78530d04 100644
+index e4816aa..cda96ac 100644
 --- a/dts/upstream/src/arm64/rockchip/rk3562.dtsi
 +++ b/dts/upstream/src/arm64/rockchip/rk3562.dtsi
 @@ -371,6 +371,40 @@
@@ -4537,8 +4501,8 @@ index f84676b4..78530d04 100644
  		combphy: phy@ff750000 {
  			compatible = "rockchip,rk3562-naneng-combphy";
  			reg = <0x0 0xff750000 0x0 0x100>;
-@@ -1093,6 +1174,14 @@
- 			status = "disabled";
+@@ -1139,6 +1220,14 @@
+ 			};
  		};
  
 +		rng: rng@ff8e0000 {
@@ -4554,7 +4518,7 @@ index f84676b4..78530d04 100644
  			reg = <0x0 0xff990000 0x0 0x4000>;
 diff --git a/include/configs/kickpi_k3b_rk3562.h b/include/configs/kickpi_k3b_rk3562.h
 new file mode 100644
-index 00000000..610ca819
+index 0000000..610ca81
 --- /dev/null
 +++ b/include/configs/kickpi_k3b_rk3562.h
 @@ -0,0 +1,15 @@
@@ -4575,7 +4539,7 @@ index 00000000..610ca819
 +#endif
 diff --git a/include/configs/rk3562_common.h b/include/configs/rk3562_common.h
 new file mode 100644
-index 00000000..100a12c5
+index 0000000..100a12c
 --- /dev/null
 +++ b/include/configs/rk3562_common.h
 @@ -0,0 +1,40 @@
@@ -4620,7 +4584,7 @@ index 00000000..100a12c5
 +
 +#endif /* __CONFIG_RK3562_COMMON_H */
 diff --git a/tools/rkcommon.c b/tools/rkcommon.c
-index b39777fc..314daa16 100644
+index b39777f..314daa1 100644
 --- a/tools/rkcommon.c
 +++ b/tools/rkcommon.c
 @@ -150,6 +150,7 @@ static struct spl_info spl_infos[] = {
@@ -4631,6 +4595,3 @@ index b39777fc..314daa16 100644
  	{ "rk3568", "RK35", 0x10000 - 0x1000, false, RK_HEADER_V2 },
  	{ "rk3576", "RK35", 0x80000 - 0x1000, false, RK_HEADER_V2 },
  	{ "rk3588", "RK35", 0x100000 - 0x1000, false, RK_HEADER_V2 },
--- 
-2.55.0
-
