@@ -20,7 +20,7 @@ echo "*** Copying the Batocera base system files ***"
 cp "${BINARIES_DIR}/rootfs.squashfs" "${BATOCERA_BINARIES_DIR}/boot/boot/batocera.update" || exit 1
 cp "${BINARIES_DIR}/rufomaculata"    "${BATOCERA_BINARIES_DIR}/boot/boot/rufomaculata.update" || exit 1
 
-CMDLINE="label=BATOCERA rootwait quiet loglevel=0 console=ttyMSM0,115200n8 vt.global_cursor_default=0"
+CMDLINE="label=BATOCERA rootwait quiet loglevel=0 console=ttyMSM0,115200n8 vt.global_cursor_default=0 mem_sleep_default=s2idle"
 
 echo "*** Generating the Boot Loader Spec entry ***"
 cp "${BINARIES_DIR}/Image"      "${BATOCERA_BINARIES_DIR}/boot/boot/linux"      || exit 1
