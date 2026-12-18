@@ -43,7 +43,7 @@
 - Half-Life 1: Counter-Strike 1.6 support
 - Handheld LED battery mode: the joystick LEDs show the battery level, with levels, colours and effects set in EmulationStation, and LED colour presets
 - Install Batocera to the internal Android storage from the install menu
-- Internet radio and Plex as EmulationStation music sources, with the option to keep the music playing in games at its own volume
+- Internet radio, Plex and Jellyfin as EmulationStation music sources, with the option to keep the music playing in games at its own volume
 - Keisho Model 3 emulation, with surround sound and cabinet outputs options
 - KICKPI K3B Wi-Fi and Bluetooth
 - Libretro core options: MelonDS-DS rumble, PS2 multitap, EyeToy, system memory and analog button combo, Hatari floppy sound, drive LEDs and virtual keyboard, Cap32 tape loading speed and 464 DDI / 664 models, PUAE A500 ECS and A600 models, Gearsystem Game Gear link cable, Opera CEL engine speed, PCSX ReARMed width or height only enhanced resolution
