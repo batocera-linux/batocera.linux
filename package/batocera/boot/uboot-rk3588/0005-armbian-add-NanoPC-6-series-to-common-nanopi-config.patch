@@ -4,16 +4,10 @@ Date: Thu, 20 Aug 2026 00:49:36 +0200
 Subject: add NanoPC 6 series to common nanopi config
 
 ---
- arch/arm/dts/rk3588-nanopc-t6-lts-plus-u-boot.dtsi                 |  3 +
- arch/arm/dts/rk3588s-nanopi6-series-u-boot.dtsi                    |  6 +
- board/friendlyelec/nanopi6-series-rk3588s/nanopi6-series-rk3588s.c | 58 ++++++++--
- configs/nanopi6-series-rk3588s_defconfig                           |  2 +-
- dts/upstream/src/arm64/rockchip/rk3588-nanopc-t6-lts-plus.dts      | 38 ++++++
- dts/upstream/src/arm64/rockchip/rk3588s-nanopi6-series.dts         |  1 +
- 6 files changed, 96 insertions(+), 12 deletions(-)
 
 diff --git a/arch/arm/dts/rk3588-nanopc-t6-lts-plus-u-boot.dtsi b/arch/arm/dts/rk3588-nanopc-t6-lts-plus-u-boot.dtsi
 new file mode 100644
+index 00000000..b18f958c
 --- /dev/null
 +++ b/arch/arm/dts/rk3588-nanopc-t6-lts-plus-u-boot.dtsi
 @@ -0,0 +1,3 @@
@@ -21,12 +15,13 @@ new file mode 100644
 +
 +#include "rk3588-nanopc-t6-u-boot.dtsi"
 diff --git a/arch/arm/dts/rk3588s-nanopi6-series-u-boot.dtsi b/arch/arm/dts/rk3588s-nanopi6-series-u-boot.dtsi
+index 2cecd91f..d666e36f 100644
 --- a/arch/arm/dts/rk3588s-nanopi6-series-u-boot.dtsi
 +++ b/arch/arm/dts/rk3588s-nanopi6-series-u-boot.dtsi
-@@ -18,6 +18,12 @@
+@@ -18,7 +18,13 @@
  	bootph-some-ram;
  };
-
+ 
 +&fspim1_pins {
 +	bootph-pre-ram;
 +	bootph-some-ram;
@@ -36,7 +31,9 @@ diff --git a/arch/arm/dts/rk3588s-nanopi6-series-u-boot.dtsi b/arch/arm/dts/rk35
 +	pinctrl-1 = <&fspim1_pins>;
  	flash@0 {
  		bootph-pre-ram;
+ 		bootph-some-ram;
 diff --git a/board/friendlyelec/nanopi6-series-rk3588s/nanopi6-series-rk3588s.c b/board/friendlyelec/nanopi6-series-rk3588s/nanopi6-series-rk3588s.c
+index 449f2377..38ebd2fd 100644
 --- a/board/friendlyelec/nanopi6-series-rk3588s/nanopi6-series-rk3588s.c
 +++ b/board/friendlyelec/nanopi6-series-rk3588s/nanopi6-series-rk3588s.c
 @@ -15,24 +15,32 @@ DECLARE_GLOBAL_DATA_PTR; // Necessary for gd->fdt_blob access in spl_board_fixup
@@ -153,6 +150,7 @@ diff --git a/board/friendlyelec/nanopi6-series-rk3588s/nanopi6-series-rk3588s.c 
  	else
  		boot_targets = "mmc0 nvme mmc1 scsi usb pxe dhcp spi";
 diff --git a/configs/nanopi6-series-rk3588s_defconfig b/configs/nanopi6-series-rk3588s_defconfig
+index 237078eb..53055582 100644
 --- a/configs/nanopi6-series-rk3588s_defconfig
 +++ b/configs/nanopi6-series-rk3588s_defconfig
 @@ -47,7 +47,7 @@ CONFIG_CMD_REGULATOR=y
@@ -166,6 +164,7 @@ diff --git a/configs/nanopi6-series-rk3588s_defconfig b/configs/nanopi6-series-r
  CONFIG_SPL_DM_SEQ_ALIAS=y
 diff --git a/dts/upstream/src/arm64/rockchip/rk3588-nanopc-t6-lts-plus.dts b/dts/upstream/src/arm64/rockchip/rk3588-nanopc-t6-lts-plus.dts
 new file mode 100644
+index 00000000..aec29a53
 --- /dev/null
 +++ b/dts/upstream/src/arm64/rockchip/rk3588-nanopc-t6-lts-plus.dts
 @@ -0,0 +1,38 @@
@@ -208,6 +207,7 @@ new file mode 100644
 +&usbdp_phy1 { status = "okay"; };
 +&usb_host1_xhci { dr_mode = "host"; status = "okay"; };
 diff --git a/dts/upstream/src/arm64/rockchip/rk3588s-nanopi6-series.dts b/dts/upstream/src/arm64/rockchip/rk3588s-nanopi6-series.dts
+index cc2f3a15..d073510a 100644
 --- a/dts/upstream/src/arm64/rockchip/rk3588s-nanopi6-series.dts
 +++ b/dts/upstream/src/arm64/rockchip/rk3588s-nanopi6-series.dts
 @@ -3,6 +3,7 @@
@@ -218,6 +218,3 @@ diff --git a/dts/upstream/src/arm64/rockchip/rk3588s-nanopi6-series.dts b/dts/up
  
  / {
  	model = "FriendlyElec NanoPi 6 series (U-Boot)";
--- 
-Armbian
-

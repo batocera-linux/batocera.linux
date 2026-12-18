@@ -4,9 +4,10 @@
 #
 ################################################################################
 
-UBOOT_RK3588_VERSION = 2026.07
+UBOOT_RK3588_VERSION = 2026.10
 UBOOT_RK3588_SITE = https://ftp.denx.de/pub/u-boot
 UBOOT_RK3588_SOURCE = u-boot-$(UBOOT_RK3588_VERSION).tar.bz2
+UBOOT_RK3588_DL_SUBDIR = uboot
 UBOOT_RK3588_LICENSE = GPL-2.0+
 UBOOT_RK3588_LICENSE_FILES = Licenses/README
 UBOOT_RK3588_INSTALL_IMAGES = YES
