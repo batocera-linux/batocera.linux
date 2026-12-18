@@ -14,7 +14,7 @@
 # YOU MUST KEEP THIS HEADER AS IT IS
 #
 
-# Installed once per batocera-musicd backend (radio, plex) : the service name is the backend
+# Installed once per batocera-musicd backend (radio, plex, jellyfin) : the service name is the backend
 NAME="$(basename "$0")"
 CONFIG="/userdata/system/configs/$NAME"
 LOG="/userdata/system/logs/$NAME.log"
@@ -49,10 +49,10 @@ stop() {
 	return $RETVAL
 }
 
-# drops the stored account, the next start asks for a new pairing code
+# drops the stored account (and a typed server), the next start asks for a new pairing code
 unlink() {
 	stop
-	rm -f "$CONFIG/token.json"
+	rm -f "$CONFIG/token.json" "$CONFIG/server.json"
 	start
 }
 
