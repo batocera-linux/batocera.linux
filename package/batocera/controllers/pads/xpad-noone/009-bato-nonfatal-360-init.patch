@@ -1,6 +1,8 @@
+diff --git a/xpad.c b/xpad.c
+index d558a43..6c7d67d 100644
 --- a/xpad.c
 +++ b/xpad.c
-@@ -2031,9 +2031,11 @@
+@@ -2071,9 +2071,11 @@ static int xpad_start_input(struct usb_xpad *xpad)
  	int error;
  
  	if (xpad->xtype == XTYPE_XBOX360) {

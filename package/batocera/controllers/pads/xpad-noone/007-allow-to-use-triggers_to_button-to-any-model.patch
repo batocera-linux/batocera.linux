@@ -1,8 +1,8 @@
 diff --git a/xpad.c b/xpad.c
-index 9d498bc..5e8d8ab 100644
+index 1bd3ac0..209a687 100644
 --- a/xpad.c
 +++ b/xpad.c
-@@ -2383,11 +2383,12 @@ static int xpad_probe(struct usb_interface *intf, const struct usb_device_id *id
+@@ -2421,12 +2421,13 @@ static int xpad_probe(struct usb_interface *intf, const struct usb_device_id *id
  
  		if (dpad_to_buttons)
  			xpad->mapping |= MAP_DPAD_TO_BUTTONS;
@@ -11,9 +11,10 @@ index 9d498bc..5e8d8ab 100644
  		if (sticks_to_null)
  			xpad->mapping |= MAP_STICKS_TO_NULL;
  	}
-+	
+ 
 +	if (triggers_to_buttons)
 +		xpad->mapping |= MAP_TRIGGERS_TO_BUTTONS;
- 
- 	if (xpad->xtype == XTYPE_XBOXONE &&
- 	    intf->cur_altsetting->desc.bInterfaceNumber != GIP_WIRED_INTF_DATA) {
++
+ 	if (IS_XBOXONE(xpad->xtype)) {
+ 		dev_info(&intf->dev, "Blocking all Xbox One controllers\n");
+ 		error = -ENODEV;

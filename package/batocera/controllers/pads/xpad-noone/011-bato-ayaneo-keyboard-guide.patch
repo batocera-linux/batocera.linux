@@ -1,10 +1,10 @@
 Report the AYANEO button, an F17 chord on the keyboard, as guide on the AYANEO pads
 
 diff --git a/xpad.c b/xpad.c
-index 150b06b..8f51356 100644
+index 4c5b47f..60065d2 100644
 --- a/xpad.c
 +++ b/xpad.c
-@@ -828,6 +828,89 @@ struct usb_xpad {
+@@ -843,6 +843,89 @@ struct usb_xpad {
  
  static int xpad_init_input(struct usb_xpad *xpad);
  static void xpad_deinit_input(struct usb_xpad *xpad);
@@ -91,20 +91,20 @@ index 150b06b..8f51356 100644
 +	       le16_to_cpu(udev->descriptor.idProduct) == 0x028e &&
 +	       udev->manufacturer && !strcmp(udev->manufacturer, "ZhiXu");
 +}
+ static int xpad_start_input(struct usb_xpad *xpad);
  static void xpadone_ack_mode_report(struct usb_xpad *xpad, u8 seq_num);
  static void xpad360w_poweroff_controller(struct usb_xpad *xpad);
- 
-@@ -2396,6 +2479,9 @@ static int xpad_probe(struct usb_interface *intf, const struct usb_device_id *id
+@@ -2434,6 +2517,9 @@ static int xpad_probe(struct usb_interface *intf, const struct usb_device_id *id
  	if (triggers_to_buttons)
  		xpad->mapping |= MAP_TRIGGERS_TO_BUTTONS;
  
 +	if (xpad_is_kbd_guide_pad(udev))
 +		xpad->mapping |= MAP_EXTERNAL_GUIDE;
 +
- 	if (xpad->xtype == XTYPE_XBOXONE &&
- 	    intf->cur_altsetting->desc.bInterfaceNumber != GIP_WIRED_INTF_DATA) {
- 		/*
-@@ -2494,6 +2580,13 @@ static int xpad_probe(struct usb_interface *intf, const struct usb_device_id *id
+ 	if (IS_XBOXONE(xpad->xtype)) {
+ 		dev_info(&intf->dev, "Blocking all Xbox One controllers\n");
+ 		error = -ENODEV;
+@@ -2538,6 +2624,13 @@ static int xpad_probe(struct usb_interface *intf, const struct usb_device_id *id
  		error = xpad_init_input(xpad);
  		if (error)
  			goto err_deinit_output;
@@ -118,7 +118,7 @@ index 150b06b..8f51356 100644
  	}
  
  	if (xpad->quirks & QUIRK_GHL_XBOXONE) {
-@@ -2530,6 +2623,11 @@ static void xpad_disconnect(struct usb_interface *intf)
+@@ -2574,6 +2667,11 @@ static void xpad_disconnect(struct usb_interface *intf)
  	if (xpad->xtype == XTYPE_XBOX360W)
  		xpad360w_stop_input(xpad);
  
@@ -130,7 +130,7 @@ index 150b06b..8f51356 100644
  	xpad_deinit_input(xpad);
  
  	/*
-@@ -2623,7 +2721,29 @@ static struct usb_driver xpad_driver = {
+@@ -2667,7 +2765,29 @@ static struct usb_driver xpad_driver = {
  	.id_table	= xpad_table,
  };
  

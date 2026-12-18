@@ -3,8 +3,8 @@
 # xpad-noone
 #
 ################################################################################
-# Version: Commits on Oct 30, 2025
-XPAD_NOONE_VERSION = 8e903676dd9514c07ce5e06e43c5f7d8cc51cb7d
+# Version: Commits on Dec 18, 2026
+XPAD_NOONE_VERSION = f5b82c75932dd99d5041e25b6de2a58d3cd2a076
 XPAD_NOONE_SITE = $(call github,forkymcforkface,xpad-noone,$(XPAD_NOONE_VERSION))
 XPAD_NOONE_DEPENDENCIES = host-libcurl host-cabextract libusb
 
