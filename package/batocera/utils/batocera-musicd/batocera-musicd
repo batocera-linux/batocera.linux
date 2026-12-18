@@ -14,14 +14,16 @@
 # YOU MUST KEEP THIS HEADER AS IT IS
 #
 
-# Streaming music for EmulationStation, played by mpv : internet radio (radio-browser.info)
-# and Plex. Serves the same local REST subset as the spotify service (go-librespot) so ES
+# Streaming music for EmulationStation, played by mpv : internet radio (radio-browser.info),
+# Plex and Jellyfin. Serves the same local REST subset as the spotify service (go-librespot) so ES
 # drives every service the same way :
 #   GET  /status, /auth/code, /library/playlists
 #   POST /player/play {uri}, /player/pause, /player/resume, /player/next, /player/prev, /player/volume {volume}
 # and for the control center : GET /player/queue?count, POST /player/skipto {index}
 #
-# usage : batocera-musicd radio|plex
+#   POST /auth/fields {server, username, password} : what /auth/code asked for in its fields
+#
+# usage : batocera-musicd radio|plex|jellyfin
 
 import json
 import os
@@ -555,6 +557,285 @@ class Plex:
     def played(self, item):
         pass
 
+# A Jellyfin server (10.9 or later), linked with Quick Connect as on TVs : the daemon shows a
+# code, the user approves it from a Jellyfin app where they are signed in. The server is found
+# on the local network, or typed in ES when it isn't there.
+class Jellyfin:
+    CONFIG_DIR = Path("/userdata/system/configs/jellyfin")
+    TOKEN_FILE = CONFIG_DIR / "token.json"
+    SERVER_FILE = CONFIG_DIR / "server.json"
+    CLIENT_FILE = CONFIG_DIR / "client-id"
+    PORT = 3681
+    LIVE = False
+    DISCOVERY_PORT = 7359
+
+    def __init__(self):
+        self.port = self.PORT
+        self.server = None
+        self.token = None
+        self.user_id = None
+        self.username = ""
+        self.auth_code = None
+        self.auth_error = ""
+        self.auth_fields = []
+        self.credentials = None
+        self.fields_given = threading.Event()
+        self.covers = {}
+        if not self.CLIENT_FILE.exists():
+            self.CLIENT_FILE.write_text(str(uuid.uuid4()))
+        self.client_id = self.CLIENT_FILE.read_text().strip()
+
+    def headers(self, token=None):
+        values = {"Client": "Batocera", "Device": socket.gethostname(), "DeviceId": self.client_id, "Version": "1.0"}
+        if token:
+            values["Token"] = token
+        auth = ", ".join(f'{key}="{urllib.parse.quote(value)}"' for key, value in values.items())
+        return {"Authorization": "MediaBrowser " + auth}
+
+    def request(self, path, params=None, body=None, server=None, timeout=10):
+        url = (server or self.server) + path
+        if params:
+            url += "?" + urllib.parse.urlencode(params)
+        headers = self.headers(self.token)
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode()
+            headers["Content-Type"] = "application/json"
+        content = fetch(url, {"Accept": "application/json", **headers}, data, timeout)
+        return json.loads(content) if content else {}
+
+    def account(self):
+        return self.username if self.token and self.user_id else ""
+
+    def available(self):
+        if self.server is None:
+            return False
+        try:
+            fetch(self.server + "/System/Ping", timeout=3)
+            return True
+        except Exception:
+            return False
+
+    # http://host:8096 from whatever the user typed : "host", "host:8096", "https://host/jellyfin/web"
+    @staticmethod
+    def normalize(address):
+        address = address.strip().rstrip("/")
+        if address.endswith("/web"):
+            address = address[:-len("/web")]
+        if "://" not in address:
+            address = "http://" + address
+            if not re.search(r":\d+$", urllib.parse.urlparse(address).netloc):
+                address += ":8096"
+        return address
+
+    # the servers answer a broadcast on the local network
+    def discover(self):
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            sock.settimeout(3)
+            sock.sendto(b"who is JellyfinServer?", ("255.255.255.255", self.DISCOVERY_PORT))
+            while True:
+                data, _ = sock.recvfrom(4096)
+                answer = json.loads(data)
+                if answer.get("Address"):
+                    print(f"jellyfin : found {answer.get('Name')} at {answer['Address']}", flush=True)
+                    return answer["Address"].rstrip("/")
+        except Exception:
+            return None
+        finally:
+            sock.close()
+
+    def find_server(self):
+        configured = setting("jellyfin.server")
+        if configured:
+            return self.normalize(configured)
+        if self.SERVER_FILE.exists():
+            return json.loads(self.SERVER_FILE.read_text()).get("server")
+        return self.discover()
+
+    # ES asks the user for these, then pairs again : see /auth/code and /auth/fields
+    def ask(self, error, fields):
+        self.auth_code = None
+        self.auth_error = error
+        self.auth_fields = fields
+        print(f"jellyfin : {error}", flush=True)
+        self.fields_given.wait(RETRY_DELAY)
+        self.fields_given.clear()
+
+    def set_fields(self, values):
+        if values.get("server"):
+            self.SERVER_FILE.write_text(json.dumps({"server": self.normalize(values["server"])}))
+            self.server = None
+        if values.get("username"):
+            self.credentials = (values["username"], values.get("password", ""))
+        # ES polls /auth/code right after : the old error must not show again
+        self.auth_error = ""
+        self.auth_fields = []
+        self.fields_given.set()
+
+    def login(self):
+        while True:
+            self.auth_error = ""
+            self.auth_fields = []
+            if self.server is None:
+                self.server = self.find_server()
+                if self.server is None:
+                    self.ask("no Jellyfin server found on the network", ["server"])
+                    continue
+            try:
+                info = self.request("/System/Info/Public", timeout=5)
+                print(f"jellyfin : using {info.get('ServerName')} {info.get('Version')} at {self.server}", flush=True)
+            except Exception as e:
+                self.server = None
+                self.ask(f"no Jellyfin server answers ({e})", ["server"])
+                continue
+
+            if self.TOKEN_FILE.exists():
+                saved = json.loads(self.TOKEN_FILE.read_text())
+                if saved.get("server") == self.server:
+                    self.token = saved.get("token")
+            if not self.token:
+                self.pair()
+                continue
+            try:
+                user = self.request("/Users/Me")
+                self.user_id = user["Id"]
+                self.username = user.get("Name") or "Jellyfin"
+                self.auth_code = None
+                return
+            except urllib.error.HTTPError as e:
+                if e.code == 401:
+                    self.TOKEN_FILE.unlink(missing_ok=True)
+                    self.token = None
+                    continue
+                self.auth_error = str(e)
+            except Exception as e:
+                self.auth_error = str(e)
+            print(f"jellyfin : {self.auth_error}", flush=True)
+            time.sleep(RETRY_DELAY)
+
+    def save_token(self, result):
+        self.token = result["AccessToken"]
+        self.TOKEN_FILE.write_text(json.dumps({"server": self.server, "token": self.token}))
+
+    # a code approved from a Jellyfin app, or the user name and password when Quick Connect is off
+    def pair(self):
+        if self.credentials is not None:
+            username, password = self.credentials
+            self.credentials = None
+            try:
+                self.save_token(self.request("/Users/AuthenticateByName", body={"Username": username, "Pw": password}))
+            except Exception as e:
+                self.ask(f"sign-in failed ({e})", ["username", "password"])
+            return
+
+        try:
+            enabled = self.request("/QuickConnect/Enabled")
+        except Exception:
+            enabled = False
+        if enabled is not True:
+            self.ask("Quick Connect is off on this server", ["username", "password"])
+            return
+
+        try:
+            try:
+                state = self.request("/QuickConnect/Initiate", body={})
+            except urllib.error.HTTPError as e:
+                if e.code not in (404, 405):
+                    raise
+                state = self.request("/QuickConnect/Initiate")     # GET before 10.9
+        except Exception as e:
+            self.auth_error = str(e)
+            time.sleep(10)
+            return
+
+        self.auth_code = {"url": self.server + "/web/#/quickconnect", "code": state["Code"]}
+        print(f"to link the account open {self.auth_code['url']} and enter {state['Code']}", flush=True)
+        # a request lasts 10 minutes, then a new code is asked
+        expires = time.time() + 590
+        while time.time() < expires:
+            time.sleep(2)
+            if self.credentials is not None:
+                break
+            try:
+                state = self.request("/QuickConnect/Connect", {"Secret": state["Secret"]})
+            except urllib.error.HTTPError as e:
+                if e.code == 404:
+                    break
+                continue
+            except Exception:
+                continue
+            if state.get("Authenticated"):
+                try:
+                    self.save_token(self.request("/Users/AuthenticateWithQuickConnect", body={"Secret": state["Secret"]}))
+                except Exception as e:
+                    self.auth_error = str(e)
+                break
+        self.auth_code = None
+
+    def playlists(self):
+        if not self.account():
+            return []
+        items = []
+        playlists = self.request("/Items", {"userId": self.user_id, "IncludeItemTypes": "Playlist", "Recursive": "true",
+                                            "SortBy": "SortName", "Fields": "ChildCount"})
+        for playlist in playlists.get("Items", []):
+            if playlist.get("MediaType") != "Audio" or not playlist.get("ChildCount"):
+                continue
+            items.append({"uri": "jellyfin:playlist:" + playlist["Id"], "name": playlist.get("Name", ""),
+                          "length": playlist.get("ChildCount", 0)})
+        for view in self.request("/UserViews", {"userId": self.user_id}).get("Items", []):
+            if view.get("CollectionType") == "music":
+                items.append({"uri": "jellyfin:library:" + view["Id"], "name": view.get("Name", "") + " (shuffle)"})
+        return items
+
+    def playlist_name(self, uri):
+        return self.request("/Items/" + uri.split(":")[-1], {"userId": self.user_id}).get("Name", "")
+
+    def items(self, uri):
+        fields = {"userId": self.user_id, "Fields": "MediaSources", "EnableUserData": "false"}
+        if uri.startswith("jellyfin:library:"):
+            tracks = self.request("/Items", {**fields, "ParentId": uri[len("jellyfin:library:"):], "IncludeItemTypes": "Audio",
+                                             "Recursive": "true", "SortBy": "Random", "Limit": 500})
+        else:
+            tracks = self.request(f"/Playlists/{uri[len('jellyfin:playlist:'):]}/Items", fields)
+        items = []
+        for track in tracks.get("Items", []):
+            if track.get("Type") != "Audio":
+                continue
+            artists = track.get("Artists") or ([track["AlbumArtist"]] if track.get("AlbumArtist") else [])
+            if track.get("ImageTags", {}).get("Primary"):
+                image = track["Id"]
+            elif track.get("AlbumPrimaryImageTag") and track.get("AlbumId"):
+                image = track["AlbumId"]
+            else:
+                image = None
+            # mpv can't send the Authorization header per file : the token goes in the query, as the web client does
+            url = f"{self.server}/Audio/{track['Id']}/stream?" + urllib.parse.urlencode(
+                {"static": "true", "ApiKey": self.token})
+            items.append({"uri": "jellyfin:" + track["Id"], "name": track.get("Name", ""), "artists": artists,
+                          "album": track.get("Album", ""), "url": url,
+                          "cover": self.cover_url(track["Id"], image) if image else ""})
+        if uri.startswith("jellyfin:playlist:"):
+            random.shuffle(items)
+        return items
+
+    # ES gets the covers from this daemon : the token stays here
+    def cover_url(self, key, image):
+        self.covers[key] = image
+        return f"http://127.0.0.1:{self.port}/cover/{key}.jpg"
+
+    def cover(self, key):
+        image = self.covers.get(key)
+        if image is None or self.server is None:
+            return None
+        params = urllib.parse.urlencode({"maxWidth": 500, "maxHeight": 500, "format": "Jpg"})
+        return fetch(f"{self.server}/Items/{image}/Images/Primary?{params}", self.headers(self.token))
+
+    def played(self, item):
+        pass
+
 backend = None
 player = None
 
@@ -585,7 +866,7 @@ class Handler(BaseHTTPRequestHandler):
                 if code is not None:
                     self.reply(code)
                 elif error and not backend.account():
-                    self.reply({"url": "", "code": "", "error": error})
+                    self.reply({"url": "", "code": "", "error": error, "fields": getattr(backend, "auth_fields", [])})
                 else:
                     self.reply(None)
             elif path == "/library/playlists":
@@ -612,6 +893,11 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length) or b"{}")
         except ValueError:
             body = {}
+        # asked before an account is linked
+        if self.path == "/auth/fields" and hasattr(backend, "set_fields"):
+            backend.set_fields(body)
+            self.reply({})
+            return
         if not backend.account():
             self.reply(None)
             return
@@ -641,7 +927,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     global backend, player
-    backends = {"radio": Radio, "plex": Plex}
+    backends = {"radio": Radio, "plex": Plex, "jellyfin": Jellyfin}
     if len(sys.argv) != 2 or sys.argv[1] not in backends:
         print("usage : batocera-musicd " + "|".join(backends), file=sys.stderr)
         sys.exit(1)
