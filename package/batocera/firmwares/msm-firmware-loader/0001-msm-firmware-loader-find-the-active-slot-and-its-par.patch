@@ -1,0 +1,208 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sunshineinabox <aqemail@gmail.com>
+Date: Sat, 28 Nov 2026 16:35:31 -0800
+Subject: [PATCH 1/3] msm-firmware-loader: find the active slot and its
+ partitions
+
+OpenABL boots Linux without androidboot.slot_suffix, and qbootctl needs
+udev's by-partlabel links, which do not exist yet when this runs. Fall back
+to the A/B flags in the GPT entries of boot_a and boot_b, as qbootctl reads
+them, and resolve the slot once for the whole script.
+
+Map the active slot's dynamic partitions; make-dynpart-mappings defaults to
+the first slot. When the active slot's copy of a partition is empty, only
+the other slot's gets a node, so mount it under the active slot's name.
+
+Read the uevent and the command line with the shell's own read instead of
+grep, sed and basename: this runs before udev, so every fork is boot time.
+---
+ msm-firmware-loader.sh | 113 +++++++++++++++++++++++++++++++++--------
+ 1 file changed, 91 insertions(+), 22 deletions(-)
+
+diff --git a/msm-firmware-loader.sh b/msm-firmware-loader.sh
+index 4b48d46..fd10b81 100644
+--- a/msm-firmware-loader.sh
++++ b/msm-firmware-loader.sh
+@@ -18,18 +18,78 @@
+ 
+ # Get the slot suffix for A/B devices.
+ # If qbootctl is available query the active slot using that, otherwise rely on
+-# the kernel cmdline to contain the slot suffix.
++# the kernel cmdline to contain the slot suffix, then on the GPT attributes.
+ # On non-A/B devices the return value will be empty.
+ # https://source.android.com/docs/core/architecture/bootloader/updating#slots
+ ab_get_slot() {
++	if [ -n "${AB_SLOT+x}" ]; then
++		echo "$AB_SLOT"
++		return
++	fi
++	ab_slot_suffix=
+ 	if command -v qbootctl > /dev/null; then
+ 		ab_slot_suffix=$(qbootctl -a | grep -o 'Active slot: _[ab]' | cut -d ":" -f2 | xargs) || :
+ 	else
+-		ab_slot_suffix=$(grep -o 'androidboot\.slot_suffix=..' /proc/cmdline |  cut -d "=" -f2) || :
++		read -r cmdline < /proc/cmdline
++		case " $cmdline " in
++			*" androidboot.slot_suffix="*)
++				ab_slot_suffix="${cmdline#*androidboot.slot_suffix=}"
++				ab_slot_suffix="${ab_slot_suffix%% *}" ;;
++		esac
++	fi
++	if [ -z "$ab_slot_suffix" ]; then
++		ab_slot_suffix=$(gpt_get_slot)
+ 	fi
+ 	echo "$ab_slot_suffix"
+ }
+ 
++# Set DEVNAME and PARTNAME from a sysfs block device's uevent without forking
++read_uevent() {
++	DEVNAME=
++	PARTNAME=
++	while IFS='=' read -r key value
++	do
++		case "$key" in
++			DEVNAME) DEVNAME="$value" ;;
++			PARTNAME) PARTNAME="$value" ;;
++		esac
++	done < "$1"/uevent
++}
++
++# Return the suffix of the boot partition with the A/B active flag set in its
++# GPT entry, as qbootctl does, without needing udev's by-partlabel links.
++gpt_get_slot() {
++	for part in /sys/block/mmcblk*/mmcblk*p* /sys/block/sd*/sd*
++	do
++		if ! [ -e "$part" ]; then continue; fi;
++
++		read_uevent "$part"
++		case "$PARTNAME" in
++			boot_a|boot_b) ;;
++			*) continue ;;
++		esac
++
++		disk="${part%/*}"
++		read -r sector < "$disk"/queue/logical_block_size
++		disk="/dev/${disk##*/}"
++		# GPT header: entries LBA (u64 at 72), entry count, entry size (u32 at 84)
++		set -- $(od -A n -t u4 -j $((sector + 72)) -N 16 "$disk")
++		if [ $# -ne 4 ]; then continue; fi
++		read -r entry < "$part"/partition
++		# Byte 6 of the entry attributes holds the A/B flags, 0x4 is active
++		ab_flags=$(od -A n -t u1 -j $((($1 + ($2 << 32)) * sector + (entry - 1) * $4 + 54)) -N 1 "$disk")
++
++		if [ $((ab_flags & 4)) -ne 0 ]
++		then
++			echo "${PARTNAME#boot}"
++			return
++		fi
++	done
++}
++
++# Resolve the slot once, the GPT fallback is too slow to repeat
++AB_SLOT="$(ab_get_slot)"
++
+ # Check path $1 for existence and link it to $2
+ link_path() {
+ 	if [ -e "$1" ]
+@@ -44,11 +104,11 @@ link_path() {
+ # List of partitions to be mounted and inspected for blobs.
+ FW_PARTITIONS="
+ 	apnhlos
+-	bluetooth$(ab_get_slot)
+-	dsp$(ab_get_slot)
+-	modem$(ab_get_slot)
++	bluetooth$AB_SLOT
++	dsp$AB_SLOT
++	modem$AB_SLOT
+ 	persist
+-	vendor$(ab_get_slot)
++	vendor$AB_SLOT
+ 	RADIO
+ "
+ 
+@@ -84,18 +144,28 @@ then
+ 	do
+ 		if ! [ -e "$part" ]; then continue; fi;
+ 
+-		DEVNAME="$(grep DEVNAME "$part"/uevent | sed 's/DEVNAME=//g')"
+-		PARTNAME="$(grep PARTNAME "$part"/uevent | sed 's/PARTNAME=//g')"
++		read_uevent "$part"
+ 
+ 		if [ -z "${SUPER_PARTITIONS##*"$PARTNAME"*}" ] && [ -n "$PARTNAME" ]
+ 		then
+ 			# system is for retrofit targets, not all devices may be
+ 			# retrofit, in which case make-dynpart-mappings will fail.
+-			if ! make-dynpart-mappings "/dev/$DEVNAME"; then continue; fi;
++			# Map the active slot, make-dynpart-mappings defaults to the first one
++			case "$AB_SLOT" in
++				_b) slot_number=1 ;;
++				*) slot_number=0 ;;
++			esac
++			if ! make-dynpart-mappings "/dev/$DEVNAME" "$slot_number"; then continue; fi;
+ 
+ 			for dynpart in /dev/mapper/*
+ 			do
+-				PARTNAME="$(basename "$dynpart")"
++				PARTNAME="${dynpart##*/}"
++				# If the active slot's copy is empty, only the other slot's
++				# partition gets a node; mount it under the active slot's name
++				if [ -n "$AB_SLOT" ] && [ ! -e "/dev/mapper/${PARTNAME%_[ab]}$AB_SLOT" ]
++				then
++					PARTNAME="${PARTNAME%_[ab]}$AB_SLOT"
++				fi
+ 				if [ -z "${FW_PARTITIONS##*"$PARTNAME"*}" ] && [ -n "$PARTNAME" ]
+ 				then
+ 					mkdir -p "$BASEDIR/mnt/$PARTNAME"
+@@ -114,8 +184,7 @@ for part in /sys/block/mmcblk*/mmcblk*p* /sys/block/sd*/sd*
+ do
+ 	if ! [ -e "$part" ]; then continue; fi;
+ 
+-	DEVNAME="$(grep DEVNAME "$part"/uevent | sed 's/DEVNAME=//g')"
+-	PARTNAME="$(grep PARTNAME "$part"/uevent | sed 's/PARTNAME=//g')"
++	read_uevent "$part"
+ 
+ 	if [ -z "${FW_PARTITIONS##*"$PARTNAME"*}" ] && [ -n "$PARTNAME" ] && [ ! -d "$BASEDIR/mnt/$PARTNAME" ]
+ 	then
+@@ -190,22 +259,22 @@ link_path "$BASEDIR"/mnt/persist/sensors/sns.reg "$BASEDIR"/target/qcom/sensors/
+ # Mount hexagonrpc paths, see
+ # https://github.com/linux-msm/hexagonrpc#hexagonfs
+ 
+-link_path "$BASEDIR/mnt/vendor$(ab_get_slot)/etc/acdbdata" "$BASEDIR/hexagonrpc/acdb"
++link_path "$BASEDIR/mnt/vendor$AB_SLOT/etc/acdbdata" "$BASEDIR/hexagonrpc/acdb"
+ 
+-if [ -d "$BASEDIR/mnt/dsp$(ab_get_slot)/adsp" ] || \
+-	[ -d "$BASEDIR/mnt/dsp$(ab_get_slot)/cdsp" ] || \
+-	[ -d "$BASEDIR/mnt/dsp$(ab_get_slot)/sdsp" ]
++if [ -d "$BASEDIR/mnt/dsp$AB_SLOT/adsp" ] || \
++	[ -d "$BASEDIR/mnt/dsp$AB_SLOT/cdsp" ] || \
++	[ -d "$BASEDIR/mnt/dsp$AB_SLOT/sdsp" ]
+ then
+ 	# Some devices with separated dsp_a/dsp_b
+-	link_path "$BASEDIR/mnt/dsp$(ab_get_slot)" "$BASEDIR/hexagonrpc/dsp"
++	link_path "$BASEDIR/mnt/dsp$AB_SLOT" "$BASEDIR/hexagonrpc/dsp"
+ else
+ 	# Documented hexagonrpc path
+-	link_path "$BASEDIR/mnt/vendor$(ab_get_slot)/dsp" "$BASEDIR/hexagonrpc/dsp"
++	link_path "$BASEDIR/mnt/vendor$AB_SLOT/dsp" "$BASEDIR/hexagonrpc/dsp"
+ fi
+ 
+-link_path "$BASEDIR/mnt/vendor$(ab_get_slot)/etc/sensors/config" "$BASEDIR/hexagonrpc/sensors/config"
++link_path "$BASEDIR/mnt/vendor$AB_SLOT/etc/sensors/config" "$BASEDIR/hexagonrpc/sensors/config"
+ link_path "$BASEDIR/mnt/persist-fastrpc/sensors/registry/registry" "$BASEDIR/hexagonrpc/sensors/registry"
+-link_path "$BASEDIR/mnt/vendor$(ab_get_slot)/etc/sensors/sns_reg_config" "$BASEDIR/hexagonrpc/sensors/sns_reg.conf"
++link_path "$BASEDIR/mnt/vendor$AB_SLOT/etc/sensors/sns_reg_config" "$BASEDIR/hexagonrpc/sensors/sns_reg.conf"
+ # hexagonrpc expects socinfo packaged from downstream here, but because it is
+ # runtime-specific, the closest we have is socinfo from runtime kernel.
+ link_path "/sys/devices/soc0" "$BASEDIR/hexagonrpc/socinfo"
+@@ -262,9 +331,9 @@ fi
+ # Devices with ath10k wcn3990 wifi/bt have bluetooth firmware on a separate
+ # "bluetooth" partition. Files from it need to be placed into qca/ subdir.
+ # Check if bluetooth partition was mounted, and if so, link files into qca/
+-if [ -d "$BASEDIR/mnt/bluetooth$(ab_get_slot)" ]
++if [ -d "$BASEDIR/mnt/bluetooth$AB_SLOT" ]
+ then
+-	for btblob in "$BASEDIR/mnt/bluetooth$(ab_get_slot)/image"/*
++	for btblob in "$BASEDIR/mnt/bluetooth$AB_SLOT/image"/*
+ 	do
+ 		link_path "$btblob" "$BASEDIR"/target/qca/"$(basename "$btblob")"
+ 	done

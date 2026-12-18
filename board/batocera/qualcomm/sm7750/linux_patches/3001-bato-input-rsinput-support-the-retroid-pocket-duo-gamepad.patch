@@ -1,0 +1,111 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Subject: [PATCH] input: rsinput: support the Retroid Pocket Duo gamepad
+
+The Pocket Duo's gamepad MCU only starts when boot, enable and reset are
+held low while its supply comes up, and it needs enable before reset is
+released. Other boards keep powering it first with the lines high.
+
+Its sticks rest at 2000 and its triggers fall from 2000 when pulled, so
+add axis-center and trigger-max properties for the DT to set those.
+
+Power-up order based on RetroForge 0798 (armada 1302).
+---
+--- a/drivers/input/joystick/rsinput.c
++++ b/drivers/input/joystick/rsinput.c
+@@ -131,6 +131,7 @@
+     struct gpio_desc *boot_gpio;
+     struct gpio_desc *enable_gpio;
+     struct gpio_desc *reset_gpio;
++    bool power_after_lines_low;
+     bool invert_x;
+     bool invert_y;
+     bool invert_rx;
+@@ -199,8 +200,12 @@
+     if (drv->enable_gpio)
+         gpiod_set_value_cansleep(drv->enable_gpio, 1);
+ 
+-    if (drv->reset_gpio)
++    if (drv->reset_gpio) {
++        /* Pocket Duo: the MCU must see enable before reset is released */
++        if (drv->power_after_lines_low)
++            msleep(20);
+         gpiod_set_value_cansleep(drv->reset_gpio, 1);
++    }
+ 
+     msleep(100);
+     uint8_t version_request[] = {DATA_COMMOD_VERSION};
+@@ -451,6 +456,22 @@
+     }
+ 
+     {
++        u32 center, max;
++
++        if (!device_property_read_u32(&serdev->dev, "axis-center", &center)) {
++            axis_leftx_center  = center;
++            axis_lefty_center  = center;
++            axis_rightx_center = center;
++            axis_righty_center = center;
++        }
++
++        if (!device_property_read_u32(&serdev->dev, "trigger-max", &max)) {
++            trigger_left_max  = max;
++            trigger_right_max = max;
++        }
++    }
++
++    {
+         u32 deadzone;
+ 
+         if (!device_property_read_u32(&serdev->dev, "trigger-left-deadzone", &deadzone)) {
+@@ -470,32 +491,42 @@
+         return error;
+     }
+ 
+-    error = regulator_enable(drv->vdd);
+-        if (error < 0) {
+-        return error;
++    /* The Pocket Duo's MCU only starts if its control lines are low at power-up */
++    drv->power_after_lines_low = of_device_is_compatible(serdev->dev.of_node,
++                                                         "retroidpocket,duo-gamepad");
++    if (!drv->power_after_lines_low) {
++        error = regulator_enable(drv->vdd);
++        if (error < 0)
++            return error;
+     }
+ 
+-    drv->boot_gpio =
+-        devm_gpiod_get_optional(&serdev->dev, "boot", GPIOD_OUT_HIGH);
++    drv->boot_gpio = devm_gpiod_get_optional(&serdev->dev, "boot",
++            drv->power_after_lines_low ? GPIOD_OUT_LOW : GPIOD_OUT_HIGH);
+     if (IS_ERR(drv->boot_gpio)) {
+         error = PTR_ERR(drv->boot_gpio);
+         dev_warn(&serdev->dev, "Unable to get boot gpio: %d\n", error);
+     }
+ 
+-    drv->enable_gpio =
+-        devm_gpiod_get_optional(&serdev->dev, "enable", GPIOD_OUT_HIGH);
++    drv->enable_gpio = devm_gpiod_get_optional(&serdev->dev, "enable",
++            drv->power_after_lines_low ? GPIOD_OUT_LOW : GPIOD_OUT_HIGH);
+     if (IS_ERR(drv->enable_gpio)) {
+         error = PTR_ERR(drv->enable_gpio);
+         dev_warn(&serdev->dev, "Unable to get enable gpio: %d\n", error);
+     }
+ 
+-    drv->reset_gpio =
+-        devm_gpiod_get_optional(&serdev->dev, "reset", GPIOD_OUT_HIGH);
++    drv->reset_gpio = devm_gpiod_get_optional(&serdev->dev, "reset",
++            drv->power_after_lines_low ? GPIOD_OUT_LOW : GPIOD_OUT_HIGH);
+     if (IS_ERR(drv->reset_gpio)) {
+         error = PTR_ERR(drv->reset_gpio);
+         dev_warn(&serdev->dev, "Unable to get reset gpio: %d\n", error);
+     }
+ 
++    if (drv->power_after_lines_low) {
++        error = regulator_enable(drv->vdd);
++        if (error < 0)
++            return error;
++    }
++
+     error = serdev_device_open(serdev);
+     if (error)
+         return dev_err_probe(&serdev->dev, error, "Unable to open UART device\n");

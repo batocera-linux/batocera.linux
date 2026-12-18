@@ -1,0 +1,296 @@
+From: sunshineinabox <aqemail@gmail.com>
+Date: Fri, 11 Sep 2026 12:40:15 -0700
+Subject: [PATCH] drm/msm: add SM4450 display support (DPU + MDSS + UBWC)
+
+Inline rotation depends on the dpu_plane and dpu_rm fixes in the common
+patch 0013-drm-msm-dpu-fix-inline-rotation.
+
+[retroforge: rebased on our 0340, which already adds rotation_v201_formats (identical
+list); only the SM4450 rotator cfg, VIG sblk, LM sblk and QoS table are added here.]
+---
+ .../msm/disp/dpu1/catalog/dpu_8_6_sm4450.h    | 162 ++++++++++++++++++
+ .../gpu/drm/msm/disp/dpu1/dpu_hw_catalog.c    |  22 +++
+ .../gpu/drm/msm/disp/dpu1/dpu_hw_catalog.h    |   1 +
+ drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c       |   1 +
+ drivers/gpu/drm/msm/msm_mdss.c                |   1 +
+ drivers/soc/qcom/ubwc_config.c                |   1 +
+ 6 files changed, 188 insertions(+)
+ create mode 100644 drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_8_6_sm4450.h
+
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_8_6_sm4450.h b/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_8_6_sm4450.h
+new file mode 100644
+index 000000000..423a1888d
+--- /dev/null
++++ b/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_8_6_sm4450.h
+@@ -0,0 +1,162 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++ * Copyright (c) 2026, The Linux Foundation. All rights reserved.
++ *
++ * SM4450 DPU catalog, derived from the vendor devicetree of the
++ * Retroid Pocket Classic and from dpu_8_1_sm8450.h.
++ *
++ */
++
++#ifndef _DPU_8_6_SM4450_H
++#define _DPU_8_6_SM4450_H
++
++static const struct dpu_caps sm4450_dpu_caps = {
++	.max_mixer_width = DEFAULT_DPU_OUTPUT_LINE_WIDTH,
++	.max_mixer_blendstages = 0x5,
++	.has_dim_layer = true,
++	.has_idle_pc = true,
++	.max_linewidth = 4096,
++	.pixel_ram_size = DEFAULT_PIXEL_RAM_SIZE,
++};
++
++static const struct dpu_mdp_cfg sm4450_mdp = {
++	.name = "top_0",
++	.base = 0x0, .len = 0x494,
++	.clk_ctrls = {
++		[DPU_CLK_CTRL_VIG0] = { .reg_off = 0x2ac, .bit_off = 0 },
++		[DPU_CLK_CTRL_DMA0] = { .reg_off = 0x2ac, .bit_off = 8 },
++	},
++};
++
++static const struct dpu_ctl_cfg sm4450_ctl[] = {
++	{
++		.name = "ctl_0", .id = CTL_0,
++		.base = 0x15000, .len = 0x204,
++		.intr_start = DPU_IRQ_IDX(MDP_SSPP_TOP0_INTR2, 9),
++	},
++};
++
++static const struct dpu_sspp_cfg sm4450_sspp[] = {
++	{
++		.name = "sspp_0", .id = SSPP_VIG0,
++		.base = 0x4000, .len = 0x32c,
++		.features = VIG_SC7280_MASK_SDMA,
++		.sblk = &dpu_vig_sblk_qseed3_3_1_rot_v201,
++		.xin_id = 0,
++		.type = SSPP_TYPE_VIG,
++		.clk_ctrl = DPU_CLK_CTRL_VIG0,
++	}, {
++		.name = "sspp_8", .id = SSPP_DMA0,
++		.base = 0x24000, .len = 0x32c,
++		.features = DMA_SDM845_MASK_SDMA,
++		.sblk = &dpu_dma_sblk,
++		.xin_id = 1,
++		.type = SSPP_TYPE_DMA,
++		.clk_ctrl = DPU_CLK_CTRL_DMA0,
++	},
++};
++
++static const struct dpu_lm_cfg sm4450_lm[] = {
++	{
++		.name = "lm_0", .id = LM_0,
++		.base = 0x44000, .len = 0x400,
++		.sblk = &sm4450_lm_sblk,
++		.pingpong = PINGPONG_0,
++		.dspp = DSPP_0,
++	},
++};
++
++static const struct dpu_dspp_cfg sm4450_dspp[] = {
++	{
++		.name = "dspp_0", .id = DSPP_0,
++		.base = 0x54000, .len = 0x1800,
++		.sblk = &sdm845_dspp_sblk,
++	},
++};
++
++static const struct dpu_pingpong_cfg sm4450_pp[] = {
++	{
++		.name = "pingpong_0", .id = PINGPONG_0,
++		.base = 0x69000, .len = 0,
++		.sblk = &sc7280_pp_sblk,
++		.intr_done = DPU_IRQ_IDX(MDP_SSPP_TOP0_INTR, 8),
++	},
++};
++
++static const struct dpu_dsc_cfg sm4450_dsc[] = {
++	{
++		.name = "dce_0_0", .id = DSC_0,
++		.base = 0x80000, .len = 0x4,
++		.sblk = &dsc_sblk_0,
++	},
++};
++
++static const struct dpu_intf_cfg sm4450_intf[] = {
++	{
++		.name = "intf_1", .id = INTF_1,
++		.base = 0x35000, .len = 0x2c4,
++		.type = INTF_DSI,
++		.controller_id = MSM_DSI_CONTROLLER_0,
++		.prog_fetch_lines_worst_case = 24,
++		.intr_underrun = DPU_IRQ_IDX(MDP_SSPP_TOP0_INTR, 26),
++		.intr_vsync = DPU_IRQ_IDX(MDP_SSPP_TOP0_INTR, 27),
++		.intr_tear_rd_ptr = DPU_IRQ_IDX(MDP_INTF1_TEAR_INTR, 2),
++	},
++};
++
++static const struct dpu_perf_cfg sm4450_perf_data = {
++	.max_bw_low = 4200000,
++	.max_bw_high = 7000000,
++	.min_core_ib = 2500000,
++	.min_llcc_ib = 0,
++	.min_dram_ib = 1600000,
++	.min_prefill_lines = 40,
++	.danger_lut_tbl = {0x3fffff, 0x3fffff, 0x0},
++	.safe_lut_tbl = {0xf800, 0xf800, 0x0},
++	.qos_lut_tbl = {
++		{.nentry = ARRAY_SIZE(sm4450_qos_linear_macrotile),
++		.entries = sm4450_qos_linear_macrotile
++		},
++		{.nentry = ARRAY_SIZE(sm4450_qos_linear_macrotile),
++		.entries = sm4450_qos_linear_macrotile
++		},
++		{.nentry = ARRAY_SIZE(sc7180_qos_nrt),
++		.entries = sc7180_qos_nrt
++		},
++	},
++	.cdp_cfg = {
++		{.rd_enable = 1, .wr_enable = 1},
++		{.rd_enable = 1, .wr_enable = 0}
++	},
++	.clk_inefficiency_factor = 105,
++	.bw_inefficiency_factor = 120,
++};
++
++static const struct dpu_mdss_version sm4450_mdss_ver = {
++	.core_major_ver = 8,
++	.core_minor_ver = 6,
++};
++
++const struct dpu_mdss_cfg dpu_sm4450_cfg = {
++	.mdss_ver = &sm4450_mdss_ver,
++	.caps = &sm4450_dpu_caps,
++	.mdp = &sm4450_mdp,
++	.ctl_count = ARRAY_SIZE(sm4450_ctl),
++	.ctl = sm4450_ctl,
++	.sspp_count = ARRAY_SIZE(sm4450_sspp),
++	.sspp = sm4450_sspp,
++	.dspp_count = ARRAY_SIZE(sm4450_dspp),
++	.dspp = sm4450_dspp,
++	.mixer_count = ARRAY_SIZE(sm4450_lm),
++	.mixer = sm4450_lm,
++	.pingpong_count = ARRAY_SIZE(sm4450_pp),
++	.pingpong = sm4450_pp,
++	.dsc_count = ARRAY_SIZE(sm4450_dsc),
++	.dsc = sm4450_dsc,
++	.intf_count = ARRAY_SIZE(sm4450_intf),
++	.intf = sm4450_intf,
++	.vbif = &sdm845_vbif,
++	.perf = &sm4450_perf_data,
++};
++
++#endif
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.c
+index e272330ed..82fffa58a 100644
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.c
+@@ -345,6 +345,12 @@ static const struct dpu_rotation_cfg dpu_rot_sm8550_cfg_v201 = {
+ 	.rot_format_list = rotation_v201_formats,
+ };
+ 
++static const struct dpu_rotation_cfg dpu_rot_sm4450_cfg_v201 = {
++	.rot_maxheight = 1200,
++	.rot_num_formats = ARRAY_SIZE(rotation_v201_formats),
++	.rot_format_list = rotation_v201_formats,
++};
++
+ static const struct dpu_sspp_sub_blks dpu_vig_sblk_qseed2 =
+ 				_VIG_SBLK_QSEED2();
+ 
+@@ -370,6 +376,10 @@ static const struct dpu_sspp_sub_blks dpu_vig_sblk_qseed3_3_0_rot_v2 =
+ 			_VIG_SBLK_ROT(SSPP_SCALER_VER(3, 0),
+ 				      &dpu_rot_sc7280_cfg_v2);
+ 
++static const struct dpu_sspp_sub_blks dpu_vig_sblk_qseed3_3_1_rot_v201 =
++			_VIG_SBLK_ROT(SSPP_SCALER_VER(3, 1),
++				      &dpu_rot_sm4450_cfg_v201);
++
+ static const struct dpu_sspp_sub_blks dpu_vig_sblk_qseed3_3_1 =
+ 				_VIG_SBLK(SSPP_SCALER_VER(3, 1));
+ 
+@@ -430,6 +440,13 @@ static const struct dpu_lm_sub_blks sc7180_lm_sblk = {
+ 	},
+ };
+ 
++static const struct dpu_lm_sub_blks sm4450_lm_sblk = {
++	.maxblendstages = 5, /* excluding base layer */
++	.blendstage_base = { /* offsets relative to mixer base */
++		0x20, 0x38, 0x50, 0x68, 0x80
++	},
++};
++
+ static const struct dpu_lm_sub_blks sm8750_lm_sblk = {
+ 	.maxblendstages = 11, /* excluding base layer */
+ 	.blendstage_base = { /* offsets relative to mixer base */
+@@ -839,6 +856,10 @@ static const struct dpu_qos_lut_entry sc7180_qos_nrt[] = {
+ 	{.fl = 0, .lut = 0x0},
+ };
+ 
++static const struct dpu_qos_lut_entry sm4450_qos_linear_macrotile[] = {
++	{.fl = 0, .lut = 0x0122334445566777},
++};
++
+ /*************************************************************
+  * Hardware catalog
+  *************************************************************/
+@@ -874,6 +895,7 @@ static const struct dpu_qos_lut_entry sc7180_qos_nrt[] = {
+ #include "catalog/dpu_8_0_sc8280xp.h"
+ #include "catalog/dpu_8_1_sm8450.h"
+ #include "catalog/dpu_8_4_sa8775p.h"
++#include "catalog/dpu_8_6_sm4450.h"
+ 
+ #include "catalog/dpu_9_0_sm8550.h"
+ #include "catalog/dpu_9_1_sar2130p.h"
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.h b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.h
+index 83b4c3ffb..447bbd4f4 100644
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.h
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.h
+@@ -823,6 +823,7 @@ extern const struct dpu_mdss_cfg dpu_sc7280_cfg;
+ extern const struct dpu_mdss_cfg dpu_sc8280xp_cfg;
+ extern const struct dpu_mdss_cfg dpu_sm8450_cfg;
+ extern const struct dpu_mdss_cfg dpu_sa8775p_cfg;
++extern const struct dpu_mdss_cfg dpu_sm4450_cfg;
+ extern const struct dpu_mdss_cfg dpu_sm8550_cfg;
+ extern const struct dpu_mdss_cfg dpu_sm8650_cfg;
+ extern const struct dpu_mdss_cfg dpu_sm8750_cfg;
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
+index c9e36b3b7..8e5cd0f09 100644
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
+@@ -1648,6 +1648,7 @@ static const struct of_device_id dpu_dt_match[] = {
+ 	{ .compatible = "qcom,sc7280-dpu", .data = &dpu_sc7280_cfg, },
+ 	{ .compatible = "qcom,sc8180x-dpu", .data = &dpu_sc8180x_cfg, },
+ 	{ .compatible = "qcom,sc8280xp-dpu", .data = &dpu_sc8280xp_cfg, },
++	{ .compatible = "qcom,sm4450-dpu", .data = &dpu_sm4450_cfg, },
+ 	{ .compatible = "qcom,sm6115-dpu", .data = &dpu_sm6115_cfg, },
+ 	{ .compatible = "qcom,sm6125-dpu", .data = &dpu_sm6125_cfg, },
+ 	{ .compatible = "qcom,sm6150-dpu", .data = &dpu_sm6150_cfg, },
+diff --git a/drivers/gpu/drm/msm/msm_mdss.c b/drivers/gpu/drm/msm/msm_mdss.c
+index 9087c4b29..53655d7c7 100644
+--- a/drivers/gpu/drm/msm/msm_mdss.c
++++ b/drivers/gpu/drm/msm/msm_mdss.c
+@@ -541,6 +541,7 @@ static const struct of_device_id mdss_dt_match[] = {
+ 	{ .compatible = "qcom,sc7280-mdss", .data = &data_74k },
+ 	{ .compatible = "qcom,sc8180x-mdss", .data = &data_76k8 },
+ 	{ .compatible = "qcom,sc8280xp-mdss", .data = &data_76k8 },
++	{ .compatible = "qcom,sm4450-mdss", .data = &data_74k },
+ 	{ .compatible = "qcom,sm6115-mdss", .data = &data_76k8 },
+ 	{ .compatible = "qcom,sm6125-mdss", .data = &data_76k8 },
+ 	{ .compatible = "qcom,sm6150-mdss", .data = &data_76k8 },
+diff --git a/drivers/soc/qcom/ubwc_config.c b/drivers/soc/qcom/ubwc_config.c
+index 23901a4c5..f4237c1a6 100644
+--- a/drivers/soc/qcom/ubwc_config.c
++++ b/drivers/soc/qcom/ubwc_config.c
+@@ -148,6 +148,7 @@ static const struct of_device_id qcom_ubwc_configs[] __maybe_unused = {
+ 	{ .compatible = "qcom,sdm845", .data = &ubwc_2_0_hbb15, },
+ 	{ .compatible = "qcom,shikra", .data = &ubwc_0_0_hbb15, },
+ 	{ .compatible = "qcom,sm4250", .data = &ubwc_1_0_hbb14, },
++	{ .compatible = "qcom,sm4450", .data = &ubwc_2_0_hbb14, },
+ 	{ .compatible = "qcom,sm6115", .data = &ubwc_1_0_hbb14, },
+ 	{ .compatible = "qcom,sm6125", .data = &ubwc_1_0_hbb14, },
+ 	{ .compatible = "qcom,sm6150", .data = &ubwc_2_0_hbb14, },

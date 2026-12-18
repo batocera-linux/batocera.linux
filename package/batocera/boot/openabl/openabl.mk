@@ -12,7 +12,8 @@ OPENABL_LICENSE_FILES = LICENSE LICENSES.md
 OPENABL_DEPENDENCIES = host-clang host-lld host-python3 host-python-setuptools \
 	host-python-cryptography host-python-fonttools host-util-linux pv
 
-OPENABL_CHIPSET = $(BATOCERA_ARCH)
+# OpenABL names the SM7750 by its Q7790 part
+OPENABL_CHIPSET = $(if $(filter sm7750,$(BATOCERA_ARCH)),q7790,$(BATOCERA_ARCH))
 OPENABL_IMAGE = abl_signed-$(call UPPERCASE,$(OPENABL_CHIPSET)).elf
 
 # Per-chipset settings from upstream's build.sh
@@ -37,6 +38,8 @@ OPENABL_SOC_FEATURES = sdcc-sm7675
 else ifeq ($(OPENABL_CHIPSET),sm8250)
 OPENABL_SIGN = -v6
 OPENABL_PARAMS = PVMFW_ENABLED=false
+else ifeq ($(OPENABL_CHIPSET),q7790)
+OPENABL_SOC_FEATURES = park-display
 else ifeq ($(OPENABL_CHIPSET),sm8650)
 OPENABL_SOC_FEATURES = park-display
 else ifeq ($(OPENABL_CHIPSET),sm8750)

@@ -1,0 +1,30 @@
+From: sunshineinabox <aqemail@gmail.com>
+Subject: [PATCH] drm/msm/a6xx: recover from a gpc error on the a722
+
+GPC_ERROR is masked, so a hung A722 waits for hangcheck. KGSL treats it
+as a fault on this GPU and restarts it straight away, so do the same
+here. Other GPUs keep the mask.
+---
+diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
+--- a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
++++ b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
+@@ -1948,6 +1948,19 @@ static irqreturn_t a6xx_irq(struct msm_gpu *gpu)
+ 	gpu_write(gpu, REG_A6XX_RBBM_INT_CLEAR_CMD, status);
+ 
+ 	/*
++	 * KGSL treats a GPC error on the A722 as a GPU fault: mask everything and
++	 * recover now rather than at hangcheck.
++	 */
++	if (adreno_is_a722(to_adreno_gpu(gpu)) &&
++	    (status & A6XX_RBBM_INT_0_MASK_RBBM_GPC_ERROR)) {
++		dev_crit_ratelimited(&gpu->pdev->dev, "RBBM | GPC error\n");
++		timer_delete(&gpu->hangcheck_timer);
++		gpu_write(gpu, REG_A6XX_RBBM_INT_0_MASK, 0);
++		kthread_queue_work(gpu->worker, &gpu->recover_work);
++		goto done;
++	}
++
++	/*
+ 	 * Nothing services these. On a hung GPU one can re-assert as fast as
+ 	 * it is cleared and pin a CPU in hardirq, so mask it until the next
+ 	 * hw_init (reset or resume) restores the full mask.

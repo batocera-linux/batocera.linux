@@ -53,17 +53,24 @@ do_start () {
     echo "${DAEMON} Done."
 }
 
+connector_setting () {
+    local rotation=""
+
+    if [ -f "${BOOT_CONF}" ]; then
+        rotation=$(/usr/bin/batocera-settings-get -f "${BOOT_CONF}" "display.rotate.$1")
+    fi
+    if [ -z "${rotation}" ] && [ -f "${MODEL_CONF}" ]; then
+        rotation=$(grep -iE "^display\.rotate\.$1=" "${MODEL_CONF}" | head -1 | cut -d'=' -f2)
+    fi
+    echo "${rotation}" | tr -d '[:space:]'
+}
+
 connector_rotation () {
     local rotation=""
 
     # Check connector-specific settings
     if [ -n "$1" ]; then
-        if [ -f "${BOOT_CONF}" ]; then
-            rotation=$(/usr/bin/batocera-settings-get -f "${BOOT_CONF}" "display.rotate.$1")
-        fi
-        if [ -z "${rotation}" ] && [ -f "${MODEL_CONF}" ]; then
-            rotation=$(grep -iE "^display\.rotate\.$1=" "${MODEL_CONF}" | head -1 | cut -d'=' -f2)
-        fi
+        rotation=$(connector_setting "$1")
     fi
 
     # Fall back to generic global settings
@@ -94,17 +101,25 @@ draw_logo () {
     # Detect active DRM connector types (batocera-drminfo returns "EDP", "DSI", "HDMIA", etc.)
     drmOutputs=$(for GPU in /dev/dri/card*; do batocera-drminfo "${GPU}" "current" 2>/dev/null | grep -oP '^[0-9]+\.[0-9]+:\K[^ ]+'; done)
 
-    # fb0 is one buffer mirrored on every screen of its card, draw on each of them directly instead
+    # fb0 is one buffer mirrored on every screen of its card, draw on each of them directly instead,
+    # also with a screen kept off, which mirrors fb0 for a moment when the splash video connects it
     fbCard=""
     for card in /sys/class/drm/card[0-9]*; do
         [ "$(readlink -f "${card}/device")" = "$(readlink -f /sys/class/graphics/fb0/device)" ] && fbCard="/dev/dri/${card##*/}" && break
     done
     fbOutputs=""
     [ -n "${fbCard}" ] && fbOutputs=$(batocera-drminfo "${fbCard}" "current" 2>/dev/null | grep -oP '^[0-9]+\.[0-9]+:\K[^ ]+')
-    if [ "$(echo "${fbOutputs}" | grep -c .)" -gt 1 ]; then
+    if [ "$(echo "${fbOutputs}" | grep -c .)" -gt 1 ] || [ -e /var/run/dual-display.off ]; then
         logoArgs=""
         for output in ${fbOutputs}; do
             logoArgs="${logoArgs} ${output}=$(connector_rotation "${output}")"
+        done
+        # a connector's own setting beats its type's, screens of one type can face different ways
+        for status in /sys/class/drm/"${fbCard##*/}"-*/status; do
+            output=${status%/status}
+            output=${output##*/"${fbCard##*/}"-}
+            rotation=$(connector_setting "${output}")
+            [ -n "${rotation}" ] && logoArgs="${logoArgs} ${output}=${rotation}"
         done
         [ -e "${READY_FILE}" ] || return 0
         echo "${DAEMON} Drawing logo per screen on ${fbCard}:${logoArgs}"

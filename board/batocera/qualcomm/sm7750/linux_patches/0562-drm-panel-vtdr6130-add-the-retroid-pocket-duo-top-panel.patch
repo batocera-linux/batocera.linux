@@ -1,0 +1,299 @@
+From: spycat88 <spycat88@users.noreply.github.com>
+Subject: [PATCH] drm/panel: visionox-vtdr6130-cog: add the Retroid Pocket Duo top panel
+
+retroforge: community, armada-os/armada 1b91794 1111, rewritten onto our vtdr6130 driver.
+The Duo top panel gets its own supplies and its Android DT's timings; the RP6 is unchanged.
+---
+ .../gpu/drm/panel/panel-visionox-vtdr6130-cog.c    | 186 ++++++++++++++++-----
+ 1 file changed, 145 insertions(+), 41 deletions(-)
+
+diff --git a/drivers/gpu/drm/panel/panel-visionox-vtdr6130-cog.c b/drivers/gpu/drm/panel/panel-visionox-vtdr6130-cog.c
+--- a/drivers/gpu/drm/panel/panel-visionox-vtdr6130-cog.c
++++ b/drivers/gpu/drm/panel/panel-visionox-vtdr6130-cog.c
+@@ -85,9 +85,19 @@ struct panel_desc {
+ 	/* Send display off / sleep in in LP mode. */
+ 	bool off_in_lpm;
+ 	unsigned int display_off_delay_ms;
++	/*
++	 * RP6-layout init only: the Duo's extra 0xD0 write and its own delays (0 keeps
++	 * the RP6's).
++	 */
++	bool needs_d0;
++	unsigned int sleep_out_delay_ms;
++	unsigned int pps_delay_ms;
++	unsigned int display_on_delay_ms;
+ 
+ 	/* Backlight range in DBV; 0 means 4095. */
+ 	unsigned int bl_max;
++	/* Brightness at probe, in levels; 0 means bl_max. */
++	unsigned int bl_default;
+ 	/*
+ 	 * Lowest DBV that still lights the panel visibly: backlight levels
+ 	 * 1..bl_max are spread over bl_min..bl_max, 0 stays off.
+@@ -209,8 +219,8 @@ static void vtdr6130_rp6_set_frame_len(struct mipi_dsi
+ 		0x02, 0x16, 0x00, 0x14, 0x00, 0x10, 0x00,
+ 	};
+ 
+-	mipi_dsi_generic_write_seq_multi(dsi_ctx, 0xF0, 0xAA, 0x10);
+-	mipi_dsi_generic_write_multi(dsi_ctx, payload, sizeof(payload));
++	vtdr6130_write_seq(pinfo, dsi_ctx, 0xF0, 0xAA, 0x10);
++	vtdr6130_write(pinfo, dsi_ctx, payload, sizeof(payload));
+ }
+ 
+ static int vtdr6130_rp6_init_sequence(struct panel_info *pinfo)
+@@ -223,25 +233,25 @@ static int vtdr6130_rp6_init_sequence(struct panel_inf
+ 
+ 	pinfo->dsi->mode_flags |= MIPI_DSI_MODE_LPM;
+     
+-	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0x03, 0x01);
+-    mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0x35, 0x00);
+-	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0x53, 0x20);
+-    mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0x51, 0x07, 0xFF);
+-	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0x6F, 0x02);
+-	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0x36, 0x02);
+-	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0x59, 0x09);
++	vtdr6130_write_seq(pinfo, &dsi_ctx, 0x03, 0x01);
++    vtdr6130_write_seq(pinfo, &dsi_ctx, 0x35, 0x00);
++	vtdr6130_write_seq(pinfo, &dsi_ctx, 0x53, 0x20);
++    vtdr6130_write_seq(pinfo, &dsi_ctx, 0x51, 0x07, 0xFF);
++	vtdr6130_write_seq(pinfo, &dsi_ctx, 0x6F, 0x02);
++	vtdr6130_write_seq(pinfo, &dsi_ctx, 0x36, 0x02);
++	vtdr6130_write_seq(pinfo, &dsi_ctx, 0x59, 0x09);
+ 
+ 	if (cur_vrefresh == 120) {
+-		mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0x6C, 0x00);
++		vtdr6130_write_seq(pinfo, &dsi_ctx, 0x6C, 0x00);
+ 	}
+ 	else {
+-		mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0x6C, 0x01);
++		vtdr6130_write_seq(pinfo, &dsi_ctx, 0x6C, 0x01);
+ 	}
+ 
+-	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0x6D, 0x00);
++	vtdr6130_write_seq(pinfo, &dsi_ctx, 0x6D, 0x00);
+ 
+ 	if (cur_vrefresh == 120) {
+-		mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0x70,
++		vtdr6130_write_seq(pinfo, &dsi_ctx, 0x70,
+ 					0x11, 0x00, 0x00, 0x89, 0x30, 0x80, 0x07, 0x80,
+ 					0x04, 0x38, 0x00, 0x14, 0x02, 0x1C, 0x02, 0x1C,
+ 					0x02, 0x00, 0x02, 0x25, 0x00, 0x20, 0x01, 0xD5,
+@@ -256,7 +266,7 @@ static int vtdr6130_rp6_init_sequence(struct panel_inf
+ 					0x00, 0x00, 0x00, 0x00, 0x00, 0x00);
+ 	}
+ 	else {
+-		mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0x70,
++		vtdr6130_write_seq(pinfo, &dsi_ctx, 0x70,
+ 					0x11, 0x00, 0x00, 0x89, 0x30, 0x80, 0x07, 0x80,
+ 					0x04, 0x38, 0x00, 0x14, 0x02, 0x1C, 0x02, 0x1C,
+ 					0x02, 0x00, 0x02, 0x25, 0x00, 0x20, 0x01, 0xD5,
+@@ -272,55 +282,64 @@ static int vtdr6130_rp6_init_sequence(struct panel_inf
+ 	}
+ 
+ 	vtdr6130_rp6_set_frame_len(&dsi_ctx, pinfo);
+-	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xF0, 0xAA, 0x13);
+-	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xC9, 
++	if (pinfo->desc->needs_d0) {
++		vtdr6130_write_seq(pinfo, &dsi_ctx, 0xF0, 0xAA, 0x10);
++		vtdr6130_write_seq(pinfo, &dsi_ctx, 0xD0,
++				0x80, 0x05, 0xA0, 0x14, 0x14, 0x00, 0x35,
++				0x2D, 0x17, 0x22, 0x00, 0x00, 0x2D, 0x17, 0x32,
++				0x00, 0x00, 0x00, 0x05, 0x05);
++	}
++	vtdr6130_write_seq(pinfo, &dsi_ctx, 0xF0, 0xAA, 0x13);
++	vtdr6130_write_seq(pinfo, &dsi_ctx, 0xC9, 
+ 				0x07, 0xA4, 0x06, 0xE0, 0x06, 0xE0, 0x06, 0xE0,
+ 				0x05, 0xE4, 0x04, 0xCC, 0x03, 0xE8, 0x00, 0xF0,
+ 				0x00, 0x0C, 0x00, 0x0C, 0x17, 0x00, 0xC5);
+-	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xCE, 
++	vtdr6130_write_seq(pinfo, &dsi_ctx, 0xCE, 
+ 				0x0F, 0x48, 0x0D, 0xC0, 0x0D, 0xC0, 0x0D, 0xC0,
+ 				0x0B, 0xBC, 0x09, 0x98, 0x07, 0xD0, 0x01, 0xE0,
+ 				0x00, 0x14, 0x00, 0x14, 0x17, 0x00, 0x20);
+-	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xF0, 0xAA, 0x14);
+-	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xB2, 0x03, 0x33);
+-	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xB4, 
++	vtdr6130_write_seq(pinfo, &dsi_ctx, 0xF0, 0xAA, 0x14);
++	vtdr6130_write_seq(pinfo, &dsi_ctx, 0xB2, 0x03, 0x33);
++	vtdr6130_write_seq(pinfo, &dsi_ctx, 0xB4, 
+  				0x0A, 0x72, 0x00, 0x00, 0x0A, 0x72, 0x00, 0x00,
+ 				0x0A, 0x72, 0x00, 0x00);
+-	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xB5, 
++	vtdr6130_write_seq(pinfo, &dsi_ctx, 0xB5, 
+  				0x00, 0x1E, 0x1E, 0x1E, 0x1E, 0x1E, 0x1E, 0x06,
+ 				0x01);
+-	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xB9, 
++	vtdr6130_write_seq(pinfo, &dsi_ctx, 0xB9, 
+  				0x00, 0x00, 0x08, 0x1E, 0x1E, 0x1E);
+-	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xBC, 
++	vtdr6130_write_seq(pinfo, &dsi_ctx, 0xBC, 
+  				0x10, 0x00, 0x00, 0x08, 0x11, 0x1E, 0x7C, 0x1E,
+ 				0x7C, 0x1E, 0x7C);
+-	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xBE, 
++	vtdr6130_write_seq(pinfo, &dsi_ctx, 0xBE, 
+  				0x10, 0x10, 0x00, 0x0C, 0x22, 0x1E, 0x62, 0x1E,
+ 				0x62, 0x1E, 0x62);
+-	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xFF, 0x5A, 0x80);
+-	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0x65, 0x13);
+-	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xFD, 0x01);
+-	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xFF, 0x5A, 0x81);
+-	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0x65, 0x05);
+-	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xF3, 0x0F);
+-	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xFF, 0x5A, 0x82);
+-	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xF9, 0x00);
+-	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xFF, 0x5A, 0x83);
+-	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0x65, 0x04);
+-	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xF8, 0x00);
+-	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xF0, 0xAA, 0x00);
+-	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xFF, 0x5A, 0x00);
++	vtdr6130_write_seq(pinfo, &dsi_ctx, 0xFF, 0x5A, 0x80);
++	vtdr6130_write_seq(pinfo, &dsi_ctx, 0x65, 0x13);
++	vtdr6130_write_seq(pinfo, &dsi_ctx, 0xFD, 0x01);
++	vtdr6130_write_seq(pinfo, &dsi_ctx, 0xFF, 0x5A, 0x81);
++	vtdr6130_write_seq(pinfo, &dsi_ctx, 0x65, 0x05);
++	vtdr6130_write_seq(pinfo, &dsi_ctx, 0xF3, 0x0F);
++	vtdr6130_write_seq(pinfo, &dsi_ctx, 0xFF, 0x5A, 0x82);
++	vtdr6130_write_seq(pinfo, &dsi_ctx, 0xF9, 0x00);
++	vtdr6130_write_seq(pinfo, &dsi_ctx, 0xFF, 0x5A, 0x83);
++	vtdr6130_write_seq(pinfo, &dsi_ctx, 0x65, 0x04);
++	vtdr6130_write_seq(pinfo, &dsi_ctx, 0xF8, 0x00);
++	vtdr6130_write_seq(pinfo, &dsi_ctx, 0xF0, 0xAA, 0x00);
++	vtdr6130_write_seq(pinfo, &dsi_ctx, 0xFF, 0x5A, 0x00);
+ 
+ 	mipi_dsi_dcs_exit_sleep_mode_multi(&dsi_ctx);
+ 
+-	mipi_dsi_msleep(&dsi_ctx, 120);
++	mipi_dsi_msleep(&dsi_ctx, pinfo->desc->sleep_out_delay_ms ?: 120);
+ 
+ 	drm_dsc_pps_payload_pack(&pps, &pinfo->desc->dsc);
+ 	mipi_dsi_picture_parameter_set_multi(&dsi_ctx, &pps);
+ 	
+-	mipi_dsi_msleep(&dsi_ctx, 20);
++	mipi_dsi_msleep(&dsi_ctx, pinfo->desc->pps_delay_ms ?: 20);
+ 
+ 	mipi_dsi_dcs_set_display_on_multi(&dsi_ctx);
++	if (pinfo->desc->display_on_delay_ms)
++		mipi_dsi_msleep(&dsi_ctx, pinfo->desc->display_on_delay_ms);
+ 
+ 	return dsi_ctx.accum_err;
+ }
+@@ -404,6 +423,86 @@ static struct panel_desc vtdr6130_sm8250_desc = {
+ 	},
+ 	.supplies = sm8250_panel_supplies,
+ 	.num_supplies = ARRAY_SIZE(sm8250_panel_supplies),
++};
++
++/*
++ * Retroid Pocket Duo top panel: the RP6 command set plus a 0xD0 write, with its
++ * own timings and its Android DT's supplies. Width and height not measured.
++ */
++static const struct regulator_bulk_data rpduo_panel_supplies[] = {
++	{ .supply = "vddio" },
++	{ .supply = "vci" },
++	{ .supply = "vdd" },
++};
++
++static const struct vtdr6130_supply_config rpduo_supply_config[] = {
++	{ 1800000, 1800000, 220000, 8000, 20, 0 },
++	{ 3000000, 3544000, 10000, 300, 1, 2 },
++	{ 1200000, 1250000, 200000, 0, 0, 2 },
++};
++
++/* The Duo's Android timings: the RP6 modes have the front and back porches swapped. */
++static const struct drm_display_mode vtdr6130_rpduo_modes[] = {
++	{
++		/* 120Hz */
++		.clock = (1080 + 22 + 2 + 16) * (1920 + 16 + 2 + 20) * 120 / 1000,
++		.hdisplay = 1080,
++		.hsync_start = 1080 + 22,
++		.hsync_end = 1080 + 22 + 2,
++		.htotal = 1080 + 22 + 2 + 16,
++		.vdisplay = 1920,
++		.vsync_start = 1920 + 16,
++		.vsync_end = 1920 + 16 + 2,
++		.vtotal = 1920 + 16 + 2 + 20,
++	},
++	{
++		/* 60Hz */
++		.clock = (1080 + 22 + 2 + 16) * (1920 + 1972 + 4 + 16) * 60 / 1000,
++		.hdisplay = 1080,
++		.hsync_start = 1080 + 22,
++		.hsync_end = 1080 + 22 + 2,
++		.htotal = 1080 + 22 + 2 + 16,
++		.vdisplay = 1920,
++		.vsync_start = 1920 + 1972,
++		.vsync_end = 1920 + 1972 + 4,
++		.vtotal = 1920 + 1972 + 4 + 16,
++	}
++};
++
++static struct panel_desc vtdr6130_rpduo_desc = {
++	.modes = vtdr6130_rpduo_modes,
++	.num_modes = ARRAY_SIZE(vtdr6130_rpduo_modes),
++	.bpc = 8,
++	.lanes = 4,
++	.format = MIPI_DSI_FMT_RGB888,
++	/* Both DSC slices of a line in one packet, as the Duo's Android DT has it */
++	.mode_flags = MIPI_DSI_MODE_NO_EOT_PACKET |
++		      MIPI_DSI_CLOCK_NON_CONTINUOUS | MIPI_DSI_MODE_LPM |
++		      MIPI_DSI_MODE_DSC_ALL_SLICES_IN_PKT,
++	.init_sequence = vtdr6130_rp6_init_sequence,
++	.vendor_dcs_long = true,
++	.needs_d0 = true,
++	.sleep_out_delay_ms = 150,
++	.display_on_delay_ms = 50,
++	.display_off_delay_ms = 20,
++	.bl_default = 2047,
++	.bl_min = 10,
++	.set_frame_len = vtdr6130_rp6_set_frame_len,
++	.frame_len_120 = 0x1C,
++	.frame_len_60 = 0x7D0,
++	.dsc = {
++		.dsc_version_major = 1,
++		.dsc_version_minor = 1,
++		.slice_height = 12,
++		.slice_width = 540,
++		.slice_count = 2,
++		.bits_per_component = 8,
++		.bits_per_pixel = 8 << 4,
++		.block_pred_enable = true,
++	},
++	.supplies = rpduo_panel_supplies,
++	.num_supplies = ARRAY_SIZE(rpduo_panel_supplies),
++	.supply_config = rpduo_supply_config,
+ };
+ 
+ /*
+@@ -983,12 +1082,13 @@ static struct backlight_device *vtdr6130_create_backli
+ };
+ 
+ static struct backlight_device *vtdr6130_create_backlight(struct mipi_dsi_device *dsi,
+-							   unsigned int max)
++							   unsigned int max,
++							   unsigned int brightness)
+ {
+ 	struct device *dev = &dsi->dev;
+ 	const struct backlight_properties props = {
+ 		.type = BACKLIGHT_RAW,
+-		.brightness = max,
++		.brightness = brightness,
+ 		.max_brightness = max,
+ 	};
+ 
+@@ -1133,6 +1233,8 @@ static int vtdr6130_probe(struct mipi_dsi_device *dsi)
+ 	pinfo->panel.prepare_prev_first = true;
+ 
+     pinfo->panel.backlight = vtdr6130_create_backlight(dsi,
++						       pinfo->desc->bl_max ?: 4095,
++						       pinfo->desc->bl_default ?:
+ 						       pinfo->desc->bl_max ?: 4095);
+ 	if (IS_ERR(pinfo->panel.backlight))
+ 		return dev_err_probe(dev, PTR_ERR(pinfo->panel.backlight),
+@@ -1159,6 +1261,7 @@ static const struct of_device_id vtdr6130_of_match[] =
+ 	{ .compatible = "vtdr6130,odin2portal", .data = &vtdr6130_odin2portal_desc },
+ 	{ .compatible = "vtdr6130,odin3portal", .data = &vtdr6130_odin3portal_desc },
+ 	{ .compatible = "vtdr6130,rp6", .data = &vtdr6130_rp6_desc },
++	{ .compatible = "vtdr6130,rpduo", .data = &vtdr6130_rpduo_desc },
+ 	{ .compatible = "vtdr6130,rp5", .data = &vtdr6130_sm8250_desc },
+ 	{ .compatible = "vtdr6130,rpflip2", .data = &vtdr6130_sm8250_desc },
+ 	{ /* sentinel */ }

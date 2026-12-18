@@ -1,0 +1,169 @@
+From: jaewun <jaewun@users.noreply.github.com>
+Subject: [PATCH] phy: qcom-qmp-ufs: allow UFS hosts to control RX LineCfg
+
+Qualcomm downstream UFS hosts keep PHY RX LineCfg enabled for link startup and
+disable it immediately afterward. The downstream comment says some UFS devices
+send incorrect LineCfg during power-mode-change, which can put the host PHY in
+an invalid state.
+
+Add a QMP UFS helper for the host driver to toggle the PCS LINECFG_DISABLE bit
+and call it from the existing Qualcomm link-startup PRE/POST hooks.
+
+This keeps RX LineCfg enabled while the link starts, then disables host RX
+LineCfg before post-startup power-mode-change traffic.
+
+Signed-off-by: jaewun <jaewun@users.noreply.github.com>
+[pocknix: 7.2 grew its own POST_CHANGE case (auto-hibern8 HW clk ctrl);
+ the LineCfg disable now joins it.]
+
+diff --git a/drivers/phy/qualcomm/phy-qcom-qmp-ufs.c b/drivers/phy/qualcomm/phy-qcom-qmp-ufs.c
+index d4aca22c1..af4cb29b9 100644
+--- a/drivers/phy/qualcomm/phy-qcom-qmp-ufs.c
++++ b/drivers/phy/qualcomm/phy-qcom-qmp-ufs.c
+@@ -14,6 +14,7 @@
+ #include <linux/of.h>
+ #include <linux/of_address.h>
+ #include <linux/phy/phy.h>
++#include <linux/phy/phy-qcom-qmp-ufs.h>
+ #include <linux/platform_device.h>
+ #include <linux/regulator/consumer.h>
+ #include <linux/reset.h>
+@@ -42,6 +43,9 @@
+ 
+ #define NUM_OVERLAY				2
+ 
++/* QPHY LINECFG_DISABLE bit */
++#define RX_LINECFG_DISABLE			BIT(1)
++
+ /* set of registers with offsets different per-PHY */
+ enum qphy_reg_layout {
+ 	/* PCS registers */
+@@ -49,6 +53,7 @@ enum qphy_reg_layout {
+ 	QPHY_START_CTRL,
+ 	QPHY_PCS_READY_STATUS,
+ 	QPHY_PCS_POWER_DOWN_CONTROL,
++	QPHY_LINECFG_DISABLE,
+ 	/* Keep last to ensure regs_layout arrays are properly initialized */
+ 	QPHY_LAYOUT_SIZE
+ };
+@@ -70,6 +75,7 @@ static const unsigned int ufsphy_v4_regs_layout[QPHY_LAYOUT_SIZE] = {
+ 	[QPHY_PCS_READY_STATUS]		= QPHY_V4_PCS_UFS_READY_STATUS,
+ 	[QPHY_SW_RESET]			= QPHY_V4_PCS_UFS_SW_RESET,
+ 	[QPHY_PCS_POWER_DOWN_CONTROL]	= QPHY_V4_PCS_UFS_POWER_DOWN_CONTROL,
++	[QPHY_LINECFG_DISABLE]		= QPHY_V4_PCS_UFS_LINECFG_DISABLE,
+ };
+ 
+ static const unsigned int ufsphy_v5_regs_layout[QPHY_LAYOUT_SIZE] = {
+@@ -84,6 +90,7 @@ static const unsigned int ufsphy_v6_regs_layout[QPHY_LAYOUT_SIZE] = {
+ 	[QPHY_PCS_READY_STATUS]		= QPHY_V6_PCS_UFS_READY_STATUS,
+ 	[QPHY_SW_RESET]			= QPHY_V6_PCS_UFS_SW_RESET,
+ 	[QPHY_PCS_POWER_DOWN_CONTROL]	= QPHY_V6_PCS_UFS_POWER_DOWN_CONTROL,
++	[QPHY_LINECFG_DISABLE]		= QPHY_V6_PCS_UFS_LINECFG_DISABLE,
+ };
+ 
+ static const unsigned int ufsphy_v7_regs_layout[QPHY_LAYOUT_SIZE] = {
+@@ -2058,6 +2065,39 @@ static void qmp_ufs_init_registers(struct qmp_ufs *qmp, const struct qmp_phy_cfg
+ 		qmp_ufs_init_all(qmp, &cfg->tbls_hs_b);
+ }
+ 
++int qcom_qmp_ufs_ctrl_rx_linecfg(struct phy *phy, bool enable)
++{
++	struct qmp_ufs *qmp;
++	const struct qmp_phy_cfg *cfg;
++	u32 offset;
++	u32 before;
++	u32 after;
++
++	if (!phy)
++		return -ENODEV;
++
++	qmp = phy_get_drvdata(phy);
++	if (!qmp || !qmp->pcs)
++		return -ENODEV;
++
++	cfg = qmp->cfg;
++	offset = cfg->regs[QPHY_LINECFG_DISABLE];
++	if (!offset)
++		return -EOPNOTSUPP;
++
++	before = readl(qmp->pcs + offset);
++	after = enable ? before & ~RX_LINECFG_DISABLE :
++			 before | RX_LINECFG_DISABLE;
++	writel(after, qmp->pcs + offset);
++	after = readl(qmp->pcs + offset);
++
++	dev_dbg(qmp->dev, "UFS PHY RX LineCfg %s: reg=0x%x -> 0x%x\n",
++		 enable ? "enabled" : "disabled", before, after);
++
++	return 0;
++}
++EXPORT_SYMBOL_GPL(qcom_qmp_ufs_ctrl_rx_linecfg);
++
+ static int qmp_ufs_power_on(struct phy *phy)
+ {
+ 	struct qmp_ufs *qmp = phy_get_drvdata(phy);
+diff --git a/drivers/ufs/host/ufs-qcom.c b/drivers/ufs/host/ufs-qcom.c
+index b0d8eb5d4..98123eb2e 100644
+--- a/drivers/ufs/host/ufs-qcom.c
++++ b/drivers/ufs/host/ufs-qcom.c
+@@ -13,6 +13,7 @@
+ #include <linux/module.h>
+ #include <linux/of.h>
+ #include <linux/phy/phy.h>
++#include <linux/phy/phy-qcom-qmp-ufs.h>
+ #include <linux/platform_device.h>
+ #include <linux/pm_domain.h>
+ #include <linux/reset-controller.h>
+@@ -735,9 +736,15 @@ static int ufs_qcom_link_startup_notify(struct ufs_hba *hba,
+ {
+ 	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
+ 	int err = 0;
++	int linecfg_err;
+ 
+ 	switch (status) {
+ 	case PRE_CHANGE:
++		linecfg_err = qcom_qmp_ufs_ctrl_rx_linecfg(host->generic_phy, true);
++		if (linecfg_err && linecfg_err != -EOPNOTSUPP)
++			dev_warn(hba->dev, "failed to enable RX LineCfg: %d\n",
++				 linecfg_err);
++
+ 		if (ufs_qcom_cfg_timers(hba, false, ULONG_MAX)) {
+ 			dev_err(hba->dev, "%s: ufs_qcom_cfg_timers() failed\n",
+ 				__func__);
+@@ -767,6 +774,10 @@ static int ufs_qcom_link_startup_notify(struct ufs_hba *hba,
+ 		break;
+ 	case POST_CHANGE:
+ 		ufs_qcom_link_startup_post_change(hba);
++		linecfg_err = qcom_qmp_ufs_ctrl_rx_linecfg(host->generic_phy, false);
++		if (linecfg_err && linecfg_err != -EOPNOTSUPP)
++			dev_warn(hba->dev, "failed to disable RX LineCfg: %d\n",
++				 linecfg_err);
+ 		break;
+ 	default:
+ 		break;
+diff --git a/include/linux/phy/phy-qcom-qmp-ufs.h b/include/linux/phy/phy-qcom-qmp-ufs.h
+new file mode 100644
+index 000000000..b7563007a
+--- /dev/null
++++ b/include/linux/phy/phy-qcom-qmp-ufs.h
+@@ -0,0 +1,20 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++#ifndef __PHY_QCOM_QMP_UFS_H__
++#define __PHY_QCOM_QMP_UFS_H__
++
++#include <linux/errno.h>
++#include <linux/kconfig.h>
++#include <linux/types.h>
++
++struct phy;
++
++#if IS_ENABLED(CONFIG_PHY_QCOM_QMP_UFS)
++int qcom_qmp_ufs_ctrl_rx_linecfg(struct phy *phy, bool enable);
++#else
++static inline int qcom_qmp_ufs_ctrl_rx_linecfg(struct phy *phy, bool enable)
++{
++	return -EOPNOTSUPP;
++}
++#endif
++
++#endif

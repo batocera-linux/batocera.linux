@@ -1,0 +1,319 @@
+From: spycat88 <spycat88@users.noreply.github.com>
+Subject: [PATCH] net: use the SoC serial for Wi-Fi and Bluetooth addresses
+
+The WCN3990, WCN3950, QCA6390, WCN7850 and WCN7860 on our boards have no
+address in OTP, so the Wi-Fi firmware makes up a new permanent MAC every
+boot and the Bluetooth controller comes up on the NVM placeholder. Steam
+pins saved networks to the permanent MAC, so after a reboot
+NetworkManager no longer matches the profile to the radio.
+
+Derive both from the SoC serial in the kernel, as ROCKNIX does
+(SM6115/SM4450/SM6450 0021/0045, SM8250 0014, SM8550/SM8650/SM8750 0501):
+
+  socinfo  exports qcom_socinfo_serial_mac(): 00:03:7f followed by the last
+           six characters of the serial string read as three hex bytes
+           (-EPROBE_DEFER before socinfo probes, -ENODEV without
+           CONFIG_QCOM_SOCINFO)
+  ath11k,  the serial address takes precedence over the firmware's
+  ath12k   (random) one; pdev N adds N to byte 4, as before
+  ath10k   the serial address replaces the random fallback for an invalid
+           firmware address
+  btqca    qca_uart_setup() programs the serial address and falls back
+           to the old qca_check_bdaddr() if there is no serial. It runs
+           before the core reads local-bd-address, so the serial address
+           wins over a DT one (the KONKR Pocket FIT Elite's stock address,
+           which every unit would otherwise share), as the GRUB fixup did
+
+The addresses are byte-for-byte ROCKNIX's, so a unit keeps them across
+the two: Wi-Fi 00:03:7f:xx:yy:zz, Bluetooth 00:03:7f:zz:yy:xx.
+
+Unlike the ROCKNIX copies this is one patch for every radio, keeps the
+serial in socinfo instead of an exported global string, does not fail
+Bluetooth setup when the serial is missing (ROCKNIX SM8550 returns the
+error and the controller never registers), and drops the unused
+static_bdaddr/static_macaddr tables.
+
+diff --git a/drivers/bluetooth/btqca.c b/drivers/bluetooth/btqca.c
+index 002307000..5a329d11b 100644
+--- a/drivers/bluetooth/btqca.c
++++ b/drivers/bluetooth/btqca.c
+@@ -7,6 +7,8 @@
+ #include <linux/module.h>
+ #include <linux/firmware.h>
+ #include <linux/vmalloc.h>
++#include <linux/if_ether.h>
++#include <linux/soc/qcom/socinfo.h>
+ 
+ #include <net/bluetooth/bluetooth.h>
+ #include <net/bluetooth/hci_core.h>
+@@ -713,6 +715,51 @@ static int qca_check_bdaddr(struct hci_dev *hdev, const struct qca_fw_config *co
+ 	return 0;
+ }
+ 
++/*
++ * Program a per-unit address derived from the SoC serial. The controllers on
++ * these boards come up with the NVM's placeholder address, which would leave
++ * hci_qca unconfigured (or every unit on the same address). Returns 0 when
++ * the address was set, and an error when the caller should fall back to the
++ * address check.
++ */
++static int qca_set_bdaddr_from_soc_serial(struct hci_dev *hdev)
++{
++	u8 addr[ETH_ALEN];
++	bdaddr_t bdaddr;
++	int err;
++
++	if (bacmp(&hdev->public_addr, BDADDR_ANY))
++		return -EEXIST;
++
++	err = qcom_socinfo_serial_mac(addr);
++	if (err)
++		return err;
++
++	/*
++	 * bdaddr_t is stored least significant byte first. ROCKNIX lays the
++	 * serial bytes in from b[0], which shows them reversed: 00:03:7f:zz:yy:xx
++	 * for a Wi-Fi address of 00:03:7f:xx:yy:zz. Keep that, so the address
++	 * matches ROCKNIX's and stays distinct from the Wi-Fi one.
++	 */
++	bdaddr.b[0] = addr[3];
++	bdaddr.b[1] = addr[4];
++	bdaddr.b[2] = addr[5];
++	bdaddr.b[3] = addr[2];
++	bdaddr.b[4] = addr[1];
++	bdaddr.b[5] = addr[0];
++
++	err = qca_set_bdaddr(hdev, &bdaddr);
++	if (err) {
++		bt_dev_err(hdev, "Failed to set the SoC serial address (%d)", err);
++		return err;
++	}
++
++	bacpy(&hdev->public_addr, &bdaddr);
++	bt_dev_info(hdev, "BD_ADDR %pMR from the SoC serial", &bdaddr);
++
++	return 0;
++}
++
+ static void qca_get_nvm_name_by_board(char *fwname, size_t max_size,
+ 		const char *stem, enum qca_btsoc_type soc_type,
+ 		struct qca_btsoc_version ver, u8 rom_ver, u16 bid)
+@@ -993,9 +1040,12 @@ int qca_uart_setup(struct hci_dev *hdev, uint8_t baudrate,
+ 		break;
+ 	}
+ 
+-	err = qca_check_bdaddr(hdev, &config);
+-	if (err)
+-		return err;
++	err = qca_set_bdaddr_from_soc_serial(hdev);
++	if (err) {
++		err = qca_check_bdaddr(hdev, &config);
++		if (err)
++			return err;
++	}
+ 
+ 	bt_dev_info(hdev, "QCA setup on UART is completed");
+ 
+diff --git a/drivers/net/wireless/ath/ath10k/mac.c b/drivers/net/wireless/ath/ath10k/mac.c
+index 8e604697d..487361ee6 100644
+--- a/drivers/net/wireless/ath/ath10k/mac.c
++++ b/drivers/net/wireless/ath/ath10k/mac.c
+@@ -16,6 +16,7 @@
+ #include <linux/of.h>
+ #include <linux/bitfield.h>
+ #include <linux/random.h>
++#include <linux/soc/qcom/socinfo.h>
+ 
+ #include "hif.h"
+ #include "core.h"
+@@ -9997,8 +9998,13 @@ int ath10k_mac_register(struct ath10k *ar)
+ 	int ret;
+ 
+ 	if (!is_valid_ether_addr(ar->mac_addr)) {
+-		ath10k_warn(ar, "invalid MAC address; choosing random\n");
+-		eth_random_addr(ar->mac_addr);
++		if (!qcom_socinfo_serial_mac(ar->mac_addr)) {
++			ath10k_info(ar, "MAC address %pM from the SoC serial\n",
++				    ar->mac_addr);
++		} else {
++			ath10k_warn(ar, "invalid MAC address; choosing random\n");
++			eth_random_addr(ar->mac_addr);
++		}
+ 	}
+ 	SET_IEEE80211_PERM_ADDR(ar->hw, ar->mac_addr);
+ 
+diff --git a/drivers/net/wireless/ath/ath11k/mac.c b/drivers/net/wireless/ath/ath11k/mac.c
+index c1fa42edd..59f7f0b3e 100644
+--- a/drivers/net/wireless/ath/ath11k/mac.c
++++ b/drivers/net/wireless/ath/ath11k/mac.c
+@@ -9,6 +9,7 @@
+ #include <linux/etherdevice.h>
+ #include <linux/bitfield.h>
+ #include <linux/inetdevice.h>
++#include <linux/soc/qcom/socinfo.h>
+ #include <net/if_inet6.h>
+ #include <net/ipv6.h>
+ 
+@@ -10709,6 +10710,8 @@ int ath11k_mac_register(struct ath11k_base *ab)
+ 	int i;
+ 	int ret;
+ 	u8 mac_addr[ETH_ALEN] = {};
++	u8 serial_mac[ETH_ALEN];
++	bool have_serial_mac;
+ 
+ 	if (test_bit(ATH11K_FLAG_REGISTERED, &ab->dev_flags))
+ 		return 0;
+@@ -10722,11 +10725,21 @@ int ath11k_mac_register(struct ath11k_base *ab)
+ 		return ret;
+ 
+ 	device_get_mac_address(ab->dev, mac_addr);
++	have_serial_mac = !qcom_socinfo_serial_mac(serial_mac);
+ 
+ 	for (i = 0; i < ab->num_radios; i++) {
+ 		pdev = &ab->pdevs[i];
+ 		ar = pdev->ar;
+-		if (ab->pdevs_macaddr_valid) {
++		/*
++		 * The firmware's address is random on every boot on these
++		 * boards, so a SoC serial address takes precedence.
++		 */
++		if (have_serial_mac) {
++			ether_addr_copy(ar->mac_addr, serial_mac);
++			ar->mac_addr[4] += i;
++			ath11k_info(ab, "MAC address %pM from the SoC serial\n",
++				    ar->mac_addr);
++		} else if (ab->pdevs_macaddr_valid) {
+ 			ether_addr_copy(ar->mac_addr, pdev->mac_addr);
+ 		} else {
+ 			if (is_zero_ether_addr(mac_addr))
+diff --git a/drivers/net/wireless/ath/ath12k/mac.c b/drivers/net/wireless/ath/ath12k/mac.c
+index a997e888f..dd6c83d6e 100644
+--- a/drivers/net/wireless/ath/ath12k/mac.c
++++ b/drivers/net/wireless/ath/ath12k/mac.c
+@@ -24,6 +24,8 @@
+ #include "dp.h"
+ #include "dp_cmn.h"
+ 
++#include <linux/soc/qcom/socinfo.h>
++
+ #define CHAN2G(_channel, _freq, _flags) { \
+ 	.band                   = NL80211_BAND_2GHZ, \
+ 	.hw_value               = (_channel), \
+@@ -14824,7 +14826,15 @@ static int ath12k_mac_hw_register(struct ath12k_hw *ah)
+ 		u32 ht_cap_info = 0;
+ 
+ 		pdev = ar->pdev;
+-		if (ar->ab->pdevs_macaddr_valid) {
++		/*
++		 * The firmware's address is random on every boot on these
++		 * boards, so a SoC serial address takes precedence.
++		 */
++		if (!qcom_socinfo_serial_mac(ar->mac_addr)) {
++			ar->mac_addr[4] += ar->pdev_idx;
++			ath12k_info(ar->ab, "MAC address %pM from the SoC serial\n",
++				    ar->mac_addr);
++		} else if (ar->ab->pdevs_macaddr_valid) {
+ 			ether_addr_copy(ar->mac_addr, pdev->mac_addr);
+ 		} else {
+ 			ether_addr_copy(ar->mac_addr, ar->ab->mac_addr);
+diff --git a/drivers/soc/qcom/socinfo.c b/drivers/soc/qcom/socinfo.c
+index 1836e226a..3ace43647 100644
+--- a/drivers/soc/qcom/socinfo.c
++++ b/drivers/soc/qcom/socinfo.c
+@@ -6,6 +6,7 @@
+ 
+ #include <linux/debugfs.h>
+ #include <linux/err.h>
++#include <linux/hex.h>
+ #include <linux/module.h>
+ #include <linux/platform_device.h>
+ #include <linux/random.h>
+@@ -237,6 +238,44 @@ struct smem_image_version {
+ };
+ #endif /* CONFIG_DEBUG_FS */
+ 
++/* The SoC serial, as the decimal string in /sys/devices/soc0/serial_number. */
++static const char *qcom_socinfo_serial;
++
++/**
++ * qcom_socinfo_serial_mac() - a stable per-unit address from the SoC serial
++ * @addr: ETH_ALEN bytes to fill, in transmission order
++ *
++ * The Wi-Fi and Bluetooth radios on these boards have nothing programmed in
++ * OTP, so their firmware hands out a new random address on every boot. Give
++ * them one derived from the SoC serial instead: 00:03:7f followed by the last
++ * six characters of the serial string read as three hex bytes. This is the
++ * same address ROCKNIX derives, so a unit keeps its address across the two.
++ *
++ * Return: 0 on success, -EPROBE_DEFER before socinfo has probed, or another
++ * negative errno when there is no usable serial.
++ */
++int qcom_socinfo_serial_mac(u8 *addr)
++{
++	const char *serial = READ_ONCE(qcom_socinfo_serial);
++	size_t len;
++
++	if (!serial)
++		return -EPROBE_DEFER;
++
++	len = strlen(serial);
++	if (len < 6)
++		return -ENODATA;
++
++	addr[0] = 0x00;
++	addr[1] = 0x03;
++	addr[2] = 0x7f;
++	if (hex2bin(addr + 3, serial + len - 6, 3))
++		return -EINVAL;
++
++	return 0;
++}
++EXPORT_SYMBOL_GPL(qcom_socinfo_serial_mac);
++
+ struct qcom_socinfo {
+ 	struct soc_device *soc_dev;
+ 	struct soc_device_attribute attr;
+@@ -934,6 +973,8 @@ static int qcom_socinfo_probe(struct platform_device *pdev)
+ 
+ 	socinfo_debugfs_init(qs, info, item_size);
+ 
++	WRITE_ONCE(qcom_socinfo_serial, qs->attr.serial_number);
++
+ 	/* Feed the soc specific unique data into entropy pool */
+ 	add_device_randomness(info, item_size);
+ 
+@@ -946,6 +987,7 @@ static void qcom_socinfo_remove(struct platform_device *pdev)
+ {
+ 	struct qcom_socinfo *qs = platform_get_drvdata(pdev);
+ 
++	WRITE_ONCE(qcom_socinfo_serial, NULL);
+ 	soc_device_unregister(qs->soc_dev);
+ 
+ 	socinfo_debugfs_exit(qs);
+diff --git a/include/linux/soc/qcom/socinfo.h b/include/linux/soc/qcom/socinfo.h
+index ba823a001..c1ad5f5a9 100644
+--- a/include/linux/soc/qcom/socinfo.h
++++ b/include/linux/soc/qcom/socinfo.h
+@@ -3,6 +3,8 @@
+ #ifndef __QCOM_SOCINFO_H__
+ #define __QCOM_SOCINFO_H__
+ 
++#include <linux/errno.h>
++#include <linux/kconfig.h>
+ #include <linux/types.h>
+ 
+ /*
+@@ -112,4 +114,13 @@ enum qcom_socinfo_feature_code {
+ #define SOCINFO_PCn(n)			((n) + 1)
+ #define SOCINFO_PC_RESERVE		(BIT(31) - 1)
+ 
++#if IS_REACHABLE(CONFIG_QCOM_SOCINFO)
++int qcom_socinfo_serial_mac(u8 *addr);
++#else
++static inline int qcom_socinfo_serial_mac(u8 *addr)
++{
++	return -ENODEV;
++}
++#endif
++
+ #endif

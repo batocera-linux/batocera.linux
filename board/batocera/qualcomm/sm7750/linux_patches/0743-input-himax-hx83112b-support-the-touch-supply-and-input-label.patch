@@ -1,0 +1,49 @@
+From: JPyke3 <github@pyk.ee>
+Subject: [PATCH] Input: himax - support the touch supply and input label
+
+The Retroid Pocket Duo Lite Plus powers the top touch controller
+from a dedicated LDO. Enable it before reset and use the input label
+so userspace can associate the two touchscreens with their panels.
+
+retroforge: not posted. For the Retroid Pocket Duo Lite Plus's top
+touch: its vdd (L22B) has no other consumer, so without this the
+regulator core switches it off as unused after boot.
+---
+  drivers/input/touchscreen/himax_hx83112b.c | 9 ++++++++-
+  1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/input/touchscreen/himax_hx83112b.c b/drivers/input/touchscreen/himax_hx83112b.c
+index 2a970f365..c18dee826 100644
+--- a/drivers/input/touchscreen/himax_hx83112b.c
++++ b/drivers/input/touchscreen/himax_hx83112b.c
+@@ -22,7 +22,9 @@
+ #include <linux/interrupt.h>
+ #include <linux/kernel.h>
+ #include <linux/mutex.h>
++#include <linux/property.h>
+ #include <linux/regmap.h>
++#include <linux/regulator/consumer.h>
+ 
+ #include <drm/drm_panel.h>
+ 
+@@ -194,7 +196,8 @@ static int himax_input_register(struct himax_ts_data *ts)
+ 		return -ENOMEM;
+ 	}
+ 
+-	ts->input_dev->name = "Himax Touchscreen";
++	if (device_property_read_string(&ts->client->dev, "label", &ts->input_dev->name))
++		ts->input_dev->name = "Himax Touchscreen";
+ 
+ 	input_set_capability(ts->input_dev, EV_ABS, ABS_MT_POSITION_X);
+ 	input_set_capability(ts->input_dev, EV_ABS, ABS_MT_POSITION_Y);
+@@ -417,6 +420,10 @@ static int himax_probe(struct i2c_client *client)
+ 		return error;
+ 	}
+ 
++	error = devm_regulator_get_enable_optional(dev, "vdd");
++	if (error && error != -ENODEV)
++		return dev_err_probe(dev, error, "Failed to enable VDD\n");
++
+ 	ts->gpiod_rst = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
+ 	error = PTR_ERR_OR_ZERO(ts->gpiod_rst);
+ 	if (error) {

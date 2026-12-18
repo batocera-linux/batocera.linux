@@ -1,0 +1,142 @@
+From: sunshineinabox <aqemail@gmail.com>
+Date: Fri, 4 Dec 2026 16:00:00 +0000
+Subject: [PATCH] arm64: dts: qcom: eliza: Add core power collapse and CX retention
+
+Add the per-core power collapse state of each cluster and the CX
+retention cluster state, with the latencies of the Retroid Pocket Duo's
+vendor DT. Before this a core could only power collapse its rail, and
+the cluster went from L3 off straight to LLCC off.
+---
+ arch/arm64/boot/dts/qcom/eliza.dtsi |   52 ++++++++++++++++++++++++++++++------
+ 1 file changed, 44 insertions(+), 8 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/eliza.dtsi b/arch/arm64/boot/dts/qcom/eliza.dtsi
+--- a/arch/arm64/boot/dts/qcom/eliza.dtsi
++++ b/arch/arm64/boot/dts/qcom/eliza.dtsi
+@@ -311,6 +311,15 @@
+ 		idle-states {
+ 			entry-method = "psci";
+ 
++			cluster0_c3: cpu-sleep-0-0 {
++				compatible = "arm,idle-state";
++				idle-state-name = "silver-power-collapse";
++				arm,psci-suspend-param = <0x40000003>;
++				entry-latency-us = <250>;
++				exit-latency-us = <900>;
++				min-residency-us = <3200>;
++			};
++
+ 			cluster0_c4: cpu-sleep-0 {
+ 				compatible = "arm,idle-state";
+ 				idle-state-name = "silver-rail-power-collapse";
+@@ -318,6 +327,15 @@
+ 				entry-latency-us = <550>;
+ 				exit-latency-us = <750>;
+ 				min-residency-us = <6700>;
++			};
++
++			cluster1_c3: cpu-sleep-1-0 {
++				compatible = "arm,idle-state";
++				idle-state-name = "gold-power-collapse";
++				arm,psci-suspend-param = <0x40000003>;
++				entry-latency-us = <400>;
++				exit-latency-us = <1100>;
++				min-residency-us = <4011>;
+ 			};
+ 
+ 			cluster1_c4: cpu-sleep-1 {
+@@ -327,6 +345,15 @@
+ 				entry-latency-us = <550>;
+ 				exit-latency-us = <1050>;
+ 				min-residency-us = <7951>;
++			};
++
++			cluster2_c3: cpu-sleep-2-0 {
++				compatible = "arm,idle-state";
++				idle-state-name = "gold-plus-power-collapse";
++				arm,psci-suspend-param = <0x40000003>;
++				entry-latency-us = <450>;
++				exit-latency-us = <1200>;
++				min-residency-us = <6230>;
+ 			};
+ 
+ 			cluster2_c4: cpu-sleep-2 {
+@@ -346,6 +373,14 @@
+ 				entry-latency-us = <750>;
+ 				exit-latency-us = <2350>;
+ 				min-residency-us = <9144>;
++			};
++
++			cluster_cx_ret: cluster-cx-retention {
++				compatible = "domain-idle-state";
++				arm,psci-suspend-param = <0x41001344>;
++				entry-latency-us = <1561>;
++				exit-latency-us = <2801>;
++				min-residency-us = <8550>;
+ 			};
+ 
+ 			cluster_sleep_1: cluster-sleep-1 {
+@@ -643,54 +678,55 @@
+ 		cpu_pd0: power-domain-cpu0 {
+ 			#power-domain-cells = <0>;
+ 			power-domains = <&cluster_pd>;
+-			domain-idle-states = <&cluster0_c4>;
++			domain-idle-states = <&cluster0_c3>, <&cluster0_c4>;
+ 		};
+ 
+ 		cpu_pd1: power-domain-cpu1 {
+ 			#power-domain-cells = <0>;
+ 			power-domains = <&cluster_pd>;
+-			domain-idle-states = <&cluster0_c4>;
++			domain-idle-states = <&cluster0_c3>, <&cluster0_c4>;
+ 		};
+ 
+ 		cpu_pd2: power-domain-cpu2 {
+ 			#power-domain-cells = <0>;
+ 			power-domains = <&cluster_pd>;
+-			domain-idle-states = <&cluster0_c4>;
++			domain-idle-states = <&cluster0_c3>, <&cluster0_c4>;
+ 		};
+ 
+ 		cpu_pd3: power-domain-cpu3 {
+ 			#power-domain-cells = <0>;
+ 			power-domains = <&cluster_pd>;
+-			domain-idle-states = <&cluster1_c4>;
++			domain-idle-states = <&cluster1_c3>, <&cluster1_c4>;
+ 		};
+ 
+ 		cpu_pd4: power-domain-cpu4 {
+ 			#power-domain-cells = <0>;
+ 			power-domains = <&cluster_pd>;
+-			domain-idle-states = <&cluster1_c4>;
++			domain-idle-states = <&cluster1_c3>, <&cluster1_c4>;
+ 		};
+ 
+ 		cpu_pd5: power-domain-cpu5 {
+ 			#power-domain-cells = <0>;
+ 			power-domains = <&cluster_pd>;
+-			domain-idle-states = <&cluster1_c4>;
++			domain-idle-states = <&cluster1_c3>, <&cluster1_c4>;
+ 		};
+ 
+ 		cpu_pd6: power-domain-cpu6 {
+ 			#power-domain-cells = <0>;
+ 			power-domains = <&cluster_pd>;
+-			domain-idle-states = <&cluster1_c4>;
++			domain-idle-states = <&cluster1_c3>, <&cluster1_c4>;
+ 		};
+ 
+ 		cpu_pd7: power-domain-cpu7 {
+ 			#power-domain-cells = <0>;
+ 			power-domains = <&cluster_pd>;
+-			domain-idle-states = <&cluster2_c4>;
++			domain-idle-states = <&cluster2_c3>, <&cluster2_c4>;
+ 		};
+ 
+ 		cluster_pd: power-domain-cluster {
+ 			#power-domain-cells = <0>;
+ 			domain-idle-states = <&cluster_sleep_0>,
++					     <&cluster_cx_ret>,
+ 					     <&cluster_sleep_1>;
+ 		};
+ 	};

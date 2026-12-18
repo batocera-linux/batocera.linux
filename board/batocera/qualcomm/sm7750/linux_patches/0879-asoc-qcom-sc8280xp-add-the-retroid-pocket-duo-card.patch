@@ -1,0 +1,92 @@
+From: spycat88 <spycat88@users.noreply.github.com>
+Subject: [PATCH] ASoC: qcom: sc8280xp: add the Retroid Pocket Duo card
+
+retroforge: replaces armada-os/armada 1b91794 1174, 1175 and 1179 with per-DAI data on 0877.
+The Duo card sets mclk and bclk on its speaker (S32_LE) and ES8326 MI2S links.
+---
+ sound/soc/qcom/sc8280xp.c | 46 +++++++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 45 insertions(+), 1 deletion(-)
+
+diff --git a/sound/soc/qcom/sc8280xp.c b/sound/soc/qcom/sc8280xp.c
+index d71aa7b30..40f7cc602 100644
+--- a/sound/soc/qcom/sc8280xp.c
++++ b/sound/soc/qcom/sc8280xp.c
+@@ -72,6 +72,8 @@ struct sc8280xp_dai_data {
+ 	bool mi2s_mclk_enable;
+ 	bool mi2s_bclk_enable;
+ 	enum sc8280xp_jack_setup jack_setup;
++	/* backend sample format; 0 keeps S16_LE */
++	snd_pcm_format_t format;
+ };
+ 
+ #define SC8280XP_DAI_DATA(...) \
+@@ -282,14 +284,23 @@ static int sc8280xp_be_hw_params_fixup(struct snd_soc_pcm_runtime *rtd,
+ 				     struct snd_pcm_hw_params *params)
+ {
+ 	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
++	struct sc8280xp_snd_data *data = snd_soc_card_get_drvdata(rtd->card);
++	const struct sc8280xp_dai_data *dai_data;
+ 	struct snd_interval *rate = hw_param_interval(params,
+ 					SNDRV_PCM_HW_PARAM_RATE);
+ 	struct snd_interval *channels = hw_param_interval(params,
+ 					SNDRV_PCM_HW_PARAM_CHANNELS);
+ 	struct snd_mask *fmt = hw_param_mask(params, SNDRV_PCM_HW_PARAM_FORMAT);
+ 
++	dai_data = sc8280xp_get_dai_data(data->priv, cpu_dai->id);
++
+ 	rate->min = rate->max = 48000;
+-	snd_mask_set_format(fmt, SNDRV_PCM_FORMAT_S16_LE);
++	if (dai_data && dai_data->format) {
++		snd_mask_none(fmt);
++		snd_mask_set_format(fmt, dai_data->format);
++	} else {
++		snd_mask_set_format(fmt, SNDRV_PCM_FORMAT_S16_LE);
++	}
+ 	channels->min = 2;
+ 	channels->max = 2;
+ 	switch (cpu_dai->id) {
+@@ -567,6 +578,36 @@ static const struct qcom_snd_soc_common mangmi_air_x_priv_data = {
+ 	),
+ };
+ 
++/*
++ * Retroid Pocket Duo: two AW88166 amps on primary MI2S and an ES8326 on
++ * quaternary MI2S. The amps' firmware uses 32-bit slots, so the speaker
++ * backend runs S32_LE.
++ */
++static const struct qcom_snd_soc_common retroid_duo_priv_data = {
++	.driver_name = "eliza",
++	.dapm_widgets = sc8280xp_dapm_widgets,
++	.num_dapm_widgets = ARRAY_SIZE(sc8280xp_dapm_widgets),
++	.codec_dai_fmt = SND_SOC_DAIFMT_BC_FC |
++			 SND_SOC_DAIFMT_NB_NF |
++			 SND_SOC_DAIFMT_I2S,
++	SC8280XP_DAI_DATA({
++			.id = PRIMARY_MI2S_RX,
++			.mi2s_mclk_enable = true,
++			.mi2s_bclk_enable = true,
++			.format = SNDRV_PCM_FORMAT_S32_LE,
++		}, {
++			.id = QUATERNARY_MI2S_RX,
++			.mi2s_mclk_enable = true,
++			.mi2s_bclk_enable = true,
++			.jack_setup = SC8280XP_JACK_SETUP_CODEC,
++		}, {
++			.id = QUATERNARY_MI2S_TX,
++			.mi2s_mclk_enable = true,
++			.mi2s_bclk_enable = true,
++		}
++	),
++};
++
+ static const struct qcom_snd_soc_common eliza_priv_data = {
+ 	.driver_name = "eliza",
+ 	.dapm_widgets = sc8280xp_dapm_widgets,
+@@ -708,6 +749,7 @@ static const struct of_device_id snd_sc8280xp_dt_match[] = {
+ 	{ .compatible = "qcom,sm8550-sndcard", .data = &sm8550_priv_data },
+ 	{ .compatible = "qcom,sm8650-sndcard", .data = &sm8650_priv_data },
+ 	{ .compatible = "qcom,sm8750-sndcard", .data = &sm8750_priv_data },
++	{ .compatible = "retroidpocket,duo-sndcard", .data = &retroid_duo_priv_data },
+ 	{}
+ };
+ 

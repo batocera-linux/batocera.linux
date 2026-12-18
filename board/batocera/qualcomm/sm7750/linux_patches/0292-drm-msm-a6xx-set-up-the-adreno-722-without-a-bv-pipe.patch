@@ -1,0 +1,102 @@
+From: Armada <no-reply@armadaos.dev>
+Subject: [PATCH] drm/msm/a6xx: set up the Adreno 722 without a BV pipe
+
+retroforge: community, armada-os/armada 1b91794 1116. The Adreno 722 (SM7750) has no BV
+pipe; skip its setup there.
+---
+ drivers/gpu/drm/msm/adreno/a6xx_catalog.c | 30 ++++++++++++++++++++++++++++--
+ drivers/gpu/drm/msm/adreno/a6xx_gpu.c     | 19 +++++++++++++------
+ 2 files changed, 41 insertions(+), 8 deletions(-)
+
+diff --git a/drivers/gpu/drm/msm/adreno/a6xx_catalog.c b/drivers/gpu/drm/msm/adreno/a6xx_catalog.c
+index 34c4853c7..404ce4a63 100644
+--- a/drivers/gpu/drm/msm/adreno/a6xx_catalog.c
++++ b/drivers/gpu/drm/msm/adreno/a6xx_catalog.c
+@@ -1407,6 +1407,33 @@ static const uint32_t a7xx_pwrup_reglist_regs[] = {
+ 
+ DECLARE_ADRENO_REGLIST_LIST(a7xx_pwrup_reglist);
+ 
++/*
++ * A722 has no BV pipe: restore the GRAS and SP bank settings from the
++ * static list instead of per-pipe dynamic entries. Mirrors KGSL's
++ * gen7_pwrup_reglist_no_cb.
++ */
++static const uint32_t a722_pwrup_reglist_regs[] = {
++	REG_A6XX_UCHE_TRAP_BASE,
++	REG_A6XX_UCHE_TRAP_BASE + 1,
++	REG_A6XX_UCHE_WRITE_THRU_BASE,
++	REG_A6XX_UCHE_WRITE_THRU_BASE + 1,
++	REG_A6XX_UCHE_GMEM_RANGE_MIN,
++	REG_A6XX_UCHE_GMEM_RANGE_MIN + 1,
++	REG_A6XX_UCHE_GMEM_RANGE_MAX,
++	REG_A6XX_UCHE_GMEM_RANGE_MAX + 1,
++	REG_A6XX_UCHE_CACHE_WAYS,
++	REG_A6XX_UCHE_MODE_CNTL,
++	REG_A6XX_RB_NC_MODE_CNTL,
++	REG_A6XX_RB_CMP_DBG_ECO_CNTL,
++	REG_A7XX_GRAS_NC_MODE_CNTL,
++	REG_A6XX_SP_NC_MODE_CNTL,
++	REG_A6XX_RB_CONTEXT_SWITCH_GMEM_SAVE_RESTORE_ENABLE,
++	REG_A6XX_UCHE_GBIF_GX_CONFIG,
++	REG_A6XX_UCHE_CLIENT_PF,
++};
++
++DECLARE_ADRENO_REGLIST_LIST(a722_pwrup_reglist);
++
+ /* Applicable for X185, A750 */
+ static const u32 a750_ifpc_reglist_regs[] = {
+ 	REG_A6XX_TPL1_BICUBIC_WEIGHTS_TABLE(0),
+@@ -1541,8 +1568,7 @@ static const struct adreno_info a7xx_gpus[] = {
+ 		.a6xx = &(const struct a6xx_info) {
+ 			.hwcg = a730_hwcg,
+ 			.protect = &a730_protect,
+-			.pwrup_reglist = &a7xx_pwrup_reglist,
+-			.dyn_pwrup_reglist = &a7xx_dyn_pwrup_reglist,
++			.pwrup_reglist = &a722_pwrup_reglist,
+ 			.gbif_cx = a640_gbif,
+ 			.gmu_chipid = 0x07110000,
+ 			.gmu_cgc_mode = 0x00020000,
+diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
+index 0015c75e6..cc8f441f7 100644
+--- a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
++++ b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
+@@ -789,7 +789,11 @@ static void a6xx_set_ubwc_config(struct msm_gpu *gpu)
+ 		  min_acc_len_64b << 3 |
+ 		  hbb_lo << 1 | ubwc_mode);
+ 
+-	if (adreno_is_a7xx(adreno_gpu)) {
++	if (adreno_is_a722(adreno_gpu)) {
++		/* No BV pipe: a plain write, no per-pipe aperture */
++		gpu_write(gpu, REG_A7XX_GRAS_NC_MODE_CNTL,
++			  FIELD_PREP(GENMASK(8, 5), hbb_lo));
++	} else if (adreno_is_a7xx(adreno_gpu)) {
+ 		for (u32 pipe_id = PIPE_BR; pipe_id <= PIPE_BV; pipe_id++) {
+ 			gpu_write(gpu, REG_A7XX_CP_APERTURE_CNTL_HOST,
+ 				  A7XX_CP_APERTURE_CNTL_HOST_PIPE(pipe_id));
+@@ -1417,10 +1421,13 @@ static int hw_init(struct msm_gpu *gpu)
+ 		if (adreno_is_a7xx(adreno_gpu)) {
+ 			gpu_write(gpu, REG_A6XX_CP_APRIV_CNTL,
+ 				  A7XX_BR_APRIVMASK);
+-			gpu_write(gpu, REG_A7XX_CP_BV_APRIV_CNTL,
+-				  A7XX_APRIV_MASK);
+-			gpu_write(gpu, REG_A7XX_CP_LPAC_APRIV_CNTL,
+-				  A7XX_APRIV_MASK);
++			/* A722 has neither a BV nor an LPAC pipe */
++			if (!adreno_is_a722(adreno_gpu)) {
++				gpu_write(gpu, REG_A7XX_CP_BV_APRIV_CNTL,
++					  A7XX_APRIV_MASK);
++				gpu_write(gpu, REG_A7XX_CP_LPAC_APRIV_CNTL,
++					  A7XX_APRIV_MASK);
++			}
+ 		} else
+ 			gpu_write(gpu, REG_A6XX_CP_APRIV_CNTL,
+ 				  BIT(6) | BIT(5) | BIT(3) | BIT(2) | BIT(1));
+@@ -1469,7 +1476,7 @@ static int hw_init(struct msm_gpu *gpu)
+ 	}
+ 
+ 	/* ..which means "always" on A7xx, also for BV shadow */
+-	if (adreno_is_a7xx(adreno_gpu)) {
++	if (adreno_is_a7xx(adreno_gpu) && !adreno_is_a722(adreno_gpu)) {
+ 		gpu_write64(gpu, REG_A7XX_CP_BV_RB_RPTR_ADDR,
+ 			    rbmemptr(gpu->rb[0], bv_rptr));
+ 	}

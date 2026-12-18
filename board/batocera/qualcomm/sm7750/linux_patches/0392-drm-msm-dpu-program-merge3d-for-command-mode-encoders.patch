@@ -1,0 +1,70 @@
+From: Teguh Sobirin <teguh@sobir.in>
+Subject: [PATCH] drm/msm/dpu: program MERGE_3D for command mode encoders
+
+retroforge: community, armada-os/armada 1b91794 0078a, from
+https://github.com/RetroidPocket/linux/commit/b547718c91dbaf8fe27745afced8de00d1f7415b
+Needed for the Retroid Pocket Duo's bottom panel (1280x960, command mode,
+no DSC): wider than one mixer, so two mixers joined by MERGE_3D. It
+reaches every command-mode encoder; those without a 3D merge now write
+MERGE_3D mode 0, as the video encoder already does.
+---
+ drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c
+index 58f3e8a3a..3f12788e1 100644
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c
+@@ -9,6 +9,7 @@
+ #include "dpu_encoder_phys.h"
+ #include "dpu_hw_interrupts.h"
+ #include "dpu_hw_pingpong.h"
++#include "dpu_hw_merge3d.h"
+ #include "dpu_core_irq.h"
+ #include "dpu_formats.h"
+ #include "dpu_trace.h"
+@@ -66,6 +67,8 @@ static void _dpu_encoder_phys_cmd_update_intf_cfg(
+ 	intf_cfg.stream_sel = cmd_enc->stream_sel;
+ 	intf_cfg.mode_3d = dpu_encoder_helper_get_3d_blend_mode(phys_enc);
+ 	intf_cfg.dsc = dpu_encoder_helper_get_dsc(phys_enc);
++	if (intf_cfg.mode_3d && phys_enc->hw_pp->merge_3d)
++		intf_cfg.merge_3d = phys_enc->hw_pp->merge_3d->idx;
+ 	ctl->ops.setup_intf_cfg(ctl, &intf_cfg);
+ 
+ 	/* setup which pp blk will connect to this intf */
+@@ -75,6 +78,10 @@ static void _dpu_encoder_phys_cmd_update_intf_cfg(
+ 				phys_enc->hw_intf,
+ 				phys_enc->hw_pp->idx);
+ 
++	if (phys_enc->hw_pp->merge_3d)
++		phys_enc->hw_pp->merge_3d->ops.setup_3d_mode(phys_enc->hw_pp->merge_3d,
++							    intf_cfg.mode_3d);
++
+ 	if (intf_cfg.dsc != 0)
+ 		cmd_mode_cfg.data_compress = true;
+ 
+@@ -453,18 +460,24 @@ static void dpu_encoder_phys_cmd_enable_helper(
+ 		struct dpu_encoder_phys *phys_enc)
+ {
+ 	struct dpu_hw_ctl *ctl;
++	u32 mode_3d;
+ 
+ 	if (!phys_enc->hw_pp) {
+ 		DPU_ERROR("invalid arg(s), encoder %d\n", phys_enc != NULL);
+ 		return;
+ 	}
+ 
++	mode_3d = dpu_encoder_helper_get_3d_blend_mode(phys_enc);
++
+ 	dpu_encoder_helper_split_config(phys_enc, phys_enc->hw_intf->idx);
+ 
+ 	_dpu_encoder_phys_cmd_pingpong_config(phys_enc);
+ 
+ 	ctl = phys_enc->hw_ctl;
+ 	ctl->ops.update_pending_flush_intf(ctl, phys_enc->hw_intf->idx);
++	if (mode_3d && ctl->ops.update_pending_flush_merge_3d &&
++	    phys_enc->hw_pp->merge_3d)
++		ctl->ops.update_pending_flush_merge_3d(ctl, phys_enc->hw_pp->merge_3d->idx);
+ }
+ 
+ static void dpu_encoder_phys_cmd_enable(struct dpu_encoder_phys *phys_enc)

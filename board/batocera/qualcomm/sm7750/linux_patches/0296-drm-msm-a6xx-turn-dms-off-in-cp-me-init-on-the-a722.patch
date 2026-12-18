@@ -1,0 +1,22 @@
+From: sunshineinabox <aqemail@gmail.com>
+Subject: [PATCH] drm/msm/a6xx: turn dms off in cp_me_init on the a722
+
+The CP starts with DMS on. KGSL turns it off in CP_ME_INIT (ordinal mask
+bit 11) on every GPU without the DMS feature, and the A722 (gen7_17_0,
+no BV pipe) is one of them. Do the same here.
+
+---
+diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
+--- a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
++++ b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
+@@ -959,6 +959,10 @@
+ 
+ 	/* Enable the register init list with the spinlock */
+ 	mask |= BIT(8);
++
++	/* No DMS on the A722, which has no BV pipe: KGSL turns it off too */
++	if (adreno_is_a722(adreno_gpu))
++		mask |= BIT(11);
+ 
+ 	OUT_RING(ring, mask);
+ 

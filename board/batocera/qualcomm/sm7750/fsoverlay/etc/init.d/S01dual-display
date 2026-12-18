@@ -1,0 +1,42 @@
+#!/bin/sh
+
+case "$1" in
+  start)
+    V_BOARD_MODEL=$(cat /sys/firmware/devicetree/base/model 2>/dev/null | tr -d '\0' | sed -e s+"[^A-Za-z0-9]"+"_"+g)
+
+    case "$V_BOARD_MODEL" in
+      Retroid_Pocket_Duo|Retroid_Pocket_Duo_Lite_Plus) BOTTOM_PANEL=DSI-2 ;;
+    esac
+    # Keep the bottom panel off until the splash video takes it
+    if [ -n "$BOTTOM_PANEL" ]; then
+        for i in 1 2 3 4 5 6 7 8 9 10; do
+            STATUS=$(ls /sys/class/drm/card*-$BOTTOM_PANEL/status 2>/dev/null)
+            if [ -w "$STATUS" ]; then
+                echo "off" > "$STATUS"
+                touch /var/run/dual-display.off
+                sleep 0.1
+                # fbdev sized the console to the smaller panel, grow it back
+                python3 -c '
+import fcntl
+with open("/dev/fb0", "r+b") as f:
+    b = bytearray(160)
+    fcntl.ioctl(f, 0x4600, b)
+    b[0:8] = b[8:16]
+    fcntl.ioctl(f, 0x4601, b)
+' 2>/dev/null
+                exit 0
+            fi
+            sleep 0.2
+        done
+        echo "dual-display: $BOTTOM_PANEL status never appeared" >> /dev/kmsg
+    fi
+    ;;
+  stop|restart|status)
+    ;;
+  *)
+    echo "Usage: $0 {start|stop|restart|status}" >&2
+    exit 1
+    ;;
+esac
+
+exit 0

@@ -1,0 +1,21 @@
+From: Armada contributors <noreply@armadaos.dev>
+Subject: [PATCH] cpufreq: dt-platdev: blocklist Qualcomm Eliza
+
+retroforge: community, armada-os/armada 1b91794 1181. Eliza scales its CPUs through
+qcom-cpufreq-hw; keep cpufreq-dt from registering a second driver.
+---
+ drivers/cpufreq/cpufreq-dt-platdev.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/drivers/cpufreq/cpufreq-dt-platdev.c b/drivers/cpufreq/cpufreq-dt-platdev.c
+index def15e61e..e131f0e6a 100644
+--- a/drivers/cpufreq/cpufreq-dt-platdev.c
++++ b/drivers/cpufreq/cpufreq-dt-platdev.c
+@@ -155,6 +155,7 @@ static const struct of_device_id blocklist[] __initconst = {
+ 	{ .compatible = "nvidia,tegra234", },
+ 
+ 	{ .compatible = "qcom,apq8096", },
++	{ .compatible = "qcom,eliza", },
+ 	{ .compatible = "qcom,msm8909", },
+ 	{ .compatible = "qcom,msm8996", },
+ 	{ .compatible = "qcom,msm8998", },

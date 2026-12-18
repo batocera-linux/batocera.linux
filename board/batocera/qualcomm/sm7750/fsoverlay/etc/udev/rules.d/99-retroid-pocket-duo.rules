@@ -1,0 +1,16 @@
+# BTN_BACK makes udev classify the pad as a mouse
+SUBSYSTEM=="input", ATTRS{name}=="Retroid Pocket Duo Gamepad", MODE="0666", ENV{ID_INPUT_JOYSTICK}="1", ENV{ID_INPUT_MOUSE}="0"
+SUBSYSTEM=="input", ATTRS{name}=="Retroid Pocket Duo Lite Plus Gamepad", MODE="0666", ENV{ID_INPUT_JOYSTICK}="1", ENV{ID_INPUT_MOUSE}="0"
+SUBSYSTEM=="input", KERNEL=="event*", ACTION=="add", ATTRS{name}=="gpio-keys", ENV{ID_INPUT_JOYSTICK}="0"
+
+# Top screen (DSI-1)
+SUBSYSTEM=="input", KERNEL=="event*", \
+  ENV{ID_INPUT_TOUCHSCREEN}=="1", \
+  ATTRS{name}=="top_touchscreen", \
+  ENV{WL_OUTPUT}="DSI-1"
+
+# Bottom screen (DSI-2)
+SUBSYSTEM=="input", KERNEL=="event*", \
+  ENV{ID_INPUT_TOUCHSCREEN}=="1", \
+  ATTRS{name}=="bottom_touchscreen", \
+  ENV{WL_OUTPUT}="DSI-2"

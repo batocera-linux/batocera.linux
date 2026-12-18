@@ -1,0 +1,56 @@
+From: sunshineinabox <aqemail@gmail.com>
+Date: Sun, 6 Dec 2026 08:00:00 +0000
+Subject: [PATCH] drm/msm: wait for a previous flush only on CRTCs that were on
+
+msm_atomic_commit_tail() waits for the previous flush on every CRTC in
+the commit before the enables. A CRTC being switched on still has its
+encoder off at that point, so DPU logs "encoder is disabled", as the
+Retroid Pocket Duo's bottom panel did whenever gamescope turned it on.
+
+A CRTC that was off has no flush in flight, so only wait on the ones
+that were active.
+---
+ drivers/gpu/drm/msm/msm_atomic.c | 22 ++++++++++++++++++++--
+ 1 file changed, 20 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/gpu/drm/msm/msm_atomic.c b/drivers/gpu/drm/msm/msm_atomic.c
+--- a/drivers/gpu/drm/msm/msm_atomic.c
++++ b/drivers/gpu/drm/msm/msm_atomic.c
+@@ -181,6 +181,23 @@
+ 	return mask;
+ }
+ 
++/*
++ * CRTCs that were on before this commit, the only ones that can still have a
++ * flush in progress.
++ */
++static unsigned get_old_active_crtc_mask(struct drm_atomic_commit *state)
++{
++	struct drm_crtc_state *old_crtc_state;
++	struct drm_crtc *crtc;
++	unsigned i, mask = 0;
++
++	for_each_old_crtc_in_state(state, crtc, old_crtc_state, i)
++		if (old_crtc_state->active)
++			mask |= drm_crtc_mask(crtc);
++
++	return mask;
++}
++
+ int msm_atomic_check(struct drm_device *dev, struct drm_atomic_commit *state)
+ {
+ 	struct msm_drm_private *priv = dev->dev_private;
+@@ -210,11 +227,11 @@
+ 
+ 	/*
+ 	 * Ensure any previous (potentially async) commit has
+-	 * completed:
++	 * completed, on the CRTCs that were on for it:
+ 	 */
+ 	lock_crtcs(kms, crtc_mask);
+ 	trace_msm_atomic_wait_flush_start(crtc_mask);
+-	kms->funcs->wait_flush(kms, crtc_mask);
++	kms->funcs->wait_flush(kms, crtc_mask & get_old_active_crtc_mask(state));
+ 	trace_msm_atomic_wait_flush_finish(crtc_mask);
+ 
+ 	atomic_set(&kms->fault_snapshot_capture, 0);
