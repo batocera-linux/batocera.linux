@@ -4,7 +4,7 @@
 #
 ################################################################################
 
-PPSSPP_VERSION = v2.0
+PPSSPP_VERSION = v2.0.1
 PPSSPP_SITE = https://github.com/hrydgard/ppsspp.git
 PPSSPP_SITE_METHOD=git
 PPSSPP_GIT_SUBMODULES=YES
