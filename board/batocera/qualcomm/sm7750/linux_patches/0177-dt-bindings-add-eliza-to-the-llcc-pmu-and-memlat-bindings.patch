@@ -1,0 +1,42 @@
+From: sunshineinabox <aqemail@gmail.com>
+Date: Fri, 4 Dec 2026 16:00:00 +0000
+Subject: [PATCH] dt-bindings: Add Eliza to the LLCC PMU and memlat bindings
+
+Eliza has the same LLCC read-miss counters as SM8750 and runs memlat in
+the kernel too. Accept qcom,eliza-llcc-pmu with the SM8750 fallback, and
+qcom,eliza-memlat.
+---
+ Documentation/devicetree/bindings/perf/qcom,sm8750-llcc-pmu.yaml |    6 +++++-
+ Documentation/devicetree/bindings/soc/qcom/qcom,memlat.yaml      |    4 +++-
+ 2 files changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/Documentation/devicetree/bindings/perf/qcom,sm8750-llcc-pmu.yaml b/Documentation/devicetree/bindings/perf/qcom,sm8750-llcc-pmu.yaml
+--- a/Documentation/devicetree/bindings/perf/qcom,sm8750-llcc-pmu.yaml
++++ b/Documentation/devicetree/bindings/perf/qcom,sm8750-llcc-pmu.yaml
+@@ -15,7 +15,11 @@
+ 
+ properties:
+   compatible:
+-    const: qcom,sm8750-llcc-pmu
++    oneOf:
++      - const: qcom,sm8750-llcc-pmu
++      - items:
++          - const: qcom,eliza-llcc-pmu
++          - const: qcom,sm8750-llcc-pmu
+ 
+   reg:
+     maxItems: 1
+diff --git a/Documentation/devicetree/bindings/soc/qcom/qcom,memlat.yaml b/Documentation/devicetree/bindings/soc/qcom/qcom,memlat.yaml
+--- a/Documentation/devicetree/bindings/soc/qcom/qcom,memlat.yaml
++++ b/Documentation/devicetree/bindings/soc/qcom/qcom,memlat.yaml
+@@ -20,7 +20,9 @@
+ properties:
+   compatible:
+     items:
+-      - const: qcom,sm8750-memlat
++      - enum:
++          - qcom,eliza-memlat
++          - qcom,sm8750-memlat
+       - const: qcom,memlat
+ 
+   interconnects:

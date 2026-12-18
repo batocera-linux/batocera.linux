@@ -1,0 +1,26 @@
+From: sunshineinabox <aqemail@gmail.com>
+Subject: [PATCH] ASoC: qcom: common: map headset buttons as es8326 reports them
+
+The codec-detected headset jack used the WCD key map, where BTN_1 is
+voice command and BTN_2 volume up. The es8326 reports volume up on BTN_1
+and volume down on BTN_2, as its driver and Retroid's machine driver map
+them, so volume up opened voice command.
+---
+diff --git a/sound/soc/qcom/common.c b/sound/soc/qcom/common.c
+--- a/sound/soc/qcom/common.c
++++ b/sound/soc/qcom/common.c
+@@ -360,10 +360,11 @@ static int qcom_snd_headset_jack_init(struct snd_soc_c
+ 			return rval;
+ 		}
+ 
++		/* As the codec reports them: es8326 sends BTN_1/BTN_2 for volume up/down */
+ 		snd_jack_set_key(jack->jack, SND_JACK_BTN_0, KEY_MEDIA);
+-		snd_jack_set_key(jack->jack, SND_JACK_BTN_1, KEY_VOICECOMMAND);
+-		snd_jack_set_key(jack->jack, SND_JACK_BTN_2, KEY_VOLUMEUP);
+-		snd_jack_set_key(jack->jack, SND_JACK_BTN_3, KEY_VOLUMEDOWN);
++		snd_jack_set_key(jack->jack, SND_JACK_BTN_1, KEY_VOLUMEUP);
++		snd_jack_set_key(jack->jack, SND_JACK_BTN_2, KEY_VOLUMEDOWN);
++		snd_jack_set_key(jack->jack, SND_JACK_BTN_3, KEY_VOICECOMMAND);
+ 		*jack_setup = true;
+ 	}
+ 

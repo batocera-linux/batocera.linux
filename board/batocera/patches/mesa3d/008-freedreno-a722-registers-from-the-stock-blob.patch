@@ -1,0 +1,98 @@
+From 3e7ae38445688e7bb80928710de28f5cd42992e9 Mon Sep 17 00:00:00 2001
+From: sunshineinabox <aqemail@gmail.com>
+Date: Fri, 4 Dec 2026 04:21:33 -0800
+Subject: [PATCH] freedreno: A722 registers from the stock blob
+
+The A722 borrowed the A730's magic registers. The Retroid Pocket Duo's
+stock driver writes the A720's values, with its own UCHE_CACHE_WAYS, SP
+chicken bits, SP_UNKNOWN_AB01 and RB_CCU_DBG_ECO_CNTL, and leaves
+EOLM/EOGM and the TP UBWC flag hint off. Give the A722 its own list.
+
+Batocera: keep the TP UBWC flag hint on. With it off the texture unit
+misreads UBWC buffers another process rendered, so every Wayland client
+showed as block garbage on the Retroid Pocket Duo.
+---
+ src/freedreno/common/freedreno_devices.py | 57 ++++++++++++++++++++++-
+ 1 file changed, 55 insertions(+), 2 deletions(-)
+
+diff --git a/src/freedreno/common/freedreno_devices.py b/src/freedreno/common/freedreno_devices.py
+index 856047e74ba..eb9d6c359e7 100644
+--- a/src/freedreno/common/freedreno_devices.py
++++ b/src/freedreno/common/freedreno_devices.py
+@@ -1207,6 +1207,56 @@ a720_raw_magic_regs = [
+         [A6XXRegs.REG_A6XX_UCHE_UNKNOWN_0E12, 0x03200000],
+     ]
+ 
++# Adreno 722, as the stock driver on the Retroid Pocket Duo writes it: the A720
++# list with its own UCHE_CACHE_WAYS, SP chicken bits, SP_UNKNOWN_AB01 and
++# RB_CCU_DBG_ECO_CNTL.
++a722_raw_magic_regs = [
++        [A6XXRegs.REG_A6XX_UCHE_CACHE_WAYS, 0x00000000],
++        [A6XXRegs.REG_A6XX_TPL1_DBG_ECO_CNTL, 0x03000000],
++        [A6XXRegs.REG_A6XX_TPL1_DBG_ECO_CNTL1, 0x00000700],
++
++        [A6XXRegs.REG_A6XX_SP_CHICKEN_BITS, 0x00000400],
++        [A6XXRegs.REG_A7XX_SP_CHICKEN_BITS_1, 0x01400400],
++        [A6XXRegs.REG_A7XX_SP_CHICKEN_BITS_2, 0x00000010],
++        [A6XXRegs.REG_A7XX_SP_CHICKEN_BITS_3, 0x00000000],
++
++        [A6XXRegs.REG_A7XX_UCHE_UNKNOWN_0E10, 0x00000000],
++        [A6XXRegs.REG_A7XX_UCHE_UNKNOWN_0E11, 0x00000000],
++        [A6XXRegs.REG_A7XX_SP_HLSQ_DBG_ECO_CNTL, 0x00000000],
++        [A6XXRegs.REG_A6XX_SP_DBG_ECO_CNTL, 0x11000000],
++
++        [A6XXRegs.REG_A6XX_PC_MODE_CNTL, 0x00001f1f],
++        [A6XXRegs.REG_A6XX_PC_DBG_ECO_CNTL, 0x20100000],
++        [A6XXRegs.REG_A7XX_PC_UNKNOWN_9E24, 0x01fc7f00],
++
++        [A6XXRegs.REG_A7XX_VFD_DBG_ECO_CNTL, 0x00000000],
++        [A6XXRegs.REG_A7XX_SP_ISDB_CNTL, 0x00000000],
++        [A6XXRegs.REG_A7XX_SP_UNKNOWN_AE6A, 0x00000000],
++        [A6XXRegs.REG_A7XX_SP_HLSQ_TIMEOUT_THRESHOLD_DP, 0x00000080],
++        [A6XXRegs.REG_A7XX_SP_HLSQ_DBG_ECO_CNTL_1, 0x00000000],
++        [A6XXRegs.REG_A7XX_SP_HLSQ_MODE_CNTL, 0x00000000],
++
++        [A6XXRegs.REG_A7XX_SP_UNKNOWN_AB01, 0x00000000],
++        [A6XXRegs.REG_A7XX_SP_UNKNOWN_AB22, 0x00000000],
++        [A6XXRegs.REG_A7XX_SP_UNKNOWN_B310, 0x00000000],
++
++        [A6XXRegs.REG_A7XX_SP_UNKNOWN_0CE2,   0x00000000],
++        [A6XXRegs.REG_A7XX_SP_UNKNOWN_0CE2+1, 0x00000000],
++        [A6XXRegs.REG_A7XX_SP_UNKNOWN_0CE4,   0x00000000],
++        [A6XXRegs.REG_A7XX_SP_UNKNOWN_0CE4+1, 0x00000000],
++        [A6XXRegs.REG_A7XX_SP_UNKNOWN_0CE6,   0x00000000],
++        [A6XXRegs.REG_A7XX_SP_UNKNOWN_0CE6+1, 0x00000000],
++
++        [A6XXRegs.REG_A7XX_GRAS_ROTATION_CNTL, 0x00000000],
++        [A6XXRegs.REG_A6XX_GRAS_DBG_ECO_CNTL,  0x00000800],
++
++        [A6XXRegs.REG_A7XX_RB_UNKNOWN_8E79, 0x00000000],
++        [A6XXRegs.REG_A7XX_RB_LRZ_CNTL2, 0x00000000],
++        [A6XXRegs.REG_A7XX_RB_CCU_DBG_ECO_CNTL, 0x00080000],
++        [A6XXRegs.REG_A6XX_VPC_DBG_ECO_CNTL, 0x02000000],
++        [A6XXRegs.REG_A6XX_UCHE_UNKNOWN_0E12, 0x03200000],
++    ]
++
+ add_gpus([
+         GPUId(chip_id=0x07010000, name="FD710"), # KGSL, no speedbin data
+         GPUId(chip_id=0xffff07010000, name="FD710"), # Default no-speedbin fallback
+@@ -1250,7 +1300,9 @@ add_gpus([
+         GPUId(chip_id=0xffff43020100, name="Adreno (TM) 722"),
+     ], A6xxGPUInfo(
+         CHIP.A7XX,
+-        [a7xx_base, a7xx_gen1],
++        # The stock driver leaves EOLM/EOGM off.
++        [a7xx_base, a7xx_gen1,
++         GPUProps(has_eolm_eogm = False)],
+         num_ccu = 2,
+         tile_align_w = 64,
+         tile_align_h = 16,
+@@ -1260,7 +1312,7 @@ add_gpus([
+         cs_shared_mem_size = 32 * 1024,
+         wave_granularity = 2,
+         fibers_per_sp = 128 * 2 * 16,
+-        raw_magic_regs = a730_raw_magic_regs,
++        raw_magic_regs = a722_raw_magic_regs,
+     ))
+ 
+ add_gpus([

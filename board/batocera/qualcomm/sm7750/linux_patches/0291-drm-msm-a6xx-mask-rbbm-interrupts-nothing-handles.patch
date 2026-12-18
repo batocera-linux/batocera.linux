@@ -1,0 +1,56 @@
+From: Armada <no-reply@armadaos.dev>
+Subject: [PATCH] drm/msm/a6xx: mask RBBM interrupts that nothing handles
+
+retroforge: community, armada-os/armada 1b91794 1115. On the Duo a hung GPU re-raised
+GPC_ERROR as fast as it was cleared and froze the device, so an unhandled bit is masked
+the first time it fires.
+---
+ drivers/gpu/drm/msm/adreno/a6xx_gpu.c | 25 +++++++++++++++++++++++++
+ 1 file changed, 25 insertions(+)
+
+diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
+index bae2b8574..0015c75e6 100644
+--- a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
++++ b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
+@@ -1910,9 +1910,21 @@ static int irq_poll_fence(struct msm_gpu *gpu)
+ 	return 0;
+ }
+ 
++/* RBBM_INT_0 sources that a6xx_irq() acts on */
++#define A6XX_IRQ_HANDLED (A6XX_RBBM_INT_0_MASK_RBBM_HANG_DETECT | \
++			  A6XX_RBBM_INT_0_MASK_CP_AHB_ERROR | \
++			  A6XX_RBBM_INT_0_MASK_CP_HW_ERROR | \
++			  A6XX_RBBM_INT_0_MASK_RBBM_ATB_ASYNCFIFO_OVERFLOW | \
++			  A6XX_RBBM_INT_0_MASK_RBBM_ATB_BUS_OVERFLOW | \
++			  A6XX_RBBM_INT_0_MASK_UCHE_OOB_ACCESS | \
++			  A6XX_RBBM_INT_0_MASK_SWFUSEVIOLATION | \
++			  A6XX_RBBM_INT_0_MASK_CP_CACHE_FLUSH_TS | \
++			  A6XX_RBBM_INT_0_MASK_CP_SW)
++
+ static irqreturn_t a6xx_irq(struct msm_gpu *gpu)
+ {
+ 	struct msm_drm_private *priv = gpu->dev->dev_private;
++	u32 unhandled;
+ 
+ 	/* Set keepalive vote to avoid power collapse after RBBM_INT_0_STATUS is read */
+ 	a6xx_gpu_keepalive_vote(gpu, true);
+@@ -1924,6 +1936,19 @@ static irqreturn_t a6xx_irq(struct msm_gpu *gpu)
+ 
+ 	gpu_write(gpu, REG_A6XX_RBBM_INT_CLEAR_CMD, status);
+ 
++	/*
++	 * Nothing services these. On a hung GPU one can re-assert as fast as
++	 * it is cleared and pin a CPU in hardirq, so mask it until the next
++	 * hw_init (reset or resume) restores the full mask.
++	 */
++	unhandled = status & ~A6XX_IRQ_HANDLED;
++	if (unhandled) {
++		dev_warn_ratelimited(&gpu->pdev->dev,
++				     "RBBM | masking unhandled interrupt(s) 0x%08x\n",
++				     unhandled);
++		gpu_rmw(gpu, REG_A6XX_RBBM_INT_0_MASK, unhandled, 0);
++	}
++
+ 	if (priv->disable_err_irq) {
+ 		/* Turn off interrupts to avoid interrupt storm */
+ 		gpu_write(gpu, REG_A6XX_RBBM_INT_0_MASK, A6XX_RBBM_INT_0_MASK_CP_CACHE_FLUSH_TS);

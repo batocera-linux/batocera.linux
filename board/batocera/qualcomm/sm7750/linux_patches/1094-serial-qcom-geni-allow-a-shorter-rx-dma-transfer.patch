@@ -1,0 +1,78 @@
+From: Armada <armada@armada.dev>
+Subject: [PATCH] serial: qcom-geni: allow a shorter RX DMA transfer per port
+
+retroforge: community, armada-os/armada 1b91794 1303, reworked for 7.3. qcom,rx-dma-len sets
+a smaller RX DMA length on non-console ports, for the Duo's rsinput UART.
+---
+ drivers/tty/serial/qcom_geni_serial.c | 30 ++++++++++++++++++++++++++++--
+ 1 file changed, 28 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/tty/serial/qcom_geni_serial.c b/drivers/tty/serial/qcom_geni_serial.c
+index 120a68597..ac124d552 100644
+--- a/drivers/tty/serial/qcom_geni_serial.c
++++ b/drivers/tty/serial/qcom_geni_serial.c
+@@ -107,6 +107,7 @@
+ #define BYTES_PER_FIFO_WORD		4U
+ 
+ #define DMA_RX_BUF_SIZE		2048
++#define DMA_RX_LEN_MIN		4
+ 
+ static DEFINE_IDA(port_ida);
+ 
+@@ -143,6 +144,7 @@ struct qcom_geni_serial_port {
+ 	unsigned long poll_timeout_us;
+ 	unsigned long clk_rate;
+ 	void *rx_buf;
++	u32 rx_dma_len;
+ 	u32 loopback;
+ 	bool brk;
+ 
+@@ -1031,7 +1033,7 @@ static void qcom_geni_serial_start_rx_dma(struct uart_port *uport)
+ 
+ 	dma_sync_single_for_device(uport->dev->parent, port->rx_dma_addr,
+ 				   DMA_RX_BUF_SIZE, DMA_FROM_DEVICE);
+-	geni_se_rx_init_dma(&port->se, port->rx_dma_addr, DMA_RX_BUF_SIZE);
++	geni_se_rx_init_dma(&port->se, port->rx_dma_addr, port->rx_dma_len);
+ }
+ 
+ static void qcom_geni_serial_handle_rx_dma(struct uart_port *uport, bool drop)
+@@ -1071,7 +1073,7 @@ static void qcom_geni_serial_handle_rx_dma(struct uart_port *uport, bool drop)
+ 
+ 	dma_sync_single_for_device(uport->dev->parent, port->rx_dma_addr,
+ 				   DMA_RX_BUF_SIZE, DMA_FROM_DEVICE);
+-	geni_se_rx_init_dma(&port->se, port->rx_dma_addr, DMA_RX_BUF_SIZE);
++	geni_se_rx_init_dma(&port->se, port->rx_dma_addr, port->rx_dma_len);
+ }
+ 
+ static void qcom_geni_serial_start_rx(struct uart_port *uport)
+@@ -1992,6 +1994,30 @@ static int qcom_geni_serial_probe(struct platform_device *pdev)
+ 	if (of_property_read_bool(pdev->dev.of_node, "cts-rts-swap"))
+ 		port->cts_rts_swap = true;
+ 
++	/*
++	 * In SE DMA mode an RX transfer completes only when the buffer fills
++	 * or the line has been idle for STALE_TIMEOUT characters. A peer that
++	 * streams continuously never leaves that idle gap, so every byte waits
++	 * for a full buffer. Let such ports ask for a shorter transfer so data
++	 * reaches the tty layer promptly. The buffer allocation is unchanged.
++	 */
++	port->rx_dma_len = DMA_RX_BUF_SIZE;
++	if (!data->console &&
++	    !of_property_read_u32(pdev->dev.of_node, "qcom,rx-dma-len",
++				  &port->rx_dma_len)) {
++		if (port->rx_dma_len < DMA_RX_LEN_MIN ||
++		    port->rx_dma_len > DMA_RX_BUF_SIZE ||
++		    !IS_ALIGNED(port->rx_dma_len, 4)) {
++			dev_warn(&pdev->dev,
++				 "invalid qcom,rx-dma-len %u, using %u\n",
++				 port->rx_dma_len, DMA_RX_BUF_SIZE);
++			port->rx_dma_len = DMA_RX_BUF_SIZE;
++		} else {
++			dev_dbg(&pdev->dev, "RX DMA transfer length %u bytes\n",
++				port->rx_dma_len);
++		}
++	}
++
+ 	port->private_data.drv = drv;
+ 	uport->private_data = &port->private_data;
+ 	init_irq_work(&port->tx_kick, qcom_geni_serial_restart_tx);

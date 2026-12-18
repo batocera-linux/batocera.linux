@@ -1,0 +1,647 @@
+From: Teguh Sobirin <teguh@sobir.in>
+Subject: [PATCH] wifi: ath12k: prepare the core for platform MSI targets
+
+retroforge: community, Teguh Sobirin's RetroidPocket/linux (branch
+retroidpocket/v7.3), squashed, via armada-os/armada 1b91794 1140-1148
+(armada's backport to 7.2), ported to 7.3.5 by hand where 7.3 moved code
+(MULTI_MSI, the cfg_static_window op, hal shadow base also set for
+QCC2072, fixed firmware memory loading the BDF after host_cap).
+
+  be7f234a62cd (1140) move MSI state from ath12k_pci to ath12k_base
+  d1ef16ccc3d1 (1141) share the register window geometry with the core
+  f2c4631acf1e (1142) let the MSI CE/DP IRQ setup serve platform devices
+  7dae8198ef21 (1143) allow receive-only services in map_service_to_pipe
+  ca800f8cd0e2 (1144) keep the CE interrupt mask balanced across restarts
+  bdbf8cc0bb5a (1145) add an optional cfg_static_window hif op
+  7d9b6f268895 (1146) take the shadow register base from hw_params
+  444bb9b35290 (1147) support targets with fixed firmware memory
+  364880382bfa (1148) cap the shadow register configuration at 38 entries
+---
+ drivers/net/wireless/ath/ath12k/core.h      | 13 +++++
+ drivers/net/wireless/ath/ath12k/hif.h       |  9 ++++
+ drivers/net/wireless/ath/ath12k/hw.h        |  6 +++
+ drivers/net/wireless/ath/ath12k/mhi.c       |  4 +-
+ drivers/net/wireless/ath/ath12k/pci.c       | 76 +++++++++++++++--------------
+ drivers/net/wireless/ath/ath12k/pci.h       | 13 +++--
+ drivers/net/wireless/ath/ath12k/qmi.c       | 32 +++++++++---
+ drivers/net/wireless/ath/ath12k/qmi.h       |  3 ++
+ drivers/net/wireless/ath/ath12k/wifi7/hal.c |  6 +--
+ drivers/net/wireless/ath/ath12k/wifi7/hal.h |  4 +-
+ drivers/net/wireless/ath/ath12k/wifi7/hw.c  |  3 ++
+ drivers/net/wireless/ath/ath12k/wifi7/pci.c |  8 +--
+ 12 files changed, 121 insertions(+), 56 deletions(-)
+
+diff --git a/drivers/net/wireless/ath/ath12k/core.h b/drivers/net/wireless/ath/ath12k/core.h
+index b8fc068..f34de59 100644
+--- a/drivers/net/wireless/ath/ath12k/core.h
++++ b/drivers/net/wireless/ath/ath12k/core.h
+@@ -947,6 +947,9 @@ enum ath12k_device_family {
+ 	ATH12K_DEVICE_FAMILY_MAX,
+ };
+ 
++struct ath12k_msi_config;
++struct ath12k_pci_reg_base;
++
+ /* Master structure to hold the hw data which may be used in core module */
+ struct ath12k_base {
+ 	enum ath12k_hw_rev hw_rev;
+@@ -1024,6 +1027,16 @@ struct ath12k_base {
+ 	u32 wlan_init_status;
+ 	int irq_num[ATH12K_IRQ_NUM_MAX];
+ 	struct ath12k_ext_irq_grp ext_irq_grp[ATH12K_EXT_IRQ_GRP_NUM_MAX];
++
++	/* MSI state shared by the PCI and WCN7750 AHB transports */
++	const struct ath12k_msi_config *msi_config;
++	u32 msi_ep_base_data;
++	bool multi_msi_vectors;
++	unsigned long msi_irq_flags;
++
++	/* UMAC/CE window bases */
++	const struct ath12k_pci_reg_base *reg_base;
++
+ 	struct napi_struct *napi;
+ 	struct ath12k_wmi_target_cap_arg target_caps;
+ 	u32 ext_service_bitmap[WMI_SERVICE_EXT_BM_SIZE];
+diff --git a/drivers/net/wireless/ath/ath12k/hif.h b/drivers/net/wireless/ath/ath12k/hif.h
+index aecdb0c..afe3456 100644
+--- a/drivers/net/wireless/ath/ath12k/hif.h
++++ b/drivers/net/wireless/ath/ath12k/hif.h
+@@ -31,8 +31,17 @@ struct ath12k_hif_ops {
+ 	void (*ce_irq_disable)(struct ath12k_base *ab);
+ 	void (*get_ce_msi_idx)(struct ath12k_base *ab, u32 ce_id, u32 *msi_idx);
+ 	void (*coredump_download)(struct ath12k_base *ab);
++
++	/* Optional. Re-arm static windows once per bring-up (the target resets them). */
++	void (*cfg_static_window)(struct ath12k_base *ab);
+ };
+ 
++static inline void ath12k_hif_cfg_static_window(struct ath12k_base *ab)
++{
++	if (ab->hif.ops->cfg_static_window)
++		ab->hif.ops->cfg_static_window(ab);
++}
++
+ static inline int ath12k_hif_map_service_to_pipe(struct ath12k_base *ab, u16 service_id,
+ 						 u8 *ul_pipe, u8 *dl_pipe)
+ {
+diff --git a/drivers/net/wireless/ath/ath12k/hw.h b/drivers/net/wireless/ath/ath12k/hw.h
+index 35a9241..a77ddc9 100644
+--- a/drivers/net/wireless/ath/ath12k/hw.h
++++ b/drivers/net/wireless/ath/ath12k/hw.h
+@@ -198,6 +198,12 @@ struct ath12k_hw_params {
+ 	bool current_cc_support:1;
+ 	bool supports_cong_ctrl_max_msdus:1;
+ 
++	/* fixed MSA region: no request_mem/fw_mem_ready, host_cap -> BDF directly */
++	bool fixed_fw_mem:1;
++
++	/* 0x8fc on PCIe parts, 0x504 on WPSS-hosted WCN parts */
++	u32 hal_shadow_base_addr;
++
+ 	u32 num_tcl_banks;
+ 	u32 max_tx_ring;
+ 
+diff --git a/drivers/net/wireless/ath/ath12k/mhi.c b/drivers/net/wireless/ath/ath12k/mhi.c
+index ee87f00..8814780 100644
+--- a/drivers/net/wireless/ath/ath12k/mhi.c
++++ b/drivers/net/wireless/ath/ath12k/mhi.c
+@@ -86,7 +86,7 @@ static int ath12k_mhi_get_msi(struct ath12k_pci *ab_pci)
+ 
+ 	msi_data = base_vector;
+ 	for (i = 0; i < num_vectors; i++) {
+-		if (test_bit(ATH12K_PCI_FLAG_MULTI_MSI_VECTORS, &ab_pci->flags))
++		if (ab->multi_msi_vectors)
+ 			irq[i] = ath12k_pci_get_msi_irq(ab->dev,
+ 							msi_data++);
+ 		else
+@@ -248,7 +248,7 @@ int ath12k_mhi_register(struct ath12k_pci *ab_pci)
+ 		goto free_controller;
+ 	}
+ 
+-	if (!test_bit(ATH12K_PCI_FLAG_MULTI_MSI_VECTORS, &ab_pci->flags))
++	if (!ab->multi_msi_vectors)
+ 		mhi_ctrl->irq_flags = IRQF_SHARED | IRQF_NOBALANCING;
+ 
+ 	mhi_ctrl->iova_start = 0;
+diff --git a/drivers/net/wireless/ath/ath12k/pci.c b/drivers/net/wireless/ath/ath12k/pci.c
+index 0ea43c0..c771a5e 100644
+--- a/drivers/net/wireless/ath/ath12k/pci.c
++++ b/drivers/net/wireless/ath/ath12k/pci.c
+@@ -8,6 +8,7 @@
+ #include <linux/interrupt.h>
+ #include <linux/msi.h>
+ #include <linux/pci.h>
++#include <linux/platform_device.h>
+ #include <linux/time.h>
+ #include <linux/vmalloc.h>
+ 
+@@ -26,8 +27,8 @@
+ 
+ #define WINDOW_ENABLE_BIT		0x40000000
+ #define WINDOW_VALUE_MASK		GENMASK(24, 19)
+-#define WINDOW_START			0x80000
+-#define WINDOW_RANGE_MASK		GENMASK(18, 0)
++#define WINDOW_START			ATH12K_PCI_WINDOW_START
++#define WINDOW_RANGE_MASK		ATH12K_PCI_WINDOW_RANGE_MASK
+ #define WINDOW_STATIC_MASK		GENMASK(31, 6)
+ 
+ /* BAR0 + 4k is always accessible, and no
+@@ -341,7 +342,7 @@ static void ath12k_pci_free_ext_irq(struct ath12k_base *ab, int num_ext_irq_grp)
+ 	}
+ }
+ 
+-static void ath12k_pci_free_irq(struct ath12k_base *ab)
++void ath12k_pci_free_irq(struct ath12k_base *ab)
+ {
+ 	ath12k_pci_free_ce_irq(ab, ab->hw_params->ce_count);
+ 	ath12k_pci_free_ext_irq(ab, ATH12K_EXT_IRQ_GRP_NUM_MAX);
+@@ -349,13 +350,12 @@ static void ath12k_pci_free_irq(struct ath12k_base *ab)
+ 
+ static void ath12k_pci_ce_irq_enable(struct ath12k_base *ab, u16 ce_id)
+ {
+-	struct ath12k_pci *ab_pci = ath12k_pci_priv(ab);
+ 	u32 irq_idx;
+ 
+ 	/* In case of one MSI vector, we handle irq enable/disable in a
+ 	 * uniform way since we only have one irq
+ 	 */
+-	if (!test_bit(ATH12K_PCI_FLAG_MULTI_MSI_VECTORS, &ab_pci->flags))
++	if (!ab->multi_msi_vectors)
+ 		return;
+ 
+ 	irq_idx = ATH12K_PCI_IRQ_CE0_OFFSET + ce_id;
+@@ -364,13 +364,12 @@ static void ath12k_pci_ce_irq_enable(struct ath12k_base *ab, u16 ce_id)
+ 
+ static void ath12k_pci_ce_irq_disable(struct ath12k_base *ab, u16 ce_id)
+ {
+-	struct ath12k_pci *ab_pci = ath12k_pci_priv(ab);
+ 	u32 irq_idx;
+ 
+ 	/* In case of one MSI vector, we handle irq enable/disable in a
+ 	 * uniform way since we only have one irq
+ 	 */
+-	if (!test_bit(ATH12K_PCI_FLAG_MULTI_MSI_VECTORS, &ab_pci->flags))
++	if (!ab->multi_msi_vectors)
+ 		return;
+ 
+ 	irq_idx = ATH12K_PCI_IRQ_CE0_OFFSET + ce_id;
+@@ -381,7 +380,9 @@ static void ath12k_pci_ce_irqs_disable(struct ath12k_base *ab)
+ {
+ 	int i;
+ 
+-	clear_bit(ATH12K_FLAG_CE_IRQ_ENABLED, &ab->dev_flags);
++	/* Idempotent: disable_irq_nosync() nests. */
++	if (!test_and_clear_bit(ATH12K_FLAG_CE_IRQ_ENABLED, &ab->dev_flags))
++		return;
+ 
+ 	for (i = 0; i < ab->hw_params->ce_count; i++) {
+ 		if (ath12k_ce_get_attr_flags(ab, i) & CE_ATTR_DIS_INTR)
+@@ -435,13 +436,12 @@ static irqreturn_t ath12k_pci_ce_interrupt_handler(int irq, void *arg)
+ 
+ static void ath12k_pci_ext_grp_disable(struct ath12k_ext_irq_grp *irq_grp)
+ {
+-	struct ath12k_pci *ab_pci = ath12k_pci_priv(irq_grp->ab);
+ 	int i;
+ 
+ 	/* In case of one MSI vector, we handle irq enable/disable
+ 	 * in a uniform way since we only have one irq
+ 	 */
+-	if (!test_bit(ATH12K_PCI_FLAG_MULTI_MSI_VECTORS, &ab_pci->flags))
++	if (!irq_grp->ab->multi_msi_vectors)
+ 		return;
+ 
+ 	for (i = 0; i < irq_grp->num_irq; i++)
+@@ -470,13 +470,12 @@ static void __ath12k_pci_ext_irq_disable(struct ath12k_base *ab)
+ 
+ static void ath12k_pci_ext_grp_enable(struct ath12k_ext_irq_grp *irq_grp)
+ {
+-	struct ath12k_pci *ab_pci = ath12k_pci_priv(irq_grp->ab);
+ 	int i;
+ 
+ 	/* In case of one MSI vector, we handle irq enable/disable in a
+ 	 * uniform way since we only have one irq
+ 	 */
+-	if (!test_bit(ATH12K_PCI_FLAG_MULTI_MSI_VECTORS, &ab_pci->flags))
++	if (!irq_grp->ab->multi_msi_vectors)
+ 		return;
+ 
+ 	for (i = 0; i < irq_grp->num_irq; i++)
+@@ -544,7 +543,6 @@ static irqreturn_t ath12k_pci_ext_interrupt_handler(int irq, void *arg)
+ 
+ static int ath12k_pci_ext_irq_config(struct ath12k_base *ab)
+ {
+-	struct ath12k_pci *ab_pci = ath12k_pci_priv(ab);
+ 	int i, j, n, ret, num_vectors = 0;
+ 	u32 user_base_data = 0, base_vector = 0, base_idx;
+ 	struct ath12k_ext_irq_grp *irq_grp;
+@@ -605,7 +603,7 @@ static int ath12k_pci_ext_irq_config(struct ath12k_base *ab)
+ 
+ 			irq_set_status_flags(irq, IRQ_DISABLE_UNLAZY);
+ 			ret = request_irq(irq, ath12k_pci_ext_interrupt_handler,
+-					  ab_pci->irq_flags,
++					  ab->msi_irq_flags,
+ 					  "DP_EXT_IRQ", irq_grp);
+ 			if (ret) {
+ 				ath12k_err(ab, "failed request irq %d: %d\n",
+@@ -634,15 +632,14 @@ static int ath12k_pci_ext_irq_config(struct ath12k_base *ab)
+ static int ath12k_pci_set_irq_affinity_hint(struct ath12k_pci *ab_pci,
+ 					    const struct cpumask *m)
+ {
+-	if (test_bit(ATH12K_PCI_FLAG_MULTI_MSI_VECTORS, &ab_pci->flags))
++	if (ab_pci->ab->multi_msi_vectors)
+ 		return 0;
+ 
+ 	return irq_set_affinity_and_hint(ab_pci->pdev->irq, m);
+ }
+ 
+-static int ath12k_pci_config_irq(struct ath12k_base *ab)
++int ath12k_pci_config_irq(struct ath12k_base *ab)
+ {
+-	struct ath12k_pci *ab_pci = ath12k_pci_priv(ab);
+ 	struct ath12k_ce_pipe *ce_pipe;
+ 	u32 msi_data_start;
+ 	u32 msi_data_count, msi_data_idx;
+@@ -671,7 +668,7 @@ static int ath12k_pci_config_irq(struct ath12k_base *ab)
+ 		INIT_WORK(&ce_pipe->intr_wq, ath12k_pci_ce_workqueue);
+ 
+ 		ret = request_irq(irq, ath12k_pci_ce_interrupt_handler,
+-				  ab_pci->irq_flags, irq_name[irq_idx],
++				  ab->msi_irq_flags, irq_name[irq_idx],
+ 				  ce_pipe);
+ 		if (ret) {
+ 			ath12k_err(ab, "failed to request irq %d: %d\n",
+@@ -759,7 +756,7 @@ static void ath12k_pci_msi_disable(struct ath12k_pci *ab_pci)
+ static int ath12k_pci_msi_alloc(struct ath12k_pci *ab_pci)
+ {
+ 	struct ath12k_base *ab = ab_pci->ab;
+-	const struct ath12k_msi_config *msi_config = ab_pci->msi_config;
++	const struct ath12k_msi_config *msi_config = ab->msi_config;
+ 	struct msi_desc *msi_desc;
+ 	int num_vectors;
+ 	int ret;
+@@ -770,8 +767,8 @@ static int ath12k_pci_msi_alloc(struct ath12k_pci *ab_pci)
+ 					    PCI_IRQ_MSI);
+ 
+ 	if (num_vectors == msi_config->total_vectors) {
+-		set_bit(ATH12K_PCI_FLAG_MULTI_MSI_VECTORS, &ab_pci->flags);
+-		ab_pci->irq_flags = IRQF_SHARED;
++		ab->multi_msi_vectors = true;
++		ab->msi_irq_flags = IRQF_SHARED;
+ 	} else {
+ 		num_vectors = pci_alloc_irq_vectors(ab_pci->pdev,
+ 						    1,
+@@ -781,9 +778,9 @@ static int ath12k_pci_msi_alloc(struct ath12k_pci *ab_pci)
+ 			ret = -EINVAL;
+ 			goto reset_msi_config;
+ 		}
+-		clear_bit(ATH12K_PCI_FLAG_MULTI_MSI_VECTORS, &ab_pci->flags);
+-		ab_pci->msi_config = &msi_config_one_msi;
+-		ab_pci->irq_flags = IRQF_SHARED | IRQF_NOBALANCING;
++		ab->multi_msi_vectors = false;
++		ab->msi_config = &msi_config_one_msi;
++		ab->msi_irq_flags = IRQF_SHARED | IRQF_NOBALANCING;
+ 		ath12k_dbg(ab, ATH12K_DBG_PCI, "request MSI one vector\n");
+ 	}
+ 
+@@ -798,11 +795,11 @@ static int ath12k_pci_msi_alloc(struct ath12k_pci *ab_pci)
+ 		goto free_msi_vector;
+ 	}
+ 
+-	ab_pci->msi_ep_base_data = msi_desc->msg.data;
++	ab->msi_ep_base_data = msi_desc->msg.data;
+ 	if (msi_desc->pci.msi_attrib.is_64)
+ 		set_bit(ATH12K_PCI_FLAG_IS_MSI_64, &ab_pci->flags);
+ 
+-	ath12k_dbg(ab, ATH12K_DBG_PCI, "msi base data is %d\n", ab_pci->msi_ep_base_data);
++	ath12k_dbg(ab, ATH12K_DBG_PCI, "msi base data is %d\n", ab->msi_ep_base_data);
+ 
+ 	return 0;
+ 
+@@ -829,10 +826,10 @@ static int ath12k_pci_config_msi_data(struct ath12k_pci *ab_pci)
+ 		return -EINVAL;
+ 	}
+ 
+-	ab_pci->msi_ep_base_data = msi_desc->msg.data;
++	ab_pci->ab->msi_ep_base_data = msi_desc->msg.data;
+ 
+ 	ath12k_dbg(ab_pci->ab, ATH12K_DBG_PCI, "pci after request_irq msi_ep_base_data %d\n",
+-		   ab_pci->msi_ep_base_data);
++		   ab_pci->ab->msi_ep_base_data);
+ 
+ 	return 0;
+ }
+@@ -965,7 +962,9 @@ static void ath12k_pci_cancel_workqueue(struct ath12k_base *ab)
+ 		if (ath12k_ce_get_attr_flags(ab, i) & CE_ATTR_DIS_INTR)
+ 			continue;
+ 
+-		cancel_work_sync(&ce_pipe->intr_wq);
++		/* the pending work owns the handler's enable_irq() */
++		if (cancel_work_sync(&ce_pipe->intr_wq))
++			enable_irq(ab->irq_num[ATH12K_PCI_IRQ_CE0_OFFSET + i]);
+ 	}
+ }
+ 
+@@ -1013,7 +1012,10 @@ int ath12k_pci_map_service_to_pipe(struct ath12k_base *ab, u16 service_id,
+ 		}
+ 	}
+ 
+-	if (WARN_ON(!ul_set || !dl_set))
++	/* receive-only service (WMI_CONTROL_DIAG) */
++	if (dl_set && !ul_set)
++		*ul_pipe = *dl_pipe;
++	else if (WARN_ON(!ul_set || !dl_set))
+ 		return -ENOENT;
+ 
+ 	return 0;
+@@ -1021,24 +1023,25 @@ int ath12k_pci_map_service_to_pipe(struct ath12k_base *ab, u16 service_id,
+ 
+ int ath12k_pci_get_msi_irq(struct device *dev, unsigned int vector)
+ {
+-	struct pci_dev *pci_dev = to_pci_dev(dev);
++	if (dev_is_pci(dev))
++		return pci_irq_vector(to_pci_dev(dev), vector);
+ 
+-	return pci_irq_vector(pci_dev, vector);
++	/* WCN7750: GIC SPI block in the DT "interrupts" property */
++	return platform_get_irq(to_platform_device(dev), vector);
+ }
+ 
+ int ath12k_pci_get_user_msi_assignment(struct ath12k_base *ab, char *user_name,
+ 				       int *num_vectors, u32 *user_base_data,
+ 				       u32 *base_vector)
+ {
+-	struct ath12k_pci *ab_pci = ath12k_pci_priv(ab);
+-	const struct ath12k_msi_config *msi_config = ab_pci->msi_config;
++	const struct ath12k_msi_config *msi_config = ab->msi_config;
+ 	int idx;
+ 
+ 	for (idx = 0; idx < msi_config->total_users; idx++) {
+ 		if (strcmp(user_name, msi_config->users[idx].name) == 0) {
+ 			*num_vectors = msi_config->users[idx].num_vectors;
+ 			*base_vector =  msi_config->users[idx].base_vector;
+-			*user_base_data = *base_vector + ab_pci->msi_ep_base_data;
++			*user_base_data = *base_vector + ab->msi_ep_base_data;
+ 
+ 			ath12k_dbg(ab, ATH12K_DBG_PCI,
+ 				   "Assign MSI to user: %s, num_vectors: %d, user_base_data: %u, base_vector: %u\n",
+@@ -1160,7 +1163,7 @@ int ath12k_pci_start(struct ath12k_base *ab)
+ 
+ 	set_bit(ATH12K_PCI_FLAG_INIT_DONE, &ab_pci->flags);
+ 
+-	if (test_bit(ATH12K_PCI_FLAG_MULTI_MSI_VECTORS, &ab_pci->flags))
++	if (ab->multi_msi_vectors)
+ 		ath12k_pci_aspm_restore(ab_pci);
+ 	else
+ 		ath12k_info(ab, "leaving PCI ASPM disabled to avoid MHI M2 problems\n");
+@@ -1592,6 +1595,7 @@ static int ath12k_pci_probe(struct pci_dev *pdev,
+ 
+ 	ab_pci->device_family_ops = &ath12k_pci_family_drivers[device_id]->ops;
+ 	ab_pci->reg_base = ath12k_pci_family_drivers[device_id]->reg_base;
++	ab->reg_base = ab_pci->reg_base;
+ 
+ 	/* Call device specific probe. This is the callback that can
+ 	 * be used to override any ops in future
+diff --git a/drivers/net/wireless/ath/ath12k/pci.h b/drivers/net/wireless/ath/ath12k/pci.h
+index bd425bf..f58da2e 100644
+--- a/drivers/net/wireless/ath/ath12k/pci.h
++++ b/drivers/net/wireless/ath/ath12k/pci.h
+@@ -92,7 +92,6 @@ enum ath12k_pci_flags {
+ 	ATH12K_PCI_FLAG_INIT_DONE,
+ 	ATH12K_PCI_FLAG_IS_MSI_64,
+ 	ATH12K_PCI_ASPM_RESTORE,
+-	ATH12K_PCI_FLAG_MULTI_MSI_VECTORS,
+ 	ATH12K_PCI_FLAG_POWERED_UP,
+ };
+ 
+@@ -107,6 +106,10 @@ struct ath12k_pci_device_family_ops {
+ 	void (*arch_deinit)(struct ath12k_base *ab);
+ };
+ 
++/* shared with the WCN7750 AHB transport */
++#define ATH12K_PCI_WINDOW_START		0x80000
++#define ATH12K_PCI_WINDOW_RANGE_MASK	GENMASK(18, 0)
++
+ struct ath12k_pci_reg_base {
+ 	u32 umac_base;
+ 	u32 ce_reg_base;
+@@ -117,9 +120,7 @@ struct ath12k_pci {
+ 	struct ath12k_base *ab;
+ 	u16 dev_id;
+ 	char amss_path[100];
+-	u32 msi_ep_base_data;
+ 	struct mhi_controller *mhi_ctrl;
+-	const struct ath12k_msi_config *msi_config;
+ 	unsigned long mhi_state;
+ 	enum mhi_callback mhi_pre_cb;
+ 	u32 register_window;
+@@ -130,7 +131,6 @@ struct ath12k_pci {
+ 	/* enum ath12k_pci_flags */
+ 	unsigned long flags;
+ 	u16 link_ctl;
+-	unsigned long irq_flags;
+ 	const struct ath12k_pci_ops *pci_ops;
+ 	u32 qmi_instance;
+ 	u64 dma_mask;
+@@ -175,6 +175,11 @@ void ath12k_pci_stop(struct ath12k_base *ab);
+ int ath12k_pci_start(struct ath12k_base *ab);
+ int ath12k_pci_power_up(struct ath12k_base *ab);
+ void ath12k_pci_power_down(struct ath12k_base *ab, bool is_suspend);
++
++/* Shared CE/MSI IRQ setup, reused by the WCN7750 AHB (WPSS) transport. */
++int ath12k_pci_config_irq(struct ath12k_base *ab);
++void ath12k_pci_free_irq(struct ath12k_base *ab);
++
+ int ath12k_pci_register_driver(const enum ath12k_device_family device_id,
+ 			       struct ath12k_pci_driver *driver);
+ void ath12k_pci_unregister_driver(const enum ath12k_device_family device_id);
+diff --git a/drivers/net/wireless/ath/ath12k/qmi.c b/drivers/net/wireless/ath/ath12k/qmi.c
+index 8c7c193..0dd7cc2 100644
+--- a/drivers/net/wireless/ath/ath12k/qmi.c
++++ b/drivers/net/wireless/ath/ath12k/qmi.c
+@@ -2517,10 +2517,17 @@ static int ath12k_qmi_fw_ind_register_send(struct ath12k_base *ab)
+ 	req->client_id = QMI_WLANFW_CLIENT_ID;
+ 	req->fw_ready_enable_valid = 1;
+ 	req->fw_ready_enable = 1;
+-	req->request_mem_enable_valid = 1;
+-	req->request_mem_enable = 1;
+-	req->fw_mem_ready_enable_valid = 1;
+-	req->fw_mem_ready_enable = 1;
++
++	/* Fixed-MSA targets must not be asked for request_mem/fw_mem_ready
++	 * (ath11k WCN6750).
++	 */
++	if (!ab->hw_params->fixed_fw_mem) {
++		req->request_mem_enable_valid = 1;
++		req->request_mem_enable = 1;
++		req->fw_mem_ready_enable_valid = 1;
++		req->fw_mem_ready_enable = 1;
++	}
++
+ 	req->cal_done_enable_valid = 1;
+ 	req->cal_done_enable = 1;
+ 	req->fw_init_done_enable_valid = 1;
+@@ -3728,7 +3735,7 @@ static int ath12k_qmi_wlanfw_wlan_cfg_send(struct ath12k_base *ab)
+ 		req->shadow_reg_v3_valid = 1;
+ 		req->shadow_reg_v3_len = min_t(u32,
+ 					       ab->qmi.ce_cfg.shadow_reg_v3_len,
+-					       QMI_WLANFW_MAX_NUM_SHADOW_REG_V3_V01);
++					       ATH12K_QMI_MAX_USABLE_SHADOW_REG_V3);
+ 		memcpy(&req->shadow_reg_v3, ab->qmi.ce_cfg.shadow_reg_v3,
+ 		       sizeof(u32) * req->shadow_reg_v3_len);
+ 	} else {
+@@ -3939,7 +3946,11 @@ int ath12k_qmi_event_server_arrive(struct ath12k_qmi *qmi)
+ 	struct ath12k_hw_group *ag = ab->ag;
+ 	int ret;
+ 
+-	ath12k_qmi_phy_cap_send(ab);
++	/* Not sent by ath11k WCN6750 nor icnss2; the firmware predates it. */
++	if (ab->hw_params->fixed_fw_mem)
++		ab->qmi.num_radios = ab->hw_params->def_num_link;
++	else
++		ath12k_qmi_phy_cap_send(ab);
+ 
+ 	ret = ath12k_qmi_fw_ind_register_send(ab);
+ 	if (ret < 0) {
+@@ -4189,6 +4200,15 @@ static int ath12k_qmi_event_host_cap(struct ath12k_qmi *qmi)
+ 		return ret;
+ 	}
+ 
++	/* no memory request round trip; go straight to BDF (ath11k WCN6750) */
++	if (ab->hw_params->fixed_fw_mem) {
++		ret = ath12k_qmi_event_load_bdf(qmi);
++		if (ret < 0) {
++			ath12k_warn(ab, "qmi failed to download BDF: %d\n", ret);
++			return ret;
++		}
++	}
++
+ 	return ret;
+ }
+ 
+diff --git a/drivers/net/wireless/ath/ath12k/qmi.h b/drivers/net/wireless/ath/ath12k/qmi.h
+index 614e4fe..fe9deab 100644
+--- a/drivers/net/wireless/ath/ath12k/qmi.h
++++ b/drivers/net/wireless/ath/ath12k/qmi.h
+@@ -569,6 +569,9 @@ struct qmi_wlanfw_aux_uc_info_resp_msg_v01 {
+ #define QMI_WLANFW_MAX_NUM_SHADOW_REG_V01		24
+ #define QMI_WLANFW_MAX_NUM_SHADOW_REG_V3_V01		60
+ 
++/* the firmware reserves 2 of its 40 shadow registers */
++#define ATH12K_QMI_MAX_USABLE_SHADOW_REG_V3		38
++
+ struct qmi_wlanfw_wlan_mode_req_msg_v01 {
+ 	u32 mode;
+ 	u8 hw_debug_valid;
+diff --git a/drivers/net/wireless/ath/ath12k/wifi7/hal.c b/drivers/net/wireless/ath/ath12k/wifi7/hal.c
+index 744ac7b..a161c04 100644
+--- a/drivers/net/wireless/ath/ath12k/wifi7/hal.c
++++ b/drivers/net/wireless/ath/ath12k/wifi7/hal.c
+@@ -398,10 +398,10 @@ void ath12k_wifi7_hal_srng_update_hp_tp_addr(struct ath12k_base *ab,
+ 	srng = &hal->srng_list[ring_id];
+ 
+ 	if (srng_config->ring_dir == HAL_SRNG_DIR_DST)
+-		srng->u.dst_ring.tp_addr = (u32 *)(HAL_SHADOW_REG(shadow_cfg_idx) +
++		srng->u.dst_ring.tp_addr = (u32 *)(HAL_SHADOW_REG(ab, shadow_cfg_idx) +
+ 						   (unsigned long)ab->mem);
+ 	else
+-		srng->u.src_ring.hp_addr = (u32 *)(HAL_SHADOW_REG(shadow_cfg_idx) +
++		srng->u.src_ring.hp_addr = (u32 *)(HAL_SHADOW_REG(ab, shadow_cfg_idx) +
+ 						   (unsigned long)ab->mem);
+ }
+ 
+@@ -450,7 +450,7 @@ int ath12k_wifi7_hal_srng_update_shadow_config(struct ath12k_base *ab,
+ 	ath12k_dbg(ab, ATH12K_DBG_HAL,
+ 		   "target_reg %x, shadow reg 0x%x shadow_idx 0x%x, ring_type %d, ring num %d",
+ 		  target_reg,
+-		  HAL_SHADOW_REG(shadow_cfg_idx),
++		  HAL_SHADOW_REG(ab, shadow_cfg_idx),
+ 		  shadow_cfg_idx,
+ 		  ring_type, ring_num);
+ 
+diff --git a/drivers/net/wireless/ath/ath12k/wifi7/hal.h b/drivers/net/wireless/ath/ath12k/wifi7/hal.h
+index 3d93861..cc93e1b 100644
+--- a/drivers/net/wireless/ath/ath12k/wifi7/hal.h
++++ b/drivers/net/wireless/ath/ath12k/wifi7/hal.h
+@@ -16,11 +16,13 @@
+ 
+ /* calculate the register address from bar0 of shadow register x */
+ #define HAL_SHADOW_BASE_ADDR			0x000008fc
++#define HAL_SHADOW_BASE_ADDR_WCN7750		0x00000504
+ #define HAL_SHADOW_NUM_REGS			40
+ #define HAL_HP_OFFSET_IN_REG_START		1
+ #define HAL_OFFSET_FROM_HP_TO_TP		4
+ 
+-#define HAL_SHADOW_REG(x) (HAL_SHADOW_BASE_ADDR + (4 * (x)))
++#define HAL_SHADOW_REG(ab, x) \
++	((ab)->hw_params->hal_shadow_base_addr + (4 * (x)))
+ #define HAL_REO_QDESC_MAX_PEERID		8191
+ 
+ /* WCSS Relative address */
+diff --git a/drivers/net/wireless/ath/ath12k/wifi7/hw.c b/drivers/net/wireless/ath/ath12k/wifi7/hw.c
+index ad85dd8..197e5b2 100644
+--- a/drivers/net/wireless/ath/ath12k/wifi7/hw.c
++++ b/drivers/net/wireless/ath/ath12k/wifi7/hw.c
+@@ -494,6 +494,7 @@ static const struct ath12k_hw_params ath12k_wifi7_hw_params[] = {
+ 		.tcl_ring_retry = false,
+ 		.reoq_lut_support = false,
+ 		.supports_shadow_regs = true,
++		.hal_shadow_base_addr = HAL_SHADOW_BASE_ADDR,
+ 
+ 		.num_tcl_banks = 7,
+ 		.max_tx_ring = 3,
+@@ -760,6 +761,7 @@ static const struct ath12k_hw_params ath12k_wifi7_hw_params[] = {
+ 		.tcl_ring_retry = false,
+ 		.reoq_lut_support = false,
+ 		.supports_shadow_regs = true,
++		.hal_shadow_base_addr = HAL_SHADOW_BASE_ADDR,
+ 
+ 		.num_tcl_banks = 7,
+ 		.max_tx_ring = 3,
+@@ -848,6 +850,7 @@ static const struct ath12k_hw_params ath12k_wifi7_hw_params[] = {
+ 		.tcl_ring_retry = false,
+ 		.reoq_lut_support = false,
+ 		.supports_shadow_regs = true,
++		.hal_shadow_base_addr = HAL_SHADOW_BASE_ADDR,
+ 
+ 		.num_tcl_banks = 7,
+ 		.max_tx_ring = 3,
+diff --git a/drivers/net/wireless/ath/ath12k/wifi7/pci.c b/drivers/net/wireless/ath/ath12k/wifi7/pci.c
+index 893474d..39703d2 100644
+--- a/drivers/net/wireless/ath/ath12k/wifi7/pci.c
++++ b/drivers/net/wireless/ath/ath12k/wifi7/pci.c
+@@ -108,7 +108,7 @@ static int ath12k_wifi7_pci_probe(struct pci_dev *pdev,
+ 
+ 	switch (pci_dev->device) {
+ 	case QCN9274_DEVICE_ID:
+-		ab_pci->msi_config = &ath12k_wifi7_msi_config[0];
++		ab->msi_config = &ath12k_wifi7_msi_config[0];
+ 		ab->static_window_map = true;
+ 		ab_pci->pci_ops = &ath12k_wifi7_pci_ops_qcn9274;
+ 		/*
+@@ -135,7 +135,7 @@ static int ath12k_wifi7_pci_probe(struct pci_dev *pdev,
+ 		break;
+ 	case WCN7850_DEVICE_ID:
+ 		ab->id.bdf_search = ATH12K_BDF_SEARCH_BUS_AND_BOARD;
+-		ab_pci->msi_config = &ath12k_wifi7_msi_config[0];
++		ab->msi_config = &ath12k_wifi7_msi_config[0];
+ 		ab->static_window_map = false;
+ 		ab_pci->pci_ops = &ath12k_wifi7_pci_ops_wcn7850;
+ 		/*
+@@ -159,7 +159,7 @@ static int ath12k_wifi7_pci_probe(struct pci_dev *pdev,
+ 		break;
+ 	case WCN7860_DEVICE_ID:
+ 		ab->id.bdf_search = ATH12K_BDF_SEARCH_BUS_AND_BOARD;
+-		ab_pci->msi_config = &ath12k_wifi7_msi_config[0];
++		ab->msi_config = &ath12k_wifi7_msi_config[0];
+ 		ab->static_window_map = false;
+ 		ab_pci->pci_ops = &ath12k_wifi7_pci_ops_wcn7850;
+ 		ab_pci->window_reg_addr = WINDOW_REG_ADDRESS_QCC2072;
+@@ -179,7 +179,7 @@ static int ath12k_wifi7_pci_probe(struct pci_dev *pdev,
+ 		break;
+ 	case QCC2072_DEVICE_ID:
+ 		ab->id.bdf_search = ATH12K_BDF_SEARCH_BUS_AND_BOARD;
+-		ab_pci->msi_config = &ath12k_wifi7_msi_config[0];
++		ab->msi_config = &ath12k_wifi7_msi_config[0];
+ 		ab->static_window_map = false;
+ 		ab_pci->pci_ops = &ath12k_wifi7_pci_ops_wcn7850;
+ 		ab_pci->window_reg_addr = WINDOW_REG_ADDRESS_QCC2072;

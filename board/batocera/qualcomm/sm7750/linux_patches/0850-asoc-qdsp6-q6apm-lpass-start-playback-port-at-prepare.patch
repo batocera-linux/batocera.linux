@@ -1,0 +1,47 @@
+From: Nova-Deck <novadeck@localhost>
+Date: Wed, 29 Jul 2026 00:00:00 +0000
+Subject: [PATCH] ASoC: qdsp6: q6apm-lpass-dais: start playback port at prepare
+
+Port start moved out of .prepare and into .trigger, so the MI2S bit clock
+now only comes up after the codec DAPM widgets have powered on. The aw88166
+speaker amps on the AYN SM8550 boards and the Anbernic RG 55G1 (Senary
+MI2S) validate their PLL against BCLK at DAPM PRE_PMU, i.e. before the PCM
+trigger fires. With no clock present the PLL never locks: the amps stay
+silent and each attempt retries and spams the log, which also stretches the
+audio bring-up at boot.
+
+Start the playback port back in .prepare so BCLK is running before PRE_PMU.
+The !is_port_started guard in the trigger then no-ops, and the capture path
+is untouched.
+---
+ sound/soc/qcom/qdsp6/q6apm-lpass-dais.c | 19 +++++++++++++++++++
+ 1 file changed, 19 insertions(+)
+
+--- a/sound/soc/qcom/qdsp6/q6apm-lpass-dais.c
++++ b/sound/soc/qcom/qdsp6/q6apm-lpass-dais.c
+@@ -224,6 +224,25 @@
+ 		dev_err(dai->dev, "Failed to prepare Graph %d\n", rc);
+ 		goto err;
+ 	}
++
++	/*
++	 * aw88166 checks its PLL against BCLK at DAPM PRE_PMU, before the
++	 * PCM trigger; start the port here so BCLK is up in time. The
++	 * trigger's !is_port_started guard then no-ops. Playback MI2S only:
++	 * the amps needing it sit on MI2S, and the early start must not
++	 * change prepare/trigger ordering for unrelated LPASS DAIs.
++	 */
++	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK &&
++	    ((dai->id >= PRIMARY_MI2S_RX && dai->id <= QUATERNARY_MI2S_TX) ||
++	     (dai->id >= QUINARY_MI2S_RX && dai->id <= QUINARY_MI2S_TX) ||
++	     (dai->id >= SENARY_MI2S_RX && dai->id <= SENARY_MI2S_TX))) {
++		rc = q6apm_graph_start(dai_data->graph[dai->id]);
++		if (rc < 0) {
++			dev_err(dai->dev, "Failed to start APM port %d\n", dai->id);
++			goto err;
++		}
++		dai_data->is_port_started[dai->id] = true;
++	}
+ 	return 0;
+ err:
+ 	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {

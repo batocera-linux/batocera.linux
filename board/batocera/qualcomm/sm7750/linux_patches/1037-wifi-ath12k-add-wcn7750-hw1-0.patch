@@ -1,0 +1,556 @@
+From: Teguh Sobirin <teguh@sobir.in>
+Subject: [PATCH] wifi: ath12k: add WCN7750 hw1.0
+
+retroforge: community, Teguh Sobirin's RetroidPocket/linux (branch
+retroidpocket/v7.3) plus armada's own 1183, squashed, via armada-os/armada
+1b91794 1157, 1158, 1183 (armada's backport to 7.2), ported to 7.3.5.
+
+  c560f2017733 (1157) add the WCN7750 copy engine configuration
+  a432a615be04 (1158) add WCN7750 hw1.0
+  armada 1183 (Armada) associate WCN7750 as HE on 6 GHz (an EHT link there
+                       stopped transmitting)
+---
+ drivers/net/wireless/ath/ath12k/core.h      |   1 +
+ drivers/net/wireless/ath/ath12k/hw.h        |   3 +
+ drivers/net/wireless/ath/ath12k/mac.c       |   5 +-
+ drivers/net/wireless/ath/ath12k/qmi.h       |   3 +
+ drivers/net/wireless/ath/ath12k/wifi7/ce.c  | 262 ++++++++++++++++++++++++++++
+ drivers/net/wireless/ath/ath12k/wifi7/ce.h  |   3 +
+ drivers/net/wireless/ath/ath12k/wifi7/hal.c |  16 ++
+ drivers/net/wireless/ath/ath12k/wifi7/hw.c  | 110 +++++++++++-
+ 8 files changed, 399 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/net/wireless/ath/ath12k/core.h b/drivers/net/wireless/ath/ath12k/core.h
+index e35691a81..4e9b2ae9c 100644
+--- a/drivers/net/wireless/ath/ath12k/core.h
++++ b/drivers/net/wireless/ath/ath12k/core.h
+@@ -163,6 +163,7 @@ enum ath12k_hw_rev {
+ 	ATH12K_HW_WCN7860_HW20,
+ 	ATH12K_HW_QCC2072_HW10,
+ 	ATH12K_HW_IPQ5424_HW10,
++	ATH12K_HW_WCN7750_HW10,
+ };
+ 
+ #define ATH12K_IRQ_NUM_MAX 57
+diff --git a/drivers/net/wireless/ath/ath12k/hw.h b/drivers/net/wireless/ath/ath12k/hw.h
+index 848d29e3d..a314f1278 100644
+--- a/drivers/net/wireless/ath/ath12k/hw.h
++++ b/drivers/net/wireless/ath/ath12k/hw.h
+@@ -202,6 +202,9 @@ struct ath12k_hw_params {
+ 	/* fixed MSA region: no request_mem/fw_mem_ready, host_cap -> BDF directly */
+ 	bool fixed_fw_mem:1;
+ 
++	/* fw stalls TX on 6 GHz EHT links; drop once the cause is fixed */
++	bool no_eht_6ghz:1;
++
+ 	/* 0x8fc on PCIe parts, 0x504 on WPSS-hosted WCN parts */
+ 	u32 hal_shadow_base_addr;
+ 
+diff --git a/drivers/net/wireless/ath/ath12k/mac.c b/drivers/net/wireless/ath/ath12k/mac.c
+index 4c94f4073..b4a8739f0 100644
+--- a/drivers/net/wireless/ath/ath12k/mac.c
++++ b/drivers/net/wireless/ath/ath12k/mac.c
+@@ -9348,8 +9348,9 @@ static int ath12k_mac_copy_sband_iftype_data(struct ath12k *ar,
+ 			data[idx].he_6ghz_capa.capa =
+ 				ath12k_mac_setup_he_6ghz_cap(cap, band_cap);
+ 		}
+-		ath12k_mac_copy_eht_cap(ar, band_cap, &he_cap->he_cap_elem, i,
+-					&data[idx].eht_cap);
++		if (band != NL80211_BAND_6GHZ || !ar->ab->hw_params->no_eht_6ghz)
++			ath12k_mac_copy_eht_cap(ar, band_cap, &he_cap->he_cap_elem, i,
++						&data[idx].eht_cap);
+ 		idx++;
+ 	}
+ 
+diff --git a/drivers/net/wireless/ath/ath12k/qmi.h b/drivers/net/wireless/ath/ath12k/qmi.h
+index 105604c82..a6c6c1a98 100644
+--- a/drivers/net/wireless/ath/ath12k/qmi.h
++++ b/drivers/net/wireless/ath/ath12k/qmi.h
+@@ -18,6 +18,9 @@
+ #define ATH12K_QMI_WLFW_SERVICE_INS_ID_V01	0x02
+ #define ATH12K_QMI_WLFW_SERVICE_INS_ID_V01_WCN7850 0x1
+ 
++/* WLFW_SERVICE_WCN_INS_ID_V01: WPSS-hosted parts */
++#define ATH12K_QMI_WLFW_SERVICE_INS_ID_V01_WCN7750 0x3
++
+ #define ATH12K_QMI_WLFW_SERVICE_INS_ID_V01_QCN9274	0x07
+ #define ATH12K_QMI_WLFW_SERVICE_INS_ID_V01_IPQ5332	0x2
+ #define ATH12K_QMI_WLANFW_MAX_TIMESTAMP_LEN_V01	32
+diff --git a/drivers/net/wireless/ath/ath12k/wifi7/ce.c b/drivers/net/wireless/ath/ath12k/wifi7/ce.c
+index 952d6c39c..8ae167dfe 100644
+--- a/drivers/net/wireless/ath/ath12k/wifi7/ce.c
++++ b/drivers/net/wireless/ath/ath12k/wifi7/ce.c
+@@ -396,6 +396,100 @@ const struct ce_attr ath12k_wifi7_host_ce_config_qcn9274[] = {
+ 
+ /* Copy Engine (CE) configs for WCN7850 */
+ /* Target firmware's Copy Engine configuration. */
++/* Mirrors target_ce_config_wlan_wcn7750[] from the reference. */
++const struct ce_pipe_config ath12k_wifi7_target_ce_config_wlan_wcn7750[] = {
++	/* CE0: host->target HTC control */
++	{
++		.pipenum = __cpu_to_le32(0),
++		.pipedir = __cpu_to_le32(PIPEDIR_OUT),
++		.nentries = __cpu_to_le32(32),
++		.nbytes_max = __cpu_to_le32(2048),
++		.flags = __cpu_to_le32(CE_ATTR_FLAGS),
++		.reserved = __cpu_to_le32(0),
++	},
++
++	/* CE1: target->host HTT */
++	{
++		.pipenum = __cpu_to_le32(1),
++		.pipedir = __cpu_to_le32(PIPEDIR_IN),
++		.nentries = __cpu_to_le32(32),
++		.nbytes_max = __cpu_to_le32(2048),
++		.flags = __cpu_to_le32(CE_ATTR_FLAGS),
++		.reserved = __cpu_to_le32(0),
++	},
++
++	/* CE2: target->host WMI + HTC control */
++	{
++		.pipenum = __cpu_to_le32(2),
++		.pipedir = __cpu_to_le32(PIPEDIR_IN),
++		.nentries = __cpu_to_le32(32),
++		.nbytes_max = __cpu_to_le32(3520),
++		.flags = __cpu_to_le32(CE_ATTR_FLAGS),
++		.reserved = __cpu_to_le32(0),
++	},
++
++	/* CE3: host->target WMI */
++	{
++		.pipenum = __cpu_to_le32(3),
++		.pipedir = __cpu_to_le32(PIPEDIR_OUT),
++		.nentries = __cpu_to_le32(32),
++		.nbytes_max = __cpu_to_le32(3520),
++		.flags = __cpu_to_le32(CE_ATTR_FLAGS),
++		.reserved = __cpu_to_le32(0),
++	},
++
++	/* CE4: host->target HTT */
++	{
++		.pipenum = __cpu_to_le32(4),
++		.pipedir = __cpu_to_le32(PIPEDIR_OUT),
++		.nentries = __cpu_to_le32(256),
++		.nbytes_max = __cpu_to_le32(256),
++		.flags = __cpu_to_le32(CE_ATTR_FLAGS | CE_ATTR_DIS_INTR),
++		.reserved = __cpu_to_le32(0),
++	},
++
++	/* CE5: target->host pktlog, disabled */
++	{
++		.pipenum = __cpu_to_le32(5),
++		.pipedir = __cpu_to_le32(PIPEDIR_IN),
++		.nentries = __cpu_to_le32(0),
++		.nbytes_max = __cpu_to_le32(2048),
++		.flags = __cpu_to_le32(CE_ATTR_FLAGS),
++		.reserved = __cpu_to_le32(0),
++	},
++
++	/* CE6: target autonomous hif_memcpy */
++	{
++		.pipenum = __cpu_to_le32(6),
++		.pipedir = __cpu_to_le32(PIPEDIR_INOUT),
++		.nentries = __cpu_to_le32(32),
++		.nbytes_max = __cpu_to_le32(16384),
++		.flags = __cpu_to_le32(CE_ATTR_FLAGS),
++		.reserved = __cpu_to_le32(0),
++	},
++
++	/* CE7: target->host WMI_DIAG */
++	{
++		.pipenum = __cpu_to_le32(7),
++		.pipedir = __cpu_to_le32(PIPEDIR_IN),
++		.nentries = __cpu_to_le32(32),
++		.nbytes_max = __cpu_to_le32(2048),
++		.flags = __cpu_to_le32(CE_ATTR_FLAGS),
++		.reserved = __cpu_to_le32(0),
++	},
++
++	/* CE8: target autonomous hif_memcpy */
++	{
++		.pipenum = __cpu_to_le32(8),
++		.pipedir = __cpu_to_le32(PIPEDIR_INOUT),
++		.nentries = __cpu_to_le32(32),
++		.nbytes_max = __cpu_to_le32(16384),
++		.flags = __cpu_to_le32(CE_ATTR_FLAGS),
++		.reserved = __cpu_to_le32(0),
++	},
++
++};
++
+ const struct ce_pipe_config ath12k_wifi7_target_ce_config_wlan_wcn7850[] = {
+ 	/* CE0: host->target HTC control and raw streams */
+ 	{
+@@ -489,6 +583,93 @@ const struct ce_pipe_config ath12k_wifi7_target_ce_config_wlan_wcn7850[] = {
+ 	/* CE 9, 10, 11 are used by MHI driver */
+ };
+ 
++/* wcn7850's map plus the WMI_DIAG pipe the reference gives this part. */
++const struct service_to_pipe
++ath12k_wifi7_target_service_to_ce_map_wlan_wcn7750[] = {
++	{
++		__cpu_to_le32(ATH12K_HTC_SVC_ID_WMI_DATA_VO),
++		__cpu_to_le32(PIPEDIR_OUT),
++		__cpu_to_le32(3),
++	},
++	{
++		__cpu_to_le32(ATH12K_HTC_SVC_ID_WMI_DATA_VO),
++		__cpu_to_le32(PIPEDIR_IN),
++		__cpu_to_le32(2),
++	},
++	{
++		__cpu_to_le32(ATH12K_HTC_SVC_ID_WMI_DATA_BK),
++		__cpu_to_le32(PIPEDIR_OUT),
++		__cpu_to_le32(3),
++	},
++	{
++		__cpu_to_le32(ATH12K_HTC_SVC_ID_WMI_DATA_BK),
++		__cpu_to_le32(PIPEDIR_IN),
++		__cpu_to_le32(2),
++	},
++	{
++		__cpu_to_le32(ATH12K_HTC_SVC_ID_WMI_DATA_BE),
++		__cpu_to_le32(PIPEDIR_OUT),
++		__cpu_to_le32(3),
++	},
++	{
++		__cpu_to_le32(ATH12K_HTC_SVC_ID_WMI_DATA_BE),
++		__cpu_to_le32(PIPEDIR_IN),
++		__cpu_to_le32(2),
++	},
++	{
++		__cpu_to_le32(ATH12K_HTC_SVC_ID_WMI_DATA_VI),
++		__cpu_to_le32(PIPEDIR_OUT),
++		__cpu_to_le32(3),
++	},
++	{
++		__cpu_to_le32(ATH12K_HTC_SVC_ID_WMI_DATA_VI),
++		__cpu_to_le32(PIPEDIR_IN),
++		__cpu_to_le32(2),
++	},
++	{
++		__cpu_to_le32(ATH12K_HTC_SVC_ID_WMI_CONTROL),
++		__cpu_to_le32(PIPEDIR_OUT),
++		__cpu_to_le32(3),
++	},
++	{
++		__cpu_to_le32(ATH12K_HTC_SVC_ID_WMI_CONTROL),
++		__cpu_to_le32(PIPEDIR_IN),
++		__cpu_to_le32(2),
++	},
++	{
++		__cpu_to_le32(ATH12K_HTC_SVC_ID_RSVD_CTRL),
++		__cpu_to_le32(PIPEDIR_OUT),
++		__cpu_to_le32(0),
++	},
++	{
++		__cpu_to_le32(ATH12K_HTC_SVC_ID_RSVD_CTRL),
++		__cpu_to_le32(PIPEDIR_IN),
++		__cpu_to_le32(2),
++	},
++	{
++		__cpu_to_le32(ATH12K_HTC_SVC_ID_HTT_DATA_MSG),
++		__cpu_to_le32(PIPEDIR_OUT),
++		__cpu_to_le32(4),
++	},
++	{
++		__cpu_to_le32(ATH12K_HTC_SVC_ID_HTT_DATA_MSG),
++		__cpu_to_le32(PIPEDIR_IN),
++		__cpu_to_le32(1),
++	},
++
++	{
++		__cpu_to_le32(ATH12K_HTC_SVC_ID_WMI_CONTROL_DIAG),
++		__cpu_to_le32(PIPEDIR_IN),
++		__cpu_to_le32(7),
++	},
++
++	{ /* must be last */
++		__cpu_to_le32(0),
++		__cpu_to_le32(0),
++		__cpu_to_le32(0),
++	},
++};
++
+ const struct service_to_pipe
+ ath12k_wifi7_target_service_to_ce_map_wlan_wcn7850[] = {
+ 	{
+@@ -571,6 +752,87 @@ ath12k_wifi7_target_service_to_ce_map_wlan_wcn7850[] = {
+ 	},
+ };
+ 
++/* Reference: qca-wifi-host-cmn hif/src/ce/ce_assignment.h,
++ * host_ce_config_wlan_wcn7750[]. Differs from WCN7850 in the CE2-CE5
++ * sizes and a dedicated WMI_DIAG pipe (CE7).
++ */
++const struct ce_attr ath12k_wifi7_host_ce_config_wcn7750[] = {
++	/* CE0: host->target HTC control and raw streams */
++	{
++		.flags = CE_ATTR_FLAGS,
++		.src_nentries = 16,
++		.src_sz_max = 2048,
++		.dest_nentries = 0,
++	},
++
++	/* CE1: target->host HTT + HTC control */
++	{
++		.flags = CE_ATTR_FLAGS,
++		.src_nentries = 0,
++		.src_sz_max = 2048,
++		.dest_nentries = 512,
++		.recv_cb = ath12k_htc_rx_completion_handler,
++	},
++
++	/* CE2: target->host WMI */
++	{
++		.flags = CE_ATTR_FLAGS,
++		.src_nentries = 0,
++		.src_sz_max = 3520,
++		.dest_nentries = 256,
++		.recv_cb = ath12k_htc_rx_completion_handler,
++	},
++
++	/* CE3: host->target WMI (mac0) */
++	{
++		.flags = CE_ATTR_FLAGS,
++		.src_nentries = 32,
++		.src_sz_max = 3520,
++		.dest_nentries = 0,
++	},
++
++	/* CE4: host->target HTT */
++	{
++		.flags = CE_ATTR_FLAGS | CE_ATTR_DIS_INTR,
++		.src_nentries = 256,
++		.src_sz_max = 256,
++		.dest_nentries = 0,
++	},
++
++	/* CE5: target->host pktlog - PKTLOG is not used on this part */
++	{
++		.flags = CE_ATTR_FLAGS,
++		.src_nentries = 0,
++		.src_sz_max = 0,
++		.dest_nentries = 0,
++	},
++
++	/* CE6: target autonomous hif_memcpy */
++	{
++		.flags = CE_ATTR_FLAGS | CE_ATTR_DIS_INTR,
++		.src_nentries = 0,
++		.src_sz_max = 0,
++		.dest_nentries = 0,
++	},
++
++	/* CE7: target->host WMI_DIAG */
++	{
++		.flags = CE_ATTR_FLAGS,
++		.src_nentries = 0,
++		.src_sz_max = 2048,
++		.dest_nentries = 32,
++		.recv_cb = ath12k_htc_rx_completion_handler,
++	},
++
++	/* CE8: target autonomous hif_memcpy */
++	{
++		.flags = CE_ATTR_FLAGS | CE_ATTR_DIS_INTR,
++		.src_nentries = 0,
++		.src_sz_max = 0,
++		.dest_nentries = 0,
++	},
++};
++
+ const struct ce_attr ath12k_wifi7_host_ce_config_wcn7850[] = {
+ 	/* CE0: host->target HTC control and raw streams */
+ 	{
+diff --git a/drivers/net/wireless/ath/ath12k/wifi7/ce.h b/drivers/net/wireless/ath/ath12k/wifi7/ce.h
+index 369a14472..a64b08c49 100644
+--- a/drivers/net/wireless/ath/ath12k/wifi7/ce.h
++++ b/drivers/net/wireless/ath/ath12k/wifi7/ce.h
+@@ -9,14 +9,17 @@
+ 
+ extern const struct ce_pipe_config ath12k_wifi7_target_ce_config_wlan_qcn9274[];
+ extern const struct ce_pipe_config ath12k_wifi7_target_ce_config_wlan_wcn7850[];
++extern const struct ce_pipe_config ath12k_wifi7_target_ce_config_wlan_wcn7750[];
+ extern const struct ce_pipe_config ath12k_wifi7_target_ce_config_wlan_ipq5332[];
+ 
+ extern const struct service_to_pipe ath12k_wifi7_target_service_to_ce_map_wlan_qcn9274[];
+ extern const struct service_to_pipe ath12k_wifi7_target_service_to_ce_map_wlan_wcn7850[];
++extern const struct service_to_pipe ath12k_wifi7_target_service_to_ce_map_wlan_wcn7750[];
+ extern const struct service_to_pipe ath12k_wifi7_target_service_to_ce_map_wlan_ipq5332[];
+ 
+ extern const struct ce_attr ath12k_wifi7_host_ce_config_qcn9274[];
+ extern const struct ce_attr ath12k_wifi7_host_ce_config_wcn7850[];
++extern const struct ce_attr ath12k_wifi7_host_ce_config_wcn7750[];
+ extern const struct ce_attr ath12k_wifi7_host_ce_config_ipq5332[];
+ 
+ #endif /* ATH12K_WIFI7_CE_H */
+diff --git a/drivers/net/wireless/ath/ath12k/wifi7/hal.c b/drivers/net/wireless/ath/ath12k/wifi7/hal.c
+index a161c04a3..9e0326245 100644
+--- a/drivers/net/wireless/ath/ath12k/wifi7/hal.c
++++ b/drivers/net/wireless/ath/ath12k/wifi7/hal.c
+@@ -64,6 +64,14 @@ static const struct ath12k_hw_version_map ath12k_wifi7_hw_ver_map[] = {
+ 		.hal_params = &ath12k_hw_hal_params_ipq5332,
+ 		.hw_regs = &ipq5424_regs,
+ 	},
++	/* same HAL as qcc2072 */
++	[ATH12K_HW_WCN7750_HW10] = {
++		.hal_ops = &hal_qcc2072_ops,
++		.hal_desc_sz = sizeof(struct hal_rx_desc_qcc2072),
++		.tcl_to_wbm_rbm_map = ath12k_hal_tcl_to_wbm_rbm_map_wcn7850,
++		.hal_params = &ath12k_hw_hal_params_wcn7850,
++		.hw_regs = &qcc2072_regs,
++	},
+ };
+ 
+ int ath12k_wifi7_hal_init(struct ath12k_base *ab)
+@@ -72,6 +80,14 @@ int ath12k_wifi7_hal_init(struct ath12k_base *ab)
+ 
+ 	memset(hal, 0, sizeof(*hal));
+ 
++	/* an unknown hw_rev would index past the table */
++	if (ab->hw_rev >= ARRAY_SIZE(ath12k_wifi7_hw_ver_map) ||
++	    !ath12k_wifi7_hw_ver_map[ab->hw_rev].hal_ops) {
++		ath12k_err(ab, "no Wi-Fi 7 HAL version map for hw_rev %d\n",
++			   ab->hw_rev);
++		return -EOPNOTSUPP;
++	}
++
+ 	hal->ops = ath12k_wifi7_hw_ver_map[ab->hw_rev].hal_ops;
+ 	hal->hal_desc_sz = ath12k_wifi7_hw_ver_map[ab->hw_rev].hal_desc_sz;
+ 	hal->tcl_to_wbm_rbm_map = ath12k_wifi7_hw_ver_map[ab->hw_rev].tcl_to_wbm_rbm_map;
+diff --git a/drivers/net/wireless/ath/ath12k/wifi7/hw.c b/drivers/net/wireless/ath/ath12k/wifi7/hw.c
+index 197e5b25e..96c5324a2 100644
+--- a/drivers/net/wireless/ath/ath12k/wifi7/hw.c
++++ b/drivers/net/wireless/ath/ath12k/wifi7/hw.c
+@@ -985,6 +985,110 @@ static const struct ath12k_hw_params ath12k_wifi7_hw_params[] = {
+ 
+ 		.host_alloc_ml_id = true,
+ 	},
++	{
++		/* qcc2072 datapath; the WLAN Q6 runs on the WPSS remoteproc */
++		.name = "wcn7750 hw1.0",
++		.hw_rev = ATH12K_HW_WCN7750_HW10,
++
++		.fw = {
++			.dir = "WCN7750/hw1.0",
++			.board_size = 256 * 1024,
++			.cal_offset = 256 * 1024,
++			/* pulled over QMI by the Q6 (icnss_load_phy_ucode()/icnss_load_aux()) */
++			.m3_loader = ath12k_m3_fw_loader_driver,
++			.download_aux_ucode = true,
++		},
++
++		.max_radios = 1,
++		.single_pdev_only = true,
++		.qmi_service_ins_id = ATH12K_QMI_WLFW_SERVICE_INS_ID_V01_WCN7750,
++
++		.fixed_fw_mem = true,
++		.internal_sleep_clock = true,
++
++		.hw_ops = &qcc2072_ops,
++		.ring_mask = &ath12k_wifi7_hw_ring_mask_wcn7850,
++
++		.host_ce_config = ath12k_wifi7_host_ce_config_wcn7750,
++		.ce_count = 9,
++		.target_ce_config = ath12k_wifi7_target_ce_config_wlan_wcn7750,
++		.target_ce_count = 9,
++		.svc_to_ce_map =
++			ath12k_wifi7_target_service_to_ce_map_wlan_wcn7750,
++		.svc_to_ce_map_len = 15,
++
++		.rxdma1_enable = false,
++		.num_rxdma_per_pdev = 2,
++		.num_rxdma_dst_ring = 1,
++		.rx_mac_buf_ring = true,
++		.vdev_start_delay = true,
++
++		.interface_modes = BIT(NL80211_IFTYPE_STATION) |
++				   BIT(NL80211_IFTYPE_AP) |
++				   BIT(NL80211_IFTYPE_P2P_DEVICE) |
++				   BIT(NL80211_IFTYPE_P2P_CLIENT) |
++				   BIT(NL80211_IFTYPE_P2P_GO),
++		.supports_monitor = true,
++
++		.idle_ps = true,
++		.download_calib = false,
++		.supports_suspend = true,
++		.tcl_ring_retry = false,
++		.reoq_lut_support = false,
++
++		/* below ATH12K_PCI_WINDOW_START, so written straight to the BAR */
++		.supports_shadow_regs = true,
++		.hal_shadow_base_addr = HAL_SHADOW_BASE_ADDR_WCN7750,
++
++		.supports_coldboot_cal = true,
++		.no_eht_6ghz = true,
++
++		.num_tcl_banks = 7,
++		.max_tx_ring = 3,
++
++		.mhi_config = NULL,
++
++		.wmi_init = ath12k_wifi7_wmi_init_wcn7850,
++
++		/* QDSS_CFG_MISS must stay clear: the firmware needs the trace config */
++		.qmi_cnss_feature_bitmap = BIT(CNSS_AUX_UC_SUPPORT_V01),
++
++		.rfkill_pin = 0,
++		.rfkill_cfg = 0,
++		.rfkill_on_level = 0,
++
++		.rddm_size = 0,
++
++		.def_num_link = 2,
++		.max_mlo_peer = 32,
++
++		.otp_board_id_register = 0,
++
++		.supports_sta_ps = true,
++
++		.acpi_guid = NULL,
++		.supports_dynamic_smps_6ghz = false,
++
++		.iova_mask = 0,
++
++		.supports_aspm = false,
++
++		.ce_ie_addr = NULL,
++		/* CE block reached through a static window in the QMI-reported BAR */
++		.ce_remap = NULL,
++		.bdf_addr_offset = 0,
++
++		.current_cc_support = true,
++
++		.dp_primary_link_only = false,
++		.client = {
++			.max_client_single = 512,
++			.max_client_dbs = 128,
++			.max_client_dbs_sbs = 128,
++		},
++
++		.host_alloc_ml_id = false,
++	},
+ };
+ 
+ /* Note: called under rcu_read_lock() */
+@@ -1311,7 +1415,7 @@ static const struct ieee80211_ops ath12k_ops_wifi7 = {
+ int ath12k_wifi7_hw_init(struct ath12k_base *ab)
+ {
+ 	const struct ath12k_hw_params *hw_params = NULL;
+-	int i;
++	int i, ret;
+ 
+ 	for (i = 0; i < ARRAY_SIZE(ath12k_wifi7_hw_params); i++) {
+ 		hw_params = &ath12k_wifi7_hw_params[i];
+@@ -1329,7 +1433,9 @@ int ath12k_wifi7_hw_init(struct ath12k_base *ab)
+ 	ab->hw_params = hw_params;
+ 	ab->ath12k_ops = &ath12k_ops_wifi7;
+ 
+-	ath12k_wifi7_hal_init(ab);
++	ret = ath12k_wifi7_hal_init(ab);
++	if (ret)
++		return ret;
+ 
+ 	ath12k_info(ab, "Wi-Fi 7 Hardware name: %s\n", ab->hw_params->name);
+ 

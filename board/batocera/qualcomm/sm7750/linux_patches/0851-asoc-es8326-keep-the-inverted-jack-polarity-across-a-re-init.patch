@@ -1,0 +1,42 @@
+From: spycat88 <spycat88@users.noreply.github.com>
+Subject: [PATCH] ASoC: es8326: keep the inverted jack polarity across a re-init
+
+When the codec lost power in suspend (0842 cuts vdd), resume runs
+es8326_init(), which writes HPDET_TYPE with the plain jack polarity.
+regmap_write() updates the cache too, so the regcache_sync() that
+follows keeps it, and the inversion that es8326_enable_jack_detect()
+applied for "everest,jack-detect-inverted" is lost. From then on an
+empty jack reads as inserted: the Headphone and Mic Jack controls
+stay on, the Speaker port goes unavailable, and new streams go to the
+headphones until a reboot.
+
+Put the inversion back after the re-init.
+
+retroforge: not posted. HW 2026-12-13 on a Retroid Pocket Duo Lite
+Plus (the Duo's ES8326 and DT): "Headphone Jack" on with nothing
+plugged in after a sleep and wake.
+---
+  sound/soc/codecs/es8326.c | 10 ++++++++++
+  1 file changed, 10 insertions(+)
+
+diff --git a/sound/soc/codecs/es8326.c b/sound/soc/codecs/es8326.c
+index a56401e51..28faf0a41 100644
+--- a/sound/soc/codecs/es8326.c
++++ b/sound/soc/codecs/es8326.c
+@@ -1159,6 +1159,16 @@ static int es8326_resume(struct snd_soc_component *component)
+ 			return ret;
+ 	} else {
+ 		es8326_init(component);
++		/*
++		 * es8326_init() writes the plain jack polarity, into the
++		 * cache as well, so the sync below would keep it: put back
++		 * the inversion es8326_enable_jack_detect() applied, or an
++		 * empty jack reads as inserted.
++		 */
++		if (es8326->jack && es8326->jd_inverted)
++			regmap_update_bits(es8326->regmap, ES8326_HPDET_TYPE,
++					   ES8326_HP_DET_JACK_POL,
++					   ~es8326->jack_pol);
+ 	}
+ 
+ 	ret = regcache_sync(es8326->regmap);

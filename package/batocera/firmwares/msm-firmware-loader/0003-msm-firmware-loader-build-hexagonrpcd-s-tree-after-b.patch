@@ -1,0 +1,303 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sunshineinabox <aqemail@gmail.com>
+Date: Sat, 28 Nov 2026 16:35:31 -0800
+Subject: [PATCH 3/3] msm-firmware-loader: build hexagonrpcd's tree after boot
+
+Nothing before udev needs dsp or persist. Leave them out of the boot run
+and mount them when the script runs again with "hexagonrpc", from a later
+unit, then build the tree hexagonrpcd serves. Both are journaled ext4, and
+a read-only mount still replays the journal after an unclean Android
+shutdown, so mount them with noload.
+
+Without a fastrpc user hexagonrpcd runs as root: skip the id-mapped persist
+mount and link the registry from persist itself. Link sns_reg_version too.
+
+Some sensors PDs rebuild their registry under persist at every start, as
+Android lets them. Copy persist's sensors directory into the tree as
+sensors/persist, which hexagonrpcd serves writable in its place, so persist
+stays read-only.
+
+The sensors PD picks the vendor's sensor configs by the hw_platform,
+platform_subtype and platform_version a downstream kernel has in
+/sys/devices/soc0. Build the tree's socinfo that way from the SMEM socinfo
+mainline shows in debugfs, instead of linking mainline's soc0.
+---
+ msm-firmware-loader.sh | 236 ++++++++++++++++++++++++++++++++++-------
+ 1 file changed, 195 insertions(+), 41 deletions(-)
+
+diff --git a/msm-firmware-loader.sh b/msm-firmware-loader.sh
+index afb856a..e672d7e 100644
+--- a/msm-firmware-loader.sh
++++ b/msm-firmware-loader.sh
+@@ -105,6 +105,111 @@ link_path() {
+ 	fi
+ }
+ 
++# Print the name a downstream kernel gives SMEM hardware platform type $1 in
++# /sys/devices/soc0/hw_platform; fail for a type it has no name for.
++hw_platform_name() {
++	case "$1" in
++	0) echo Unknown ;;
++	1) echo Surf ;;
++	2) echo FFA ;;
++	3) echo Fluid ;;
++	4) echo SVLTE_FFA ;;
++	5) echo SLVTE_SURF ;;
++	7) echo MDM_MTP_NO_DISPLAY ;;
++	8) echo MTP ;;
++	9) echo Liquid ;;
++	10) echo Dragon ;;
++	11) echo QRD ;;
++	13) echo HRD ;;
++	14) echo DTV ;;
++	21) echo RCM ;;
++	23) echo STP ;;
++	24) echo SBC ;;
++	25) echo ADP ;;
++	31) echo HDK ;;
++	32) echo IOT ;;
++	33) echo ATP ;;
++	34) echo IDP ;;
++	36) echo WDP ;;
++	40) echo CRD ;;
++	47) echo EVK ;;
++	*) return 1 ;;
++	esac
++}
++
++# Print the name a downstream kernel gives subtype $2 of hardware platform
++# type $1 in /sys/devices/soc0/platform_subtype. QRDs have their own names.
++platform_subtype_name() {
++	if [ "$1" = 11 ]
++	then
++		case "$2" in
++		0) echo QRD ;;
++		1) echo SKUAA ;;
++		2) echo SKUF ;;
++		3) echo SKUAB ;;
++		5) echo SKUG ;;
++		*) echo INVALID ;;
++		esac
++	else
++		case "$2" in
++		0) echo Unknown ;;
++		1) echo charm ;;
++		2) echo strange ;;
++		3) echo strange_2a ;;
++		*) echo Invalid ;;
++		esac
++	fi
++}
++
++# Build in $1 the directory hexagonrpcd serves the DSP as /sys/devices/soc0.
++# The sensors registry chooses the vendor's sensor configs by the attributes a
++# downstream kernel has there (hw_platform, platform_subtype, platform_version),
++# and without them it can only reuse the registry Android left in persist.
++# Mainline has soc_id and revision in the same format, and the rest only as
++# numbers in debugfs, read from the same SMEM socinfo.
++build_socinfo() {
++	mkdir -p "$1"
++	for attr in family machine revision serial_number soc_id
++	do
++		if [ -r "/sys/devices/soc0/$attr" ]
++		then
++			cat "/sys/devices/soc0/$attr" > "$1/$attr"
++		fi
++	done
++
++	debugfs=/sys/kernel/debug
++	if ! [ -d "$debugfs/qcom_socinfo" ]
++	then
++		debugfs="$BASEDIR/debugfs"
++		mkdir -p "$debugfs"
++		mount -t debugfs none "$debugfs" 2> /dev/null || :
++	fi
++	smem="$debugfs/qcom_socinfo"
++
++	hw_type=
++	if [ -r "$smem/hardware_platform" ]
++	then
++		read -r hw_type < "$smem/hardware_platform"
++		hw_platform_name "$hw_type" > "$1/hw_platform" || rm -f "$1/hw_platform"
++	fi
++	if [ -r "$smem/hardware_platform_subtype" ]
++	then
++		read -r hw_subtype < "$smem/hardware_platform_subtype"
++		echo "$hw_subtype" > "$1/platform_subtype_id"
++		platform_subtype_name "$hw_type" "$hw_subtype" > "$1/platform_subtype"
++	fi
++	if [ -r "$smem/platform_version" ]
++	then
++		cat "$smem/platform_version" > "$1/platform_version"
++	fi
++
++	if [ "$debugfs" != /sys/kernel/debug ]
++	then
++		umount "$debugfs" 2> /dev/null || :
++		rmdir "$debugfs"
++	fi
++}
++
+ # Configurations:
+ 
+ # List of partitions to be mounted and inspected for blobs. bluetooth's are
+@@ -112,9 +217,7 @@ link_path() {
+ FW_PARTITIONS="
+ 	apnhlos
+ 	bluetooth$AB_SLOT
+-	dsp$AB_SLOT
+ 	modem$AB_SLOT
+-	persist
+ 	vendor$AB_SLOT
+ 	RADIO
+ "
+@@ -131,6 +234,96 @@ BASEDIR="/run/msm-firmware-loader"
+ # Files here, laid out as under /lib/firmware, win over the partitions' copies.
+ OVERRIDE_DIR="/usr/lib/msm-firmware-loader/override"
+ 
++# hexagonrpcd's partitions are not needed before udev, so the boot run leaves
++# them out and a later unit runs this again with "hexagonrpc" to mount them
++# and build the tree hexagonrpcd serves, see
++# https://github.com/linux-msm/hexagonrpc#hexagonfs
++if [ "$1" = hexagonrpc ]
++then
++	if [ -e "$BASEDIR/hexagonrpc" ]; then exit 0; fi
++	HEXAGONRPC_PARTITIONS="
++		dsp$AB_SLOT
++		persist
++	"
++	for part in /sys/block/mmcblk*/mmcblk*p* /sys/block/sd*/sd*
++	do
++		if ! [ -e "$part" ]; then continue; fi;
++
++		read_uevent "$part"
++
++		if [ -z "${HEXAGONRPC_PARTITIONS##*"$PARTNAME"*}" ] && [ -n "$PARTNAME" ] && [ ! -d "$BASEDIR/mnt/$PARTNAME" ]
++		then
++			# Both are journaled ext4, and a read-only mount still replays
++			# the journal after an unclean Android shutdown; noload does not
++			mkdir -p "$BASEDIR/mnt/$PARTNAME"
++			mount -o ro,noload,nodev,noexec,nosuid \
++				"/dev/$DEVNAME" "$BASEDIR/mnt/$PARTNAME"
++			# Some devices have 600 permissions on persist, therefore we need an additional
++			# mount with UID and GID mappings for hexagonrpcd to access it
++			sensors_file="$BASEDIR/mnt/persist/sensors/registry/registry/sensors_registry"
++			if [ "$PARTNAME" = "persist" ] && [ -f "$sensors_file" ] && id fastrpc > /dev/null 2>&1
++			then
++				source_uid="$(stat -c '%u' "$sensors_file")"
++				source_gid="$(stat -c '%g' "$sensors_file")"
++				target_uid="$(id -u fastrpc)"
++				target_gid="$(id -g fastrpc)"
++				mkdir -p "$BASEDIR/mnt/persist-fastrpc"
++				# Kernel requires both UID and GID mapped
++				mount -o ro,noload,nodev,noexec,nosuid \
++					--map-users="$source_uid:$target_uid:1" \
++					--map-groups="$source_gid:$target_gid:1" \
++					"/dev/$DEVNAME" "$BASEDIR/mnt/persist-fastrpc"
++			fi
++		fi
++	done
++
++	link_path "$BASEDIR/mnt/vendor$AB_SLOT/etc/acdbdata" "$BASEDIR/hexagonrpc/acdb"
++
++	if [ -d "$BASEDIR/mnt/dsp$AB_SLOT/adsp" ] || \
++		[ -d "$BASEDIR/mnt/dsp$AB_SLOT/cdsp" ] || \
++		[ -d "$BASEDIR/mnt/dsp$AB_SLOT/sdsp" ]
++	then
++		# Some devices with separated dsp_a/dsp_b
++		link_path "$BASEDIR/mnt/dsp$AB_SLOT" "$BASEDIR/hexagonrpc/dsp"
++	else
++		# Documented hexagonrpc path
++		link_path "$BASEDIR/mnt/vendor$AB_SLOT/dsp" "$BASEDIR/hexagonrpc/dsp"
++	fi
++
++	link_path "$BASEDIR/mnt/vendor$AB_SLOT/etc/sensors/config" "$BASEDIR/hexagonrpc/sensors/config"
++	link_path "$BASEDIR/mnt/persist-fastrpc/sensors/registry/registry" "$BASEDIR/hexagonrpc/sensors/registry"
++	# Without a fastrpc user hexagonrpcd runs as root and reads persist directly
++	if ! [ -e "$BASEDIR/hexagonrpc/sensors/registry" ]
++	then
++		link_path "$BASEDIR/mnt/persist/sensors/registry/registry" "$BASEDIR/hexagonrpc/sensors/registry"
++	fi
++	link_path "$BASEDIR/mnt/vendor$AB_SLOT/etc/sensors/sns_reg_config" "$BASEDIR/hexagonrpc/sensors/sns_reg.conf"
++	link_path "$BASEDIR/mnt/persist-fastrpc/sensors/registry/sns_reg_version" "$BASEDIR/hexagonrpc/sensors/sns_reg_version"
++	if ! [ -e "$BASEDIR/hexagonrpc/sensors/sns_reg_version" ]
++	then
++		link_path "$BASEDIR/mnt/persist/sensors/registry/sns_reg_version" "$BASEDIR/hexagonrpc/sensors/sns_reg_version"
++	fi
++	# Some sensors PDs rebuild their registry under persist at every start, as
++	# Android lets them. hexagonrpcd serves sensors/persist writable in place
++	# of persist when it is there: a copy in tmpfs, so persist stays read-only.
++	for sensors in "$BASEDIR/mnt/persist-fastrpc/sensors" "$BASEDIR/mnt/persist/sensors"
++	do
++		if [ -d "$sensors" ]
++		then
++			mkdir -p "$BASEDIR/hexagonrpc/sensors"
++			cp -a "$sensors" "$BASEDIR/hexagonrpc/sensors/persist"
++			if id fastrpc > /dev/null 2>&1
++			then
++				chown -R fastrpc:fastrpc "$BASEDIR/hexagonrpc/sensors/persist"
++			fi
++			break
++		fi
++	done
++	# hexagonrpc expects socinfo as a downstream kernel has it here
++	build_socinfo "$BASEDIR/hexagonrpc/socinfo"
++	exit 0
++fi
++
+ # Preparations:
+ 
+ # This script is intended to run before udev. This means that writeable fs
+@@ -201,22 +394,6 @@ do
+ 		mkdir -p "$BASEDIR/mnt/$PARTNAME"
+ 		mount -o ro,nodev,noexec,nosuid \
+ 			"/dev/$DEVNAME" "$BASEDIR/mnt/$PARTNAME"
+-		# Some devices have 600 permissions on persist, therefore we need an additional
+-		# mount with UID and GID mappings for hexagonrpcd to access it
+-		sensors_file="$BASEDIR/mnt/persist/sensors/registry/registry/sensors_registry"
+-		if [ "$PARTNAME" = "persist" ] && [ -f "$sensors_file" ]
+-		then
+-			source_uid="$(stat -c '%u' "$sensors_file")"
+-			source_gid="$(stat -c '%g' "$sensors_file")"
+-			target_uid="$(id -u fastrpc)"
+-			target_gid="$(id -g fastrpc)"
+-			mkdir -p "$BASEDIR/mnt/persist-fastrpc"
+-			# Kernel requires both UID and GID mapped
+-			mount -o ro,nodev,noexec,nosuid \
+-				--map-users="$source_uid:$target_uid:1" \
+-				--map-groups="$source_gid:$target_gid:1" \
+-				"/dev/$DEVNAME" "$BASEDIR/mnt/persist-fastrpc"
+-		fi
+ 	fi
+ done
+ 
+@@ -262,29 +439,6 @@ do
+ 	ln -s "$@" "$BASEDIR/blobs/" 2>/dev/null || :
+ done
+ 
+-# Mount hexagonrpc paths, see
+-# https://github.com/linux-msm/hexagonrpc#hexagonfs
+-
+-link_path "$BASEDIR/mnt/vendor$AB_SLOT/etc/acdbdata" "$BASEDIR/hexagonrpc/acdb"
+-
+-if [ -d "$BASEDIR/mnt/dsp$AB_SLOT/adsp" ] || \
+-	[ -d "$BASEDIR/mnt/dsp$AB_SLOT/cdsp" ] || \
+-	[ -d "$BASEDIR/mnt/dsp$AB_SLOT/sdsp" ]
+-then
+-	# Some devices with separated dsp_a/dsp_b
+-	link_path "$BASEDIR/mnt/dsp$AB_SLOT" "$BASEDIR/hexagonrpc/dsp"
+-else
+-	# Documented hexagonrpc path
+-	link_path "$BASEDIR/mnt/vendor$AB_SLOT/dsp" "$BASEDIR/hexagonrpc/dsp"
+-fi
+-
+-link_path "$BASEDIR/mnt/vendor$AB_SLOT/etc/sensors/config" "$BASEDIR/hexagonrpc/sensors/config"
+-link_path "$BASEDIR/mnt/persist-fastrpc/sensors/registry/registry" "$BASEDIR/hexagonrpc/sensors/registry"
+-link_path "$BASEDIR/mnt/vendor$AB_SLOT/etc/sensors/sns_reg_config" "$BASEDIR/hexagonrpc/sensors/sns_reg.conf"
+-# hexagonrpc expects socinfo packaged from downstream here, but because it is
+-# runtime-specific, the closest we have is socinfo from runtime kernel.
+-link_path "/sys/devices/soc0" "$BASEDIR/hexagonrpc/socinfo"
+-
+ # Some kernel versions expect .mbn instead of legacy .mdt
+ # Symlink these files together, the kernel can autodetect the type.
+ for mdt in "$BASEDIR"/blobs/*.mdt

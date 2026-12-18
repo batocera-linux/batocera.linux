@@ -1,0 +1,34 @@
+From: Teguh Sobirin <teguh@sobir.in>
+Subject: [PATCH] scsi: ufs: ufs-qcom: add Eliza match data
+
+retroforge: community, armada-os/armada 1b91794 1162 + 1163 (driver and binding); the
+binding drops eliza from the nord/maili condition.
+---
+ Documentation/devicetree/bindings/ufs/qcom,sm8650-ufshc.yaml | 1 -
+ drivers/ufs/host/ufs-qcom.c                                  | 1 +
+ 2 files changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/Documentation/devicetree/bindings/ufs/qcom,sm8650-ufshc.yaml b/Documentation/devicetree/bindings/ufs/qcom,sm8650-ufshc.yaml
+index d032958..440dcf9 100644
+--- a/Documentation/devicetree/bindings/ufs/qcom,sm8650-ufshc.yaml
++++ b/Documentation/devicetree/bindings/ufs/qcom,sm8650-ufshc.yaml
+@@ -79,7 +79,6 @@ allOf:
+         compatible:
+           contains:
+             enum:
+-              - qcom,eliza-ufshc
+               - qcom,maili-ufshc
+               - qcom,nord-ufshc
+     then:
+diff --git a/drivers/ufs/host/ufs-qcom.c b/drivers/ufs/host/ufs-qcom.c
+index 21216b6..3ea9c21 100644
+--- a/drivers/ufs/host/ufs-qcom.c
++++ b/drivers/ufs/host/ufs-qcom.c
+@@ -3099,6 +3099,7 @@ static const struct of_device_id ufs_qcom_of_match[] __maybe_unused = {
+ 	{ .compatible = "qcom,milos-ufshc", .data = &ufs_qcom_milos_drvdata },
+ 	{ .compatible = "qcom,sm8550-ufshc", .data = &ufs_qcom_sm8550_drvdata },
+ 	{ .compatible = "qcom,sm8650-ufshc", .data = &ufs_qcom_sm8550_drvdata },
++	{ .compatible = "qcom,eliza-ufshc", .data = &ufs_qcom_sm8550_drvdata },
+ 	{ .compatible = "qcom,sm8750-ufshc", .data = &ufs_qcom_sm8550_drvdata },
+ 	{ .compatible = "qcom,sa8255p-ufshc", .data = &ufs_qcom_sa8255p_drvdata },
+ 	{},

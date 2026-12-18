@@ -1,0 +1,606 @@
+From: spycat88 <spycat88@users.noreply.github.com>
+Subject: [PATCH] drm/panel: add the Retroid Pocket Duo Lite Plus top panel
+
+The Duo Lite Plus is the Retroid Pocket Duo with LCDs in place of its
+two AMOLEDs. Its top screen is a 1080x1920 video-mode LCD on a Himax
+HX83112A with a PWM backlight, set up as the stock Android DT's
+qcom,mdss_dsi_hx83112_1080p_video node drives it:
+
+- on commands: all 54 of the node's, with its three 25 ms waits, 120 ms
+  after sleep-out and 20 ms after display-on, sent in LP mode; off
+  commands 28 (50 ms) and 10 (120 ms) in HS mode
+- mode: 1080x1920, porches 28/12/16 and 44/5/5, 60 Hz; non-burst with
+  sync events, non-continuous clock, EoT appended, LP-11 before reset
+- reset: high 10 ms, low 10 ms, high 10 ms
+- supplies: vddio, vci, vdd (the node's qcom,panel-supply-entries, with
+  their post-on and post-off sleeps), then the three GPIO rails the node
+  names qcom,lcd-vdd-en, qcom,lcd-vdisp-en-p and qcom,lcd-vdisp-en-n
+  (gpio184, gpio129, gpio130 in the DT, as fixed regulators). Android
+  gives no delays for those three, so they take the MANGMI Air X's
+  vendor delays for the same controller (0567): 40, 20, 30 ms.
+
+The on commands, delays and mode are byte-for-byte those of the Duo
+Lite's description in panel-hx83112a.c (0566); its supplies, reset and
+power sequence are not, so this is a driver of its own.
+
+retroforge: not posted. HW 2026-12-13 on a Duo Lite Plus.
+---
+ .../retroidpocket,duolite-plus-hx83112a.yaml  |  89 ++++
+ drivers/gpu/drm/panel/Kconfig                 |  10 +
+ drivers/gpu/drm/panel/Makefile                |   1 +
+ .../panel-retroid-duolite-plus-hx83112a.c     | 439 ++++++++++++++++++
+ 4 files changed, 539 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/display/panel/retroidpocket,duolite-plus-hx83112a.yaml b/Documentation/devicetree/bindings/display/panel/retroidpocket,duolite-plus-hx83112a.yaml
+new file mode 100644
+index 000000000..75dd77558
+--- /dev/null
++++ b/Documentation/devicetree/bindings/display/panel/retroidpocket,duolite-plus-hx83112a.yaml
+@@ -0,0 +1,89 @@
++# SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/display/panel/retroidpocket,duolite-plus-hx83112a.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: Retroid Pocket Duo Lite Plus top panel (Himax HX83112A)
++
++maintainers:
++  - spycat88 <spycat88@users.noreply.github.com>
++
++description:
++  The top screen of the Retroid Pocket Duo Lite Plus, a 1080x1920 video-mode
++  LCD on a Himax HX83112A controller, on four DSI lanes, with a PWM backlight.
++
++allOf:
++  - $ref: panel-common.yaml#
++
++properties:
++  compatible:
++    const: retroidpocket,duolite-plus-hx83112a
++
++  reg:
++    maxItems: 1
++
++  vddio-supply:
++    description: 1.8 V I/O supply
++
++  vci-supply:
++    description: Analog supply
++
++  vdd-supply:
++    description: 1.2 V supply
++
++  lcd-vdd-supply:
++    description: The LCD supply switched by the vendor's lcd-vdd-en GPIO
++
++  vsp-supply:
++    description: Positive source driver bias (the vendor's vdisp-en-p GPIO)
++
++  vsn-supply:
++    description: Negative source driver bias (the vendor's vdisp-en-n GPIO)
++
++required:
++  - compatible
++  - reg
++  - reset-gpios
++  - vddio-supply
++  - vci-supply
++  - vdd-supply
++  - lcd-vdd-supply
++  - vsp-supply
++  - vsn-supply
++  - port
++
++unevaluatedProperties: false
++
++examples:
++  - |
++    #include <dt-bindings/gpio/gpio.h>
++
++    dsi {
++        #address-cells = <1>;
++        #size-cells = <0>;
++
++        panel@0 {
++            compatible = "retroidpocket,duolite-plus-hx83112a";
++            reg = <0>;
++
++            backlight = <&backlight>;
++            reset-gpios = <&tlmm 71 GPIO_ACTIVE_LOW>;
++            rotation = <270>;
++
++            vddio-supply = <&vreg_l8b>;
++            vci-supply = <&vreg_l19b>;
++            vdd-supply = <&vreg_l1g>;
++            lcd-vdd-supply = <&vdd_lcd_top>;
++            vsp-supply = <&vsp_lcd_top>;
++            vsn-supply = <&vsn_lcd_top>;
++
++            port {
++                panel_in: endpoint {
++                    remote-endpoint = <&dsi0_out>;
++                };
++            };
++        };
++    };
++
++...
+diff --git a/drivers/gpu/drm/panel/Kconfig b/drivers/gpu/drm/panel/Kconfig
+index dc7745705..89d386648 100644
+--- a/drivers/gpu/drm/panel/Kconfig
++++ b/drivers/gpu/drm/panel/Kconfig
+@@ -1039,6 +1039,16 @@ config DRM_PANEL_RENESAS_R69328
+ 	  This panel controller can be found in LG Optimus 4X P895 smartphone
+ 	  in combination with LCD panel.
+ 
++config DRM_PANEL_RETROID_DUOLITE_PLUS_HX83112A
++	tristate "Retroid Pocket Duo Lite Plus top panel (Himax HX83112A)"
++	depends on OF
++	depends on DRM_MIPI_DSI
++	depends on BACKLIGHT_CLASS_DEVICE
++	help
++	  Say Y here if you want to enable support for the top screen of the
++	  Retroid Pocket Duo Lite Plus, a 1080x1920 video-mode LCD on a Himax
++	  HX83112A controller, with a PWM backlight.
++
+ config DRM_PANEL_RONBO_RB070D30
+ 	tristate "Ronbo Electronics RB070D30 panel"
+ 	depends on OF
+diff --git a/drivers/gpu/drm/panel/Makefile b/drivers/gpu/drm/panel/Makefile
+index 95a26a614..c714ea9c6 100644
+--- a/drivers/gpu/drm/panel/Makefile
++++ b/drivers/gpu/drm/panel/Makefile
+@@ -100,6 +100,7 @@ obj-$(CONFIG_DRM_PANEL_RAYDIUM_RM69380) += panel-raydium-rm69380.o
+ obj-$(CONFIG_DRM_PANEL_RENESAS_R61307) += panel-renesas-r61307.o
+ obj-$(CONFIG_DRM_PANEL_RENESAS_R63419) += panel-renesas-r63419.o
+ obj-$(CONFIG_DRM_PANEL_RENESAS_R69328) += panel-renesas-r69328.o
++obj-$(CONFIG_DRM_PANEL_RETROID_DUOLITE_PLUS_HX83112A) += panel-retroid-duolite-plus-hx83112a.o
+ obj-$(CONFIG_DRM_PANEL_RONBO_RB070D30) += panel-ronbo-rb070d30.o
+ obj-$(CONFIG_DRM_PANEL_SAMSUNG_AMS581VF01) += panel-samsung-ams581vf01.o
+ obj-$(CONFIG_DRM_PANEL_SAMSUNG_AMS639RQ08) += panel-samsung-ams639rq08.o
+diff --git a/drivers/gpu/drm/panel/panel-retroid-duolite-plus-hx83112a.c b/drivers/gpu/drm/panel/panel-retroid-duolite-plus-hx83112a.c
+new file mode 100644
+index 000000000..db5b53262
+--- /dev/null
++++ b/drivers/gpu/drm/panel/panel-retroid-duolite-plus-hx83112a.c
+@@ -0,0 +1,439 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Retroid Pocket Duo Lite Plus top panel: a 1080x1920 video-mode LCD on a
++ * Himax HX83112A.
++ *
++ * Everything here follows the stock Android devicetree's
++ * qcom,mdss_dsi_hx83112_1080p_video node ("hx83112a video mode dsi panel
++ * without DSC"): the on and off commands with their delays, the timings, the
++ * DSI mode, the reset sequence and the supplies (qcom,panel-supply-entries
++ * plus the qcom,lcd-vdd-en, -vdisp-en-p and -vdisp-en-n GPIOs, which the
++ * devicetree describes as fixed regulators).
++ *
++ * The init commands and timings are the same as the Retroid Pocket Duo
++ * Lite's HX83112A panel (retroidpocket,duolite-hx83112a in panel-hx83112a.c);
++ * the supplies, reset sequence and power sequencing are this board's.
++ */
++
++#include <linux/delay.h>
++#include <linux/gpio/consumer.h>
++#include <linux/mod_devicetable.h>
++#include <linux/module.h>
++#include <linux/regulator/consumer.h>
++
++#include <video/mipi_display.h>
++
++#include <drm/drm_mipi_dsi.h>
++#include <drm/drm_modes.h>
++#include <drm/drm_of.h>
++#include <drm/drm_panel.h>
++#include <drm/drm_probe_helper.h>
++
++/*
++ * Power-up order, and the delay after enabling (on) and disabling (off) each
++ * supply; power-down runs the list backwards. vddio, vci and vdd are the
++ * Android supply entries with their post-on/post-off sleeps. Android gives no
++ * delays for the three GPIO rails, so lcd-vdd, vsp and vsn use the vendor
++ * delays of the same controller on the MANGMI Air X (its staged power
++ * sequence in panel-hx83112a.c).
++ */
++static const struct {
++	const char *name;
++	unsigned int on_ms;
++	unsigned int off_ms;
++} rpdlp_top_supplies[] = {
++	{ "vddio", 20, 0 },
++	{ "vci", 1, 2 },
++	{ "vdd", 0, 2 },
++	{ "lcd-vdd", 40, 0 },
++	{ "vsp", 20, 20 },
++	{ "vsn", 30, 20 },
++};
++
++#define RPDLP_TOP_NUM_SUPPLIES ARRAY_SIZE(rpdlp_top_supplies)
++
++struct rpdlp_top {
++	struct drm_panel panel;
++	struct mipi_dsi_device *dsi;
++	struct regulator_bulk_data supplies[RPDLP_TOP_NUM_SUPPLIES];
++	struct gpio_desc *reset_gpio;
++	enum drm_panel_orientation orientation;
++};
++
++static inline struct rpdlp_top *to_rpdlp_top(struct drm_panel *panel)
++{
++	return container_of(panel, struct rpdlp_top, panel);
++}
++
++static void rpdlp_top_power_off(struct rpdlp_top *ctx, unsigned int count)
++{
++	while (count--) {
++		regulator_disable(ctx->supplies[count].consumer);
++		if (rpdlp_top_supplies[count].off_ms)
++			msleep(rpdlp_top_supplies[count].off_ms);
++	}
++}
++
++static int rpdlp_top_power_on(struct rpdlp_top *ctx)
++{
++	unsigned int i;
++	int ret;
++
++	for (i = 0; i < RPDLP_TOP_NUM_SUPPLIES; i++) {
++		ret = regulator_enable(ctx->supplies[i].consumer);
++		if (ret) {
++			rpdlp_top_power_off(ctx, i);
++			return ret;
++		}
++		if (rpdlp_top_supplies[i].on_ms)
++			msleep(rpdlp_top_supplies[i].on_ms);
++	}
++
++	return 0;
++}
++
++/* qcom,mdss-dsi-reset-sequence = <1 10>, <0 10>, <1 10>: line levels, in ms. */
++static void rpdlp_top_reset(struct rpdlp_top *ctx)
++{
++	gpiod_set_value_cansleep(ctx->reset_gpio, 0);
++	msleep(10);
++	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
++	msleep(10);
++	gpiod_set_value_cansleep(ctx->reset_gpio, 0);
++	msleep(10);
++}
++
++static int rpdlp_top_on(struct rpdlp_top *ctx)
++{
++	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };
++
++	/* qcom,mdss-dsi-on-command-state = "dsi_lp_mode" */
++	ctx->dsi->mode_flags |= MIPI_DSI_MODE_LPM;
++
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xb9, 0x83, 0x11, 0x2a);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xcf, 0x00, 0x14, 0xc0);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xcc, 0x08);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc9, 0x04, 0x0a, 0x8c, 0x01);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xb1,
++				     0x08, 0x29, 0x29, 0x80, 0x80, 0x4f, 0x4a,
++				     0xaa);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xb2,
++				     0x00, 0x02, 0x00, 0x70, 0x80, 0x00, 0x08,
++				     0x2a, 0x1a, 0x11, 0x15, 0x00, 0x10, 0xa3,
++				     0x87);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xd2, 0x2c, 0x2c);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xb4,
++				     0x02, 0xd4, 0x02, 0xd4, 0x02, 0xba, 0x04,
++				     0xd4, 0x00, 0x00, 0x04, 0xd4, 0x00, 0xff,
++				     0x00, 0xff, 0x00, 0x00, 0x0c, 0x12, 0x00,
++				     0x2d, 0x0e, 0x0e, 0x13, 0x00, 0x8e);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc7,
++				     0x00, 0x00, 0x04, 0xe0, 0x33, 0x00, 0x20,
++				     0x40);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xb6, 0x7b, 0x7b, 0xe3);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xd3,
++				     0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++				     0x05, 0x05, 0x04, 0x04, 0x00, 0x1f, 0x0b,
++				     0x0b, 0x0b, 0x0b, 0x32, 0x10, 0x0a, 0x00,
++				     0x0a, 0x32, 0x16, 0x23, 0x06, 0x23, 0x32,
++				     0x10, 0x06, 0x00, 0x06, 0x00, 0x00, 0x00,
++				     0x00, 0x00, 0x00, 0x00, 0x0a, 0x07, 0x8b);
++	mipi_dsi_msleep(&dsi_ctx, 25);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xbd, 0x01);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xcb, 0x25, 0x11, 0x00);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xbd, 0x00);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xd5,
++				     0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18,
++				     0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18,
++				     0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18,
++				     0x18, 0x18, 0x18, 0x40, 0x40, 0x19, 0x19,
++				     0x18, 0x18, 0x20, 0x20, 0x04, 0x04, 0x03,
++				     0x03, 0x02, 0x02, 0x01, 0x01, 0x00, 0x00,
++				     0x31, 0x31, 0x30, 0x30, 0x2f, 0x2f);
++	mipi_dsi_msleep(&dsi_ctx, 25);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xd6,
++				     0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18,
++				     0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18,
++				     0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18,
++				     0x18, 0x18, 0x18, 0x40, 0x40, 0x19, 0x19,
++				     0x18, 0x18, 0x20, 0x20, 0x00, 0x00, 0x01,
++				     0x01, 0x02, 0x02, 0x03, 0x03, 0x04, 0x04,
++				     0x31, 0x31, 0x30, 0x30, 0x2f, 0x2f);
++	mipi_dsi_msleep(&dsi_ctx, 25);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xd8,
++				     0xaa, 0xaa, 0xaa, 0xba, 0xff, 0xea, 0xaa,
++				     0xaa, 0xaa, 0xba, 0xff, 0xea, 0xaa, 0xaa,
++				     0xaa, 0xba, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa,
++				     0xba, 0xaa, 0xaa);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xbd, 0x01);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xd8,
++				     0xaa, 0xaa, 0xaa, 0xea, 0xff, 0xff, 0xaa,
++				     0xaa, 0xaa, 0xea, 0xff, 0xff, 0xaa, 0xaa,
++				     0xaa, 0xea, 0xff, 0xff, 0xaa, 0xaa, 0xaa,
++				     0xea, 0xff, 0xff);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xbd, 0x02);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xd8,
++				     0xaa, 0xaa, 0xaa, 0xea, 0xff, 0xff, 0xaa,
++				     0xaa, 0xaa, 0xea, 0xff, 0xff);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xbd, 0x03);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xd8,
++				     0xaa, 0xaa, 0xaa, 0xba, 0xff, 0xea, 0xaa,
++				     0xaa, 0xaa, 0xba, 0xff, 0xea, 0xaa, 0xaa,
++				     0xaa, 0xeb, 0xff, 0xff, 0xaa, 0xaa, 0xaa,
++				     0xeb, 0xff, 0xff);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xbd, 0x00);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xe7,
++				     0x0f, 0x0f, 0x1e, 0x74, 0x1e, 0x72, 0x00,
++				     0x50, 0x02, 0x02, 0x00, 0x00, 0x02, 0x02,
++				     0x02, 0x05, 0x14, 0x14, 0x32, 0xb9, 0x23,
++				     0xb9, 0x08);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xbd, 0x01);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xe7,
++				     0x02, 0x00, 0x80, 0x01, 0x80, 0x0e, 0x85,
++				     0x0f);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xbd, 0x02);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xe7,
++				     0x00, 0x00, 0x08, 0x00, 0x01, 0x00, 0x00,
++				     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++				     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++				     0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x02,
++				     0x00);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xbd, 0x00);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xe9, 0xc3);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xcb, 0xd2, 0x35);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xe9, 0x3f);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc1, 0x01);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xbd, 0x01);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xe9, 0xc8);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xd3, 0x81);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xe9, 0x3f);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xbd, 0x00);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc1, 0x01, 0x00);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xbd, 0x01);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc1,
++				     0xff, 0xfa, 0xf5, 0xef, 0xeb, 0xe6, 0xe1,
++				     0xd7, 0xd2, 0xcd, 0xc7, 0xc2, 0xbe, 0xb8,
++				     0xb3, 0xae, 0xa9, 0xa3, 0x9e, 0x95, 0x8c,
++				     0x83, 0x7b, 0x73, 0x6b, 0x63, 0x5b, 0x54,
++				     0x4d, 0x47, 0x40, 0x3a, 0x33, 0x2d, 0x26,
++				     0x20, 0x1a, 0x14, 0x0e, 0x09, 0x06, 0x04,
++				     0x02, 0x01, 0x00, 0x03, 0x56, 0xaf, 0x24,
++				     0x3d, 0x14, 0x0e, 0x1d, 0x5a, 0xb8, 0x3a,
++				     0x40);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xbd, 0x02);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc1,
++				     0xff, 0xfa, 0xf5, 0xef, 0xeb, 0xe6, 0xe1,
++				     0xd7, 0xd2, 0xcd, 0xc7, 0xc2, 0xbe, 0xb8,
++				     0xb3, 0xae, 0xa9, 0xa3, 0x9e, 0x95, 0x8c,
++				     0x83, 0x7b, 0x73, 0x6b, 0x63, 0x5b, 0x54,
++				     0x4d, 0x47, 0x40, 0x3a, 0x33, 0x2d, 0x26,
++				     0x20, 0x1a, 0x14, 0x0e, 0x09, 0x06, 0x04,
++				     0x02, 0x01, 0x00, 0x03, 0x56, 0xaf, 0x24,
++				     0x3d, 0x14, 0x0e, 0x1d, 0x5a, 0xb8, 0x3a,
++				     0x40);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xbd, 0x03);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc1,
++				     0xff, 0xfa, 0xf5, 0xef, 0xeb, 0xe6, 0xe1,
++				     0xd7, 0xd2, 0xcd, 0xc7, 0xc2, 0xbe, 0xb8,
++				     0xb3, 0xae, 0xa9, 0xa3, 0x9e, 0x95, 0x8c,
++				     0x83, 0x7b, 0x73, 0x6b, 0x63, 0x5b, 0x54,
++				     0x4d, 0x47, 0x40, 0x3a, 0x33, 0x2d, 0x26,
++				     0x20, 0x1a, 0x14, 0x0e, 0x09, 0x06, 0x04,
++				     0x02, 0x01, 0x00, 0x03, 0x56, 0xaf, 0x24,
++				     0x3d, 0x14, 0x0e, 0x1d, 0x5a, 0xb8, 0x3a,
++				     0x40);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xbd, 0x00);
++	mipi_dsi_dcs_exit_sleep_mode_multi(&dsi_ctx);
++	mipi_dsi_msleep(&dsi_ctx, 120);
++	mipi_dsi_dcs_set_display_on_multi(&dsi_ctx);
++	mipi_dsi_msleep(&dsi_ctx, 20);
++
++	return dsi_ctx.accum_err;
++}
++
++static int rpdlp_top_off(struct rpdlp_top *ctx)
++{
++	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };
++
++	/* qcom,mdss-dsi-off-command-state = "dsi_hs_mode" */
++	ctx->dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;
++
++	mipi_dsi_dcs_set_display_off_multi(&dsi_ctx);
++	mipi_dsi_msleep(&dsi_ctx, 50);
++	mipi_dsi_dcs_enter_sleep_mode_multi(&dsi_ctx);
++	mipi_dsi_msleep(&dsi_ctx, 120);
++
++	return dsi_ctx.accum_err;
++}
++
++static int rpdlp_top_prepare(struct drm_panel *panel)
++{
++	struct rpdlp_top *ctx = to_rpdlp_top(panel);
++	struct device *dev = &ctx->dsi->dev;
++	int ret;
++
++	ret = rpdlp_top_power_on(ctx);
++	if (ret < 0) {
++		dev_err(dev, "Failed to enable supplies: %d\n", ret);
++		return ret;
++	}
++
++	rpdlp_top_reset(ctx);
++
++	ret = rpdlp_top_on(ctx);
++	if (ret < 0) {
++		dev_err(dev, "Failed to initialize panel: %d\n", ret);
++		gpiod_set_value_cansleep(ctx->reset_gpio, 1);
++		msleep(20);
++		rpdlp_top_power_off(ctx, RPDLP_TOP_NUM_SUPPLIES);
++		return ret;
++	}
++
++	return 0;
++}
++
++static int rpdlp_top_unprepare(struct drm_panel *panel)
++{
++	struct rpdlp_top *ctx = to_rpdlp_top(panel);
++	struct device *dev = &ctx->dsi->dev;
++	int ret;
++
++	ret = rpdlp_top_off(ctx);
++	if (ret < 0)
++		dev_err(dev, "Failed to un-initialize panel: %d\n", ret);
++
++	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
++	msleep(20);
++	rpdlp_top_power_off(ctx, RPDLP_TOP_NUM_SUPPLIES);
++
++	return 0;
++}
++
++/*
++ * 1080x1920 at 60 Hz, porches (front/pulse/back) 28/12/16 and 44/5/5. Android
++ * runs the link at 809.22 Mbps a lane (qcom,mdss-dsi-panel-clockrate); this
++ * mode gives 807.3.
++ */
++static const struct drm_display_mode rpdlp_top_mode = {
++	.clock = (1080 + 28 + 12 + 16) * (1920 + 44 + 5 + 5) * 60 / 1000,
++	.hdisplay = 1080,
++	.hsync_start = 1080 + 28,
++	.hsync_end = 1080 + 28 + 12,
++	.htotal = 1080 + 28 + 12 + 16,
++	.vdisplay = 1920,
++	.vsync_start = 1920 + 44,
++	.vsync_end = 1920 + 44 + 5,
++	.vtotal = 1920 + 44 + 5 + 5,
++	.type = DRM_MODE_TYPE_DRIVER | DRM_MODE_TYPE_PREFERRED,
++};
++
++static int rpdlp_top_get_modes(struct drm_panel *panel,
++			       struct drm_connector *connector)
++{
++	return drm_connector_helper_get_modes_fixed(connector, &rpdlp_top_mode);
++}
++
++static enum drm_panel_orientation rpdlp_top_get_orientation(struct drm_panel *panel)
++{
++	struct rpdlp_top *ctx = to_rpdlp_top(panel);
++
++	return ctx->orientation;
++}
++
++static const struct drm_panel_funcs rpdlp_top_panel_funcs = {
++	.prepare = rpdlp_top_prepare,
++	.unprepare = rpdlp_top_unprepare,
++	.get_modes = rpdlp_top_get_modes,
++	.get_orientation = rpdlp_top_get_orientation,
++};
++
++static int rpdlp_top_probe(struct mipi_dsi_device *dsi)
++{
++	struct device *dev = &dsi->dev;
++	struct rpdlp_top *ctx;
++	unsigned int i;
++	int ret;
++
++	ctx = devm_drm_panel_alloc(dev, struct rpdlp_top, panel,
++				   &rpdlp_top_panel_funcs,
++				   DRM_MODE_CONNECTOR_DSI);
++	if (IS_ERR(ctx))
++		return PTR_ERR(ctx);
++
++	for (i = 0; i < RPDLP_TOP_NUM_SUPPLIES; i++)
++		ctx->supplies[i].supply = rpdlp_top_supplies[i].name;
++
++	ret = devm_regulator_bulk_get(dev, RPDLP_TOP_NUM_SUPPLIES,
++				      ctx->supplies);
++	if (ret < 0)
++		return dev_err_probe(dev, ret, "Failed to get regulators\n");
++
++	ctx->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
++	if (IS_ERR(ctx->reset_gpio))
++		return dev_err_probe(dev, PTR_ERR(ctx->reset_gpio),
++				     "Failed to get reset-gpios\n");
++
++	ret = drm_of_get_panel_orientation(dev->of_node, &ctx->orientation);
++	if (ret < 0)
++		return dev_err_probe(dev, ret, "Failed to get orientation\n");
++
++	ctx->dsi = dsi;
++	mipi_dsi_set_drvdata(dsi, ctx);
++
++	/*
++	 * Four lanes, RGB888, non-burst with sync events; the clock lane may
++	 * stop between transfers (no qcom,mdss-dsi-force-clock-lane-hs) and an
++	 * EoT packet ends each transmission (qcom,mdss-dsi-tx-eot-append).
++	 */
++	dsi->lanes = 4;
++	dsi->format = MIPI_DSI_FMT_RGB888;
++	dsi->mode_flags = MIPI_DSI_MODE_VIDEO | MIPI_DSI_CLOCK_NON_CONTINUOUS;
++
++	/* qcom,mdss-dsi-lp11-init: the link is in LP-11 before the panel resets. */
++	ctx->panel.prepare_prev_first = true;
++
++	ret = drm_panel_of_backlight(&ctx->panel);
++	if (ret)
++		return dev_err_probe(dev, ret, "Failed to get backlight\n");
++
++	drm_panel_add(&ctx->panel);
++
++	ret = mipi_dsi_attach(dsi);
++	if (ret < 0) {
++		drm_panel_remove(&ctx->panel);
++		return dev_err_probe(dev, ret, "Failed to attach to DSI host\n");
++	}
++
++	return 0;
++}
++
++static void rpdlp_top_remove(struct mipi_dsi_device *dsi)
++{
++	struct rpdlp_top *ctx = mipi_dsi_get_drvdata(dsi);
++	int ret;
++
++	ret = mipi_dsi_detach(dsi);
++	if (ret < 0)
++		dev_err(&dsi->dev, "Failed to detach from DSI host: %d\n", ret);
++
++	drm_panel_remove(&ctx->panel);
++}
++
++static const struct of_device_id rpdlp_top_of_match[] = {
++	{ .compatible = "retroidpocket,duolite-plus-hx83112a" },
++	{ /* sentinel */ }
++};
++MODULE_DEVICE_TABLE(of, rpdlp_top_of_match);
++
++static struct mipi_dsi_driver rpdlp_top_driver = {
++	.probe = rpdlp_top_probe,
++	.remove = rpdlp_top_remove,
++	.driver = {
++		.name = "panel-retroid-duolite-plus-hx83112a",
++		.of_match_table = rpdlp_top_of_match,
++	},
++};
++module_mipi_dsi_driver(rpdlp_top_driver);
++
++MODULE_DESCRIPTION("Retroid Pocket Duo Lite Plus top panel (Himax HX83112A) driver");
++MODULE_LICENSE("GPL");

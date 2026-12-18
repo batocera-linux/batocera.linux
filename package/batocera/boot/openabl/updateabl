@@ -30,6 +30,10 @@ fi
 case "$HW_DEVICE" in
   SDM845|SM4450|SM6115|SM7675|SM8250|SM8550|SM8650|SM8750)
     ;;
+  SM7750)
+    # OpenABL names the SM7750 by its Q7790 part
+    HW_DEVICE=Q7790
+    ;;
   *)
     echo "This script is not compatible with device: $HW_DEVICE"
     exit 1

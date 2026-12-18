@@ -1,0 +1,68 @@
+From: sunshineinabox <aqemail@gmail.com>
+Subject: [PATCH] scsi: ufs: qcom: never rewrite bRefClkFreq on eliza
+
+ufshcd rewrites the device's bRefClkFreq whenever it differs from the
+host's ref_clk, and the value survives power cycles. On the Retroid
+Pocket Duo a 38.4 MHz ref_clk rewrote it from 19.2 MHz and broke the
+link, so on Eliza only log a mismatch and never write it.
+---
+diff --git a/drivers/ufs/core/ufshcd.c b/drivers/ufs/core/ufshcd.c
+index 7029992..5260e6b 100644
+--- a/drivers/ufs/core/ufshcd.c
++++ b/drivers/ufs/core/ufshcd.c
+@@ -9301,6 +9301,12 @@ static int ufshcd_set_dev_ref_clk(struct ufs_hba *hba)
+ 	if (ref_clk == freq)
+ 		goto out; /* nothing to update */
+ 
++	if (hba->quirks & UFSHCD_QUIRK_KEEP_DEV_REF_CLK) {
++		dev_warn(hba->dev, "bRefClkFreq is %u, ref_clk is %lu Hz: left as is\n",
++			 ref_clk, ufs_ref_clk_freqs[freq].freq_hz);
++		goto out;
++	}
++
+ 	err = ufshcd_query_attr_retry(hba, UPIU_QUERY_OPCODE_WRITE_ATTR,
+ 			QUERY_ATTR_IDN_REF_CLK_FREQ, 0, 0, &freq);
+ 
+diff --git a/drivers/ufs/host/ufs-qcom.c b/drivers/ufs/host/ufs-qcom.c
+index 3ea9c21..4ff5814 100644
+--- a/drivers/ufs/host/ufs-qcom.c
++++ b/drivers/ufs/host/ufs-qcom.c
+@@ -3090,6 +3090,12 @@ static const struct ufs_qcom_drvdata ufs_qcom_sm8550_drvdata = {
+ 	.no_phy_retention = true,
+ };
+ 
++/* Eliza: as SM8550, without rewriting bRefClkFreq. The Duo's UFS runs at 19.2 MHz. */
++static const struct ufs_qcom_drvdata ufs_qcom_eliza_drvdata = {
++	.quirks = UFSHCD_QUIRK_BROKEN_LSDBS_CAP | UFSHCD_QUIRK_KEEP_DEV_REF_CLK,
++	.no_phy_retention = true,
++};
++
+ static const struct ufs_qcom_drvdata ufs_qcom_sa8255p_drvdata = {
+ 	.vops = &ufs_hba_qcom_sa8255p_vops
+ };
+@@ -3099,7 +3105,7 @@ static const struct of_device_id ufs_qcom_of_match[] __maybe_unused = {
+ 	{ .compatible = "qcom,milos-ufshc", .data = &ufs_qcom_milos_drvdata },
+ 	{ .compatible = "qcom,sm8550-ufshc", .data = &ufs_qcom_sm8550_drvdata },
+ 	{ .compatible = "qcom,sm8650-ufshc", .data = &ufs_qcom_sm8550_drvdata },
+-	{ .compatible = "qcom,eliza-ufshc", .data = &ufs_qcom_sm8550_drvdata },
++	{ .compatible = "qcom,eliza-ufshc", .data = &ufs_qcom_eliza_drvdata },
+ 	{ .compatible = "qcom,sm8750-ufshc", .data = &ufs_qcom_sm8550_drvdata },
+ 	{ .compatible = "qcom,sa8255p-ufshc", .data = &ufs_qcom_sa8255p_drvdata },
+ 	{},
+diff --git a/include/ufs/ufshcd.h b/include/ufs/ufshcd.h
+index be62165..f5caf99 100644
+--- a/include/ufs/ufshcd.h
++++ b/include/ufs/ufshcd.h
+@@ -817,6 +817,12 @@ enum ufshcd_quirks {
+ 	 * allowed by M-PHY spec ver 6.0.
+ 	 */
+ 	UFSHCD_QUIRK_EXTENDED_TX_EQTR_ADAPT_LENGTH_L0L1L2L3	= 1 << 28,
++
++	/*
++	 * bRefClkFreq survives power cycles and the bootloader runs the link from it,
++	 * so never rewrite it.
++	 */
++	UFSHCD_QUIRK_KEEP_DEV_REF_CLK			= 1 << 29,
+ };
+ 
+ enum ufshcd_caps {

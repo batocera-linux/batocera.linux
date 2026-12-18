@@ -134,7 +134,7 @@ detect_device() {
             DEVICE="/dev/mmcblk1"
             IS_EMMC=true
             ;;
-        SM7675|SM8250|SM8550|SM8650|SM8750)
+        SM7675|SM7750|SM8250|SM8550|SM8650|SM8750)
             DEVICE="/dev/sda"
             IS_EMMC=false
             ;;

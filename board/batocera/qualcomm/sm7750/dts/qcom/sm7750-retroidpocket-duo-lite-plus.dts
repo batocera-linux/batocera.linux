@@ -1,0 +1,271 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * Imported from retroforge-linux/os-build 034a1053 (kernel/dts); adapted for Batocera.
+ */
+
+/dts-v1/;
+
+#include <dt-bindings/pinctrl/qcom,pmic-gpio.h>
+
+#include "sm7750-retroidpocket-duo.dts"
+
+/delete-node/ &vddio_touch_bottom;
+/delete-node/ &vddio_touch_top;
+/delete-node/ &duo_top_panel_te;
+/delete-node/ &duo_bottom_panel_te;
+/delete-node/ &duo_top_touch_sleep;
+/delete-node/ &fan_pwm_default;
+
+/ {
+	model = "Retroid Pocket Duo Lite Plus";
+	compatible = "retroidpocket,duo-lite-plus", "qcom,eliza";
+
+	backlight_top: backlight-top {
+		compatible = "pwm-backlight";
+		pwms = <&pm7550_pwm 3 100000>;
+		brightness-levels = <0 4095>;
+		num-interpolated-steps = <4095>;
+		default-brightness-level = <2048>;
+
+		pinctrl-0 = <&top_backlight_pwm_default>;
+		pinctrl-names = "default";
+	};
+
+	backlight_bottom: backlight-bottom {
+		compatible = "pwm-backlight";
+		pwms = <&bottom_backlight_pwm 0 40000>;
+		brightness-levels = <0 4095>;
+		num-interpolated-steps = <4095>;
+		default-brightness-level = <2048>;
+	};
+
+	bottom_backlight_pwm: pwm-1 {
+		compatible = "clk-pwm";
+		clocks = <&gcc GCC_GP1_CLK>;
+		#pwm-cells = <2>;
+
+		pinctrl-0 = <&bottom_backlight_pwm_default>;
+		pinctrl-1 = <&bottom_backlight_pwm_sleep>;
+		pinctrl-names = "default", "sleep";
+	};
+
+	fan_pwm: pwm-3 {
+		compatible = "clk-pwm";
+		clocks = <&gcc GCC_GP3_CLK>;
+		#pwm-cells = <2>;
+
+		pinctrl-0 = <&fan_clk_pwm_default>;
+		pinctrl-1 = <&fan_clk_pwm_sleep>;
+		pinctrl-names = "default", "sleep";
+	};
+
+	vdd_lcd_top: regulator-top-lcd-vdd {
+		compatible = "regulator-fixed";
+		regulator-name = "top-lcd-vdd";
+		gpio = <&tlmm 184 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+	};
+
+	vsp_lcd_top: regulator-top-lcd-vsp {
+		compatible = "regulator-fixed";
+		regulator-name = "top-lcd-vsp";
+		gpio = <&tlmm 129 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+	};
+
+	vsn_lcd_top: regulator-top-lcd-vsn {
+		compatible = "regulator-fixed";
+		regulator-name = "top-lcd-vsn";
+		gpio = <&tlmm 130 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+	};
+
+	vsp_lcd_bottom: regulator-bottom-lcd-vsp {
+		compatible = "regulator-fixed";
+		regulator-name = "bottom-lcd-vsp";
+		gpio = <&tlmm 175 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+	};
+
+	vsn_lcd_bottom: regulator-bottom-lcd-vsn {
+		compatible = "regulator-fixed";
+		regulator-name = "bottom-lcd-vsn";
+		gpio = <&tlmm 176 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+	};
+};
+
+&duo_top_panel_reset {
+	pins = "gpio71";
+};
+
+&duo_top_panel_reset_sleep {
+	pins = "gpio71";
+};
+
+&duo_top_touch_default {
+	pins = "gpio16", "gpio74";
+};
+
+&i2c2 {
+	status = "disabled";
+
+	/delete-node/ vibrator@5a;
+};
+
+&i2c6 {
+	touchscreen@38 {
+		label = "bottom_touchscreen";
+		iovcc-supply = <&vddio_panel_bottom>;
+	};
+};
+
+&i2c8 {
+	/delete-node/ touchscreen@38;
+
+	touchscreen@48 {
+		compatible = "himax,hx83112a";
+		reg = <0x48>;
+		label = "top_touchscreen";
+
+		interrupt-parent = <&tlmm>;
+		interrupts = <74 IRQ_TYPE_LEVEL_LOW>;
+		reset-gpios = <&tlmm 16 GPIO_ACTIVE_LOW>;
+
+		vdd-supply = <&vreg_l22b>;
+		panel = <&top_panel>;
+
+		pinctrl-0 = <&duo_top_touch_default>;
+		pinctrl-names = "default";
+
+		touchscreen-size-x = <1080>;
+		touchscreen-size-y = <1920>;
+	};
+};
+
+&i2c15 {
+	clock-frequency = <400000>;
+	status = "okay";
+
+	vibrator@5a {
+		compatible = "awinic,aw86927";
+		reg = <0x5a>;
+		interrupts-extended = <&tlmm 125 IRQ_TYPE_EDGE_FALLING>;
+		reset-gpios = <&tlmm 68 GPIO_ACTIVE_LOW>;
+		pinctrl-0 = <&haptics_default>;
+		pinctrl-names = "default";
+		firmware-name = "qcom/sm7750/retroidpocket/duo/haptic_ram.bin";
+		awinic,boost-microvolt = <8000000>;
+	};
+};
+
+&mdss_dsi0 {
+	top_panel: panel@0 {
+		compatible = "retroidpocket,duolite-plus-hx83112a";
+
+		lcd-vdd-supply = <&vdd_lcd_top>;
+		vsp-supply = <&vsp_lcd_top>;
+		vsn-supply = <&vsn_lcd_top>;
+		reset-gpios = <&tlmm 71 GPIO_ACTIVE_LOW>;
+		backlight = <&backlight_top>;
+
+		pinctrl-0 = <&duo_top_panel_reset>;
+		pinctrl-1 = <&duo_top_panel_reset_sleep>;
+	};
+};
+
+&mdss_dsi1 {
+	panel@0 {
+		compatible = "retroidpocket,duolite-plus-gh7005";
+
+		/delete-property/ vddio-supply;
+		/delete-property/ vci-supply;
+		lcd-vddio-supply = <&vddio_panel_bottom>;
+		lcd-vdd-supply = <&vci_panel_bottom>;
+		vsp-supply = <&vsp_lcd_bottom>;
+		vsn-supply = <&vsn_lcd_bottom>;
+		backlight = <&backlight_bottom>;
+
+		pinctrl-0 = <&duo_bottom_panel_reset>;
+		pinctrl-1 = <&duo_bottom_panel_reset_sleep>;
+	};
+};
+
+&mdss_dsi1_out {
+	/delete-property/ qcom,te-source;
+};
+
+&pm7550_gpios {
+	top_backlight_pwm_default: top-backlight-pwm-default-state {
+		pins = "gpio9";
+		function = "func1";
+		qcom,drive-strength = <PMIC_GPIO_STRENGTH_MED>;
+		input-disable;
+		output-enable;
+		bias-disable;
+		power-source = <1>;
+	};
+};
+
+&pwm_fan {
+	pwms = <&fan_pwm 0 40000>;
+	pinctrl-0 = <&fan_tach_default>;
+};
+
+&tlmm {
+	bottom_backlight_pwm_default: bottom-backlight-pwm-default-state {
+		pins = "gpio53";
+		function = "gcc_gp1";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	bottom_backlight_pwm_sleep: bottom-backlight-pwm-sleep-state {
+		pins = "gpio53";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+
+	fan_clk_pwm_default: fan-clk-pwm-default-state {
+		pins = "gpio30";
+		function = "gcc_gp3";
+		drive-strength = <2>;
+		bias-pull-up;
+	};
+
+	fan_clk_pwm_sleep: fan-clk-pwm-sleep-state {
+		pins = "gpio30";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+};
+
+&uart10 {
+	gamepad {
+		// Batocera - its own name for the ES mapping, on/off triggers via rsinput 3002
+		gamepad-name = "Retroid Pocket Duo Lite Plus Gamepad";
+		digital-triggers;
+		/delete-property/ trigger-max;
+		/delete-property/ trigger-left-deadzone;
+		/delete-property/ trigger-right-deadzone;
+	};
+};
+
+&vreg_l8b {
+	regulator-min-microvolt = <1800000>;
+	regulator-max-microvolt = <1800000>;
+};
+
+&vreg_l19b {
+	regulator-min-microvolt = <3000000>;
+};
+
+&vreg_l22b {
+	regulator-min-microvolt = <2700000>;
+};
+
+&vreg_l1g {
+	regulator-min-microvolt = <1200000>;
+};

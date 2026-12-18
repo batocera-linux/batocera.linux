@@ -1,0 +1,87 @@
+From 80547bda5552db26bdced2e27308d4ebd1ee1bfe Mon Sep 17 00:00:00 2001
+From: Armada <no-reply@armadaos.dev>
+Date: Fri, 4 Dec 2026 05:21:16 -0800
+Subject: [PATCH] freedreno: don't register a BV bin preamble on A722
+
+Mark A722 as having no BV pipe and register only the BR preamble.
+
+A722 has no BV pipe (no concurrent binning). Turnip registers the bin
+restore preamble for BR, then a reduced one for BV that leaves out the
+CCU and RB_BUFFER_CNTL/RB_CLEAR_TARGET state. On A722 the BV
+registration replaces the BR one, so when gamescope's realtime queue
+preempts a game between GMEM bins, the bin resumes with whatever
+RB_BUFFER_CNTL the compositor left (render targets in sysmem). The
+tile is then written to the GMEM pass's sysmem base, 0: CCU write
+faults at iova 0x0-0x2000 and stale tiles flickering on screen, most
+visibly with the perf overlay and QAM composited over Mina the Hollower.
+
+Qualcomm's KGSL agrees: it puts the A722 (gen7_17_0) in its gen7_14_0
+family, which has no BV pipe, and skips the BV pipe's setup for it:
+https://github.com/qualcomm-linux/kgsl/blob/2b2d762c0b843c560d2ae2203f6b3cfe1474fb3f/adreno.h#L1520
+---
+ src/freedreno/common/freedreno_dev_info.h |  5 +++++
+ src/freedreno/common/freedreno_devices.py |  3 ++-
+ src/freedreno/vulkan/tu_cmd_buffer.cc     | 20 +++++++++++++-------
+ 3 files changed, 20 insertions(+), 8 deletions(-)
+
+diff --git a/src/freedreno/common/freedreno_dev_info.h b/src/freedreno/common/freedreno_dev_info.h
+index 2adf36aa81e..612f72c23ce 100644
+--- a/src/freedreno/common/freedreno_dev_info.h
++++ b/src/freedreno/common/freedreno_dev_info.h
+@@ -452,6 +452,11 @@ struct fd_dev_info {
+        */
+       bool ubwc_coherency_quirk;
+ 
++      /* The GPU has no BV pipe (no concurrent binning), so state set for
++       * the BV thread lands on BR instead.
++       */
++      bool no_bv;
++
+       /* Whether CP_ALWAYS_ON_COUNTER only resets on device loss rather than
+        * on every suspend/resume.
+        */
+diff --git a/src/freedreno/common/freedreno_devices.py b/src/freedreno/common/freedreno_devices.py
+index eb9d6c359e7..7f54b063aa6 100644
+--- a/src/freedreno/common/freedreno_devices.py
++++ b/src/freedreno/common/freedreno_devices.py
+@@ -1303,7 +1303,7 @@ add_gpus([
+         CHIP.A7XX,
+         # The stock driver leaves EOLM/EOGM off.
+         [a7xx_base, a7xx_gen1,
+-         GPUProps(has_eolm_eogm = False)],
++         GPUProps(has_eolm_eogm = False, no_bv = True)],
+         num_ccu = 2,
+         tile_align_w = 64,
+         tile_align_h = 16,
+diff --git a/src/freedreno/vulkan/tu_cmd_buffer.cc b/src/freedreno/vulkan/tu_cmd_buffer.cc
+index 7031c0d98aa..abde8630e11 100644
+--- a/src/freedreno/vulkan/tu_cmd_buffer.cc
++++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
+@@ -2565,14 +2565,20 @@ tu_init_hw(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
+                   CP_SET_AMBLE_2_TYPE(BIN_PREAMBLE_AMBLE_TYPE));
+ 
+    if (CHIP >= A7XX) {
+-      tu7_thread_control(cs, CP_SET_THREAD_BV);
++      /* Without a BV pipe the BV amble replaces the BR one, and the GPU
++       * restores bins without the CCU and RB_BUFFER_CNTL state after a
++       * preemption.
++       */
++      if (!cmd->device->physical_device->info->props.no_bv) {
++         tu7_thread_control(cs, CP_SET_THREAD_BV);
+ 
+-      tu_cs_emit_pkt7(cs, CP_SET_AMBLE, 3);
+-      tu_cs_emit_qw(cs, cmd->device->bin_preamble_bv_entry.bo->iova +
+-                        cmd->device->bin_preamble_bv_entry.offset);
+-      tu_cs_emit(cs, CP_SET_AMBLE_2_DWORDS(cmd->device->bin_preamble_bv_entry.size /
+-                                           sizeof(uint32_t)) |
+-                     CP_SET_AMBLE_2_TYPE(BIN_PREAMBLE_AMBLE_TYPE));
++         tu_cs_emit_pkt7(cs, CP_SET_AMBLE, 3);
++         tu_cs_emit_qw(cs, cmd->device->bin_preamble_bv_entry.bo->iova +
++                           cmd->device->bin_preamble_bv_entry.offset);
++         tu_cs_emit(cs, CP_SET_AMBLE_2_DWORDS(cmd->device->bin_preamble_bv_entry.size /
++                                              sizeof(uint32_t)) |
++                        CP_SET_AMBLE_2_TYPE(BIN_PREAMBLE_AMBLE_TYPE));
++      }
+ 
+       tu7_thread_control(cs, CP_SET_THREAD_BOTH);
+ 

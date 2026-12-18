@@ -1,0 +1,62 @@
+From: spycat88 <spycat88@users.noreply.github.com>
+Subject: [PATCH] clk: qcom: gcc-eliza: switch GP clocks to clk_rcg2_gp_ops
+
+The GP1-3 RCGs only reach the 50/100/200 MHz in their frequency table,
+so a clk-pwm on top of them cannot produce a kHz-range PWM.
+clk_rcg2_gp_ops computes M/N/D and the pre-divider for any rate from the
+current parent instead. The same change as SM6115 (0140), SM4450 (0141)
+and SM8250 (0144), after Xilin Wu's sc7280 patch.
+
+The Retroid Pocket Duo Lite Plus needs two of them, as its Android DT
+has them: the bottom LCD's backlight on GCC_GP1 (TLMM gpio53, gcc_gp1,
+25 kHz) and the fan on GCC_GP3 (TLMM gpio30, gcc_gp3, 25 kHz), both
+through clk-pwm.
+
+Link: https://lore.kernel.org/linux-arm-msm/20260406-gcc-gpclk-sc7280-2b412227c5fa@radxa.com/
+
+retroforge: not posted.
+---
+ drivers/clk/qcom/gcc-eliza.c | 9 +++------
+ 1 file changed, 3 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/clk/qcom/gcc-eliza.c b/drivers/clk/qcom/gcc-eliza.c
+index e26e6e6e5..6f58e970e 100644
+--- a/drivers/clk/qcom/gcc-eliza.c
++++ b/drivers/clk/qcom/gcc-eliza.c
+@@ -357,9 +357,6 @@ static struct clk_regmap_mux gcc_usb3_prim_phy_pipe_clk_src = {
+ };
+ 
+ static const struct freq_tbl ftbl_gcc_gp1_clk_src[] = {
+-	F(50000000, P_GCC_GPLL0_OUT_EVEN, 6, 0, 0),
+-	F(100000000, P_GCC_GPLL0_OUT_MAIN, 6, 0, 0),
+-	F(200000000, P_GCC_GPLL0_OUT_MAIN, 3, 0, 0),
+ 	{ }
+ };
+ 
+@@ -375,7 +372,7 @@ static struct clk_rcg2 gcc_gp1_clk_src = {
+ 		.parent_data = gcc_parent_data_1,
+ 		.num_parents = ARRAY_SIZE(gcc_parent_data_1),
+ 		.flags = CLK_SET_RATE_PARENT,
+-		.ops = &clk_rcg2_shared_ops,
++		.ops = &clk_rcg2_gp_ops,
+ 	},
+ };
+ 
+@@ -391,7 +388,7 @@ static struct clk_rcg2 gcc_gp2_clk_src = {
+ 		.parent_data = gcc_parent_data_1,
+ 		.num_parents = ARRAY_SIZE(gcc_parent_data_1),
+ 		.flags = CLK_SET_RATE_PARENT,
+-		.ops = &clk_rcg2_shared_ops,
++		.ops = &clk_rcg2_gp_ops,
+ 	},
+ };
+ 
+@@ -407,7 +404,7 @@ static struct clk_rcg2 gcc_gp3_clk_src = {
+ 		.parent_data = gcc_parent_data_1,
+ 		.num_parents = ARRAY_SIZE(gcc_parent_data_1),
+ 		.flags = CLK_SET_RATE_PARENT,
+-		.ops = &clk_rcg2_shared_ops,
++		.ops = &clk_rcg2_gp_ops,
+ 	},
+ };
+ 

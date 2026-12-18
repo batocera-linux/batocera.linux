@@ -161,7 +161,15 @@ do_videostart ()
     
     mpv_video=""
 
-    video_rotation=$(batocera-settings-get-master "display.rotate.${effectiveDrmOutput}")
+    # a connector's own setting beats its type's, screens of one type can face different ways
+    video_rotation=""
+    if [ -n "$splash_output" ]; then
+        video_rotation=$(batocera-settings-get-master "display.rotate.${splash_output}")
+    fi
+    if test -z "${video_rotation}"
+    then
+	video_rotation=$(batocera-settings-get-master "display.rotate.${effectiveDrmOutput}")
+    fi
     if test -z "${video_rotation}"
     then
 	video_rotation=$(batocera-settings-get-master display.rotate)
