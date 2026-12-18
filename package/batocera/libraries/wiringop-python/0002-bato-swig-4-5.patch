@@ -1,0 +1,17 @@
+Build the SPI typemap with SWIG 4.5
+
+SWIG 4.3 added an argument to SWIG_Python_AppendOutput and SWIG 4.5
+dropped the PyString_* aliases (PyString_FromStringAndSize never had
+one). Use the SWIG_AppendOutput macro and return the SPI data as bytes.
+
+--- a/wiringpi.i
++++ b/wiringpi.i
+@@ -286,7 +286,7 @@
+ };
+ 
+ %typemap(argout) (unsigned char *data) {
+-      $result = SWIG_Python_AppendOutput($result, PyString_FromStringAndSize((char *) $1, result));
++      $result = SWIG_AppendOutput($result, PyBytes_FromStringAndSize((char *) $1, result));
+ };
+ 
+ %include "bindings.i"
