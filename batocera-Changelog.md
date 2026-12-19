@@ -192,7 +192,7 @@
 - Amiberry to v8.6.0
 - AnyBOR to v0.3.0 with 34 more engine profiles and automatic vertical CRT orientation
 - AppleWin to Nov 8, 2026 build
-- Armsx2 to 2.9.5
+- Armsx2 to 3.0.4
 - Azahar to 2127.1.1
 - CatacombGL to Nov 29, 2026 build
 - CDogs to 2.5.0
