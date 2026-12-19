@@ -197,6 +197,7 @@
 - CatacombGL to Nov 29, 2026 build
 - CDogs to 2.5.0
 - Cemu to Nov 13, 2026 build
+- CLK to 2026-12-17
 - Commander Genius to v3.6.4
 - CorsixTH to v0.70.3
 - Dolphin-Emu to Nov 19, 2026 build
