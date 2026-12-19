@@ -123,6 +123,7 @@
 - PCSX2 could lose memory card saves when closed during a write
 - PPSSPP exit hotkey did nothing when no controller was connected
 - Qualcomm devices crashed recording 720p video with the hardware encoder
+- Radxa ROCK 4C+ had no 3.5 mm analogue audio
 - Rapture CYPHER controller had no rumble, motion sensors or touchpad on its 2.4 GHz dongle
 - Recordings were lost when the x86 hardware HEVC encoder crashed
 - Restarting EmulationStation from its init script failed on Wayland (labwc)
@@ -130,6 +131,7 @@
 - RetroArch cores that switch to Vulkan by themselves, like the Parallel graphics plugins of Parallel N64 and Mupen64Plus-Next, ran on the integrated GPU instead of the discrete one
 - RetroArch held the left stick up on Bluetooth Xbox controllers (xpadneo)
 - Retroid Pocket Classic speaker only played one audio channel
+- RK3399 HDMI monitors were missing 1280x1024 when it needs a 108 MHz pixel clock
 - RPCS3 data move copied symlinked dev_hdd0 folders (e.g. games on another drive) in full, and failed when dev_hdd0 itself was a link
 - Screenshots and batocera-resolution failed on Wayland without a login environment (e.g. over SSH)
 - SDLPoP was stretched to 16:10 behind its 4:3 bezel

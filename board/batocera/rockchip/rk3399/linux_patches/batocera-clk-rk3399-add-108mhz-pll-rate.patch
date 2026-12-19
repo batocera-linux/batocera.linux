@@ -1,0 +1,15 @@
+clk: rockchip: rk3399: add a 108 MHz PLL rate
+
+dw_hdmi-rockchip drops modes whose pixel clock the VPLL can't reach within
+0.1 %. 108 MHz (1280x1024@60) was rounded to 106.5 MHz.
+
+--- a/drivers/clk/rockchip/clk-rk3399.c
++++ b/drivers/clk/rockchip/clk-rk3399.c
+@@ -96,6 +96,7 @@
+ 	RK3036_PLL_RATE( 297000000, 1, 99, 4, 2, 1, 0),
+ 	RK3036_PLL_RATE( 216000000, 1, 72, 4, 2, 1, 0),
+ 	RK3036_PLL_RATE( 148500000, 1, 99, 4, 4, 1, 0),
++	RK3036_PLL_RATE( 108000000, 1, 72, 4, 4, 1, 0),
+ 	RK3036_PLL_RATE( 106500000, 1, 71, 4, 4, 1, 0),
+ 	RK3036_PLL_RATE(  96000000, 1, 64, 4, 4, 1, 0),
+ 	RK3036_PLL_RATE(  74250000, 2, 99, 4, 4, 1, 0),
