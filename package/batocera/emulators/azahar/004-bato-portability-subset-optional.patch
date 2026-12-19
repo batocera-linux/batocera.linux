@@ -2,7 +2,7 @@ Vulkan-Headers 1.4.370 dropped VK_KHR_portability_subset; only build its use whe
 
 --- a/src/citra_libretro/libretro_vk.cpp
 +++ b/src/citra_libretro/libretro_vk.cpp
-@@ -97,7 +97,9 @@
+@@ -101,7 +101,9 @@
      AddExtensionIfAvailable(enabled_exts, available_exts,
                              VK_EXT_EXTERNAL_MEMORY_HOST_EXTENSION_NAME);
      AddExtensionIfAvailable(enabled_exts, available_exts, VK_EXT_TOOLING_INFO_EXTENSION_NAME);
@@ -11,7 +11,7 @@ Vulkan-Headers 1.4.370 dropped VK_KHR_portability_subset; only build its use whe
 +#endif
      const bool has_custom_border_color = AddExtensionIfAvailable(
          enabled_exts, available_exts, VK_EXT_CUSTOM_BORDER_COLOR_EXTENSION_NAME);
- 
+     const bool has_index_type_uint8 = AddExtensionIfAvailable(
 --- a/src/video_core/renderer_vulkan/vk_instance.cpp
 +++ b/src/video_core/renderer_vulkan/vk_instance.cpp
 @@ -396,7 +396,10 @@
@@ -26,7 +26,7 @@ Vulkan-Headers 1.4.370 dropped VK_KHR_portability_subset; only build its use whe
          vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT,
          vk::PhysicalDeviceTimelineSemaphoreFeaturesKHR,
          vk::PhysicalDeviceCustomBorderColorFeaturesEXT, vk::PhysicalDeviceIndexTypeUint8FeaturesEXT,
-@@ -406,7 +409,9 @@
+@@ -407,7 +410,9 @@
      const vk::StructureChain properties_chain =
          physical_device
              .getProperties2<vk::PhysicalDeviceProperties2, vk::PhysicalDeviceDriverProperties,
@@ -36,7 +36,7 @@ Vulkan-Headers 1.4.370 dropped VK_KHR_portability_subset; only build its use whe
                              vk::PhysicalDeviceExternalMemoryHostPropertiesEXT>();
      const vk::PhysicalDeviceDriverProperties driver =
          properties_chain.get<vk::PhysicalDeviceDriverProperties>();
-@@ -456,7 +461,9 @@
+@@ -459,7 +464,9 @@
      const bool has_timeline_semaphores =
          add_extension(VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME, is_qualcomm || is_turnip,
                        "it is broken on Qualcomm drivers");
@@ -46,7 +46,7 @@ Vulkan-Headers 1.4.370 dropped VK_KHR_portability_subset; only build its use whe
      const bool has_extended_dynamic_state =
          add_extension(VK_EXT_EXTENDED_DYNAMIC_STATE_EXTENSION_NAME, is_arm || is_qualcomm,
                        "it is broken on Qualcomm and ARM drivers");
-@@ -525,7 +532,9 @@
+@@ -531,7 +538,9 @@
                  .shaderClipDistance = features.shaderClipDistance,
              },
          },
@@ -56,7 +56,7 @@ Vulkan-Headers 1.4.370 dropped VK_KHR_portability_subset; only build its use whe
          vk::PhysicalDeviceTimelineSemaphoreFeaturesKHR{},
          vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT{},
          vk::PhysicalDeviceCustomBorderColorFeaturesEXT{},
-@@ -546,6 +555,7 @@
+@@ -553,6 +562,7 @@
          device_chain.get<structName>().feature = false;                                            \
      }
  
@@ -64,7 +64,7 @@ Vulkan-Headers 1.4.370 dropped VK_KHR_portability_subset; only build its use whe
      if (has_portability_subset) {
          FEAT_SET(vk::PhysicalDevicePortabilitySubsetFeaturesKHR, triangleFans,
                   triangle_fan_supported)
-@@ -556,6 +566,7 @@
+@@ -563,6 +573,7 @@
      } else {
          device_chain.unlink<vk::PhysicalDevicePortabilitySubsetFeaturesKHR>();
      }

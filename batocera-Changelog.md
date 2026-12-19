@@ -192,7 +192,7 @@
 - AnyBOR to v0.3.0 with 34 more engine profiles and automatic vertical CRT orientation
 - AppleWin to Nov 8, 2026 build
 - Armsx2 to 2.9.5
-- Azahar to 2126.2
+- Azahar to 2127.1.1
 - CatacombGL to Nov 29, 2026 build
 - CDogs to 2.5.0
 - Cemu to Nov 13, 2026 build

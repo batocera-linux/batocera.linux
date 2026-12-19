@@ -4,11 +4,11 @@
 #
 ################################################################################
 
-AZAHAR_VERSION = 2126.2
+AZAHAR_VERSION = 2127.1.1
 AZAHAR_SITE = https://github.com/azahar-emu/azahar
 AZAHAR_SITE_METHOD = git
 AZAHAR_GIT_SUBMODULES = YES
-AZAHAR_LICENSE = GPLv2
+AZAHAR_LICENSE = GPLv3+
 AZAHAR_SUPPORTS_IN_SOURCE_BUILD = NO
 
 AZAHAR_DEPENDENCIES += boost fdk-aac ffmpeg fmt host-clang openal sdl2
