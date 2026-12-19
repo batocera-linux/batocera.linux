@@ -1,0 +1,97 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: soaresden <soaresden@gmail.com>
+Date: Wed, 2 Dec 2026 15:00:00 +0100
+Subject: [PATCH 7/8] dynarmic: an unused TLB entry must not match guest page 0
+
+An unused TLB entry held 0, and the JIT compares only page indices: a
+guest access to address 0 hit the unused entry and the host went through
+its null host_base. A game writing to address 0 (Spider-Man 2 with a
+broken crack) then crashed the whole emulator instead of raising an
+access violation in the guest.
+
+Upstream: backport of EKA2L1/dynarmic@9652aac386b4b62e6e8951b8fa6ddb42dae7d990,
+which EKA2L1 took in EKA2L1/EKA2L1@43e844af4 (after the version used here)
+---
+diff --git a/src/external/dynarmic/src/dynarmic/backend/x64/emit_x64_memory.h b/src/external/dynarmic/src/dynarmic/backend/x64/emit_x64_memory.h
+index 60dcf3de..d17f63e6 100644
+--- a/src/external/dynarmic/src/dynarmic/backend/x64/emit_x64_memory.h
++++ b/src/external/dynarmic/src/dynarmic/backend/x64/emit_x64_memory.h
+@@ -241,10 +241,10 @@ template<>
+     code.imul(entryoff, tmp, sizeof(TLBEntry));
+     code.add(entryoff, r14);
+ 
+-    code.mov(tmp, dword[entryoff + check_offset]);
++    code.mov(tmp.cvt64(), qword[entryoff + check_offset]);
+ 
+-    code.shr(tmp, static_cast<int>(page_bits));         /// Get the page index
+-    code.cmp(tmp, tmp2);                                /// Compare the page index stored.
++    code.shr(tmp.cvt64(), static_cast<int>(page_bits));         /// Get the page index
++    code.cmp(tmp.cvt64(), tmp2.cvt64());                        /// Compare the page index stored.
+ 
+     code.jne(abort, code.T_NEAR);
+ 
+diff --git a/src/external/dynarmic/src/dynarmic/interface/tlb.h b/src/external/dynarmic/src/dynarmic/interface/tlb.h
+index 0020e335..debbe58d 100644
+--- a/src/external/dynarmic/src/dynarmic/interface/tlb.h
++++ b/src/external/dynarmic/src/dynarmic/interface/tlb.h
+@@ -5,8 +5,8 @@
+ 
+ #pragma once
+ 
++#include <array>
+ #include <cstdint>
+-#include <cstring>
+ #include <vector>
+ 
+ namespace Dynarmic {
+@@ -33,10 +33,13 @@ constexpr MemoryPermission operator|=(MemoryPermission& result, MemoryPermission
+     return result = (result | f);
+ }
+ 
++// The JIT compares only page indices, so an unused tag must not share a page index with any guest address.
++constexpr VAddr TLB_INVALID_ADDR = ~VAddr{0};
++
+ struct TLBEntry {
+-    VAddr read_addr = 0;
+-    VAddr write_addr = 0;
+-    VAddr execute_addr = 0;
++    VAddr read_addr = TLB_INVALID_ADDR;
++    VAddr write_addr = TLB_INVALID_ADDR;
++    VAddr execute_addr = TLB_INVALID_ADDR;
+ 
+     std::uint8_t *host_base = nullptr;
+ };
+@@ -73,19 +76,19 @@ public:
+         if ((perm & MemoryPermission::Read) == MemoryPermission::Read) {
+             entry.read_addr = addr_normed;
+         } else {
+-            entry.read_addr = 0;
++            entry.read_addr = TLB_INVALID_ADDR;
+         }
+ 
+         if ((perm & MemoryPermission::Write) == MemoryPermission::Write) {
+             entry.write_addr = addr_normed;
+         } else {
+-            entry.write_addr = 0;
++            entry.write_addr = TLB_INVALID_ADDR;
+         }
+         
+         if ((perm & MemoryPermission::Execute) == MemoryPermission::Execute) {
+             entry.execute_addr = addr_normed;
+         } else {
+-            entry.execute_addr = 0;
++            entry.execute_addr = TLB_INVALID_ADDR;
+         }
+     }
+ 
+@@ -98,7 +101,7 @@ public:
+ 
+         if ((entry.read_addr == addr_normed) || (entry.write_addr == addr_normed) ||
+             (entry.execute_addr == addr_normed)) {
+-            std::memset(&entry, 0, sizeof(TLBEntry));
++            entry = TLBEntry{};
+         }
+     }
+ 
+-- 
+2.43.0
