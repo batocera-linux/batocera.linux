@@ -14,7 +14,7 @@
 # YOU MUST KEEP THIS HEADER AS IT IS
 #
 
-# Installed once per batocera-musicd backend (radio, plex, jellyfin) : the service name is the backend
+# Installed once per batocera-musicd backend (radio, plex, jellyfin, audius) : the service name is the backend
 NAME="$(basename "$0")"
 CONFIG="/userdata/system/configs/$NAME"
 LOG="/userdata/system/logs/$NAME.log"
