@@ -331,7 +331,7 @@
 - libchdr (Nov 28, 2026), for reading CHD disk images
 - LLVM to 23.1.6
 - Mesa3D to 26.3.2
-- Nvidia 580 Legacy driver to 580.196.07
+- Nvidia 580 Legacy driver to 580.196.11
 - Nvidia Open Production driver to 620.85.02
 - Picom to v13
 - PipeWire to 1.6.6
