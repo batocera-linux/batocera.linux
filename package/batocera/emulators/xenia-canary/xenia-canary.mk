@@ -3,9 +3,9 @@
 # xenia-canary
 #
 ################################################################################
-# Version: Commits on Nov 19, 2026
+# Version: Commits on Dec 18, 2026
 XENIA_CANARY_SOURCE = xenia_canary_windows.7z
-XENIA_CANARY_VERSION = 54386cb
+XENIA_CANARY_VERSION = c9e339c
 XENIA_CANARY_SITE = \
     https://github.com/xenia-canary/xenia-canary/releases/download/$(XENIA_CANARY_VERSION)
 XENIA_CANARY_LICENSE = BSD
