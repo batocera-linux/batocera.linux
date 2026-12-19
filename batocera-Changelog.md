@@ -8,6 +8,8 @@
 - Orange Pi 4A (T527) moves from the vendor 5.15 kernel to mainline Linux 7.3.5 with mainline U-Boot
 - Anbernic H700 handhelds now have just two images, one per memory type (LPDDR4 and LPDDR3)
   You will have to manually set the device type if not upgrading from a previous version
+- Ikemen GO moves to v1.0.0, games made for older versions need its external, data and font folders
+  Copy them from the v1.0.0 release into each game folder, controllers now work without pad-to-keyboard
 ### Hardware
 - Initial support for the Anbernic RG 47G1
 - Initial support for the Anbernic RG DDS
@@ -99,6 +101,7 @@
 - Hotkeys stopped working for the rest of a game when a controller dropped out again while reconnecting
 - House of the Dead 4 reloaded on every shot with evdev pads, and the Special edition could not restart after game over
 - HyperX Clutch Gladiate and Tanto controllers had no driver
+- Ikemen GO opened minimised on Wayland and needed Alt-Tab to show the game
 - Intel Arc and Meteor Lake graphics failed to initialise the GSC proxy
 - Keisho lost keyboard and hotkey input on Wayland when SDL_VIDEODRIVER=x11 was forced
 - Kodi black screen on 10-bit videos, with hardware decoding now used on Raspberry Pi, Allwinner H700, Rockchip mainline and Amlogic devices
@@ -208,6 +211,7 @@
 - EDuke32 / Fury to Nov 26, 2026 build
 - ETLegacy to v2.86.2
 - GameTankEmulator to Nov 19, 2026 build
+- Ikemen GO to v1.0.0
 - IOQuake3 to Nov 4, 2026 build
 - Jazz2 to 3.9.0
 - Keisho (formerly SM2-Emu) to v0.9.64
