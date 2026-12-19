@@ -307,7 +307,7 @@
 - vkQuake2 to 1.5.10
 - Xash3D-FWGS (Half-Life engine + Counter-Strike 1.6 client + HLSDK mobile_hacks/dmc/opfor) to Dec 3, 2026 build
 - Xemu to v0.8.141
-- Xenia Canary to Nov 19, 2026 build
+- Xenia Canary to Dec 18, 2026 build
 - Xenia Edge to 20261219.0
 - Ymir to v0.4.3
 ### System
