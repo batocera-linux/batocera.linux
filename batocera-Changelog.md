@@ -202,7 +202,7 @@
 - CorsixTH to v0.70.3
 - Dolphin-Emu to Nov 19, 2026 build
 - DOSBox Staging to v0.83.1
-- DOSBox-X to 2026.10.01
+- DOSBox-X to 2026.12.01
 - DXX-Rebirth (Descent 1 & 2) to Nov 24, 2026 build
 - ECWolf to Nov 8, 2026 build
 - EDuke32 / Fury to Nov 26, 2026 build
