@@ -288,7 +288,7 @@
 - OpenTyrian to v2.1.20260913
 - PCSX2 to 2.9.185
 - PPSSPP to v2.0.1
-- Python Pyxel to v3.0.3
+- Python Pyxel to v3.0.8
 - Raze to Nov 1, 2026 build
 - RPCS3 to v0.0.44
 - Ruffle to 19th of December 2026 nightly build
