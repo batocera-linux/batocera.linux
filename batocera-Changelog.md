@@ -44,6 +44,7 @@
 - GXVK option for Windows games (3dfx Glide rendered with Vulkan). Also offered in GTA2 with D7VK on
 - Half-Life 1: Counter-Strike 1.6 support
 - Handheld LED battery mode: the joystick LEDs show the battery level, with levels, colours and effects set in EmulationStation, and LED colour presets
+- Ikemen GO options for VSync, stretch to screen, scaling filter and match aspect ratio
 - Install Batocera to the internal Android storage from the install menu
 - Internet radio, Plex and Jellyfin as EmulationStation music sources, with the option to keep the music playing in games at its own volume
 - Keisho Model 3 emulation, with surround sound and cabinet outputs options

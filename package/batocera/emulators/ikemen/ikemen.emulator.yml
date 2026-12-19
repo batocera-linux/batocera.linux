@@ -12,6 +12,37 @@ shared_features:
   - bezel.tattoo_corner
   - bezel.tattoo_file
   - bezel.resize_tattoo
+custom_features:
+  ikemen_vsync:
+    submenu: DISPLAY
+    prompt: VSYNC
+    description: Fix screen tearing. Off lowers input lag.
+    choices:
+      'Off': '0'
+      'On': '1'
+  ikemen_keep_aspect:
+    submenu: DISPLAY
+    prompt: STRETCH TO SCREEN
+    description: Fill the whole screen instead of keeping the game's aspect ratio.
+    choices:
+      'Off': '1'
+      'On': '0'
+  ikemen_fight_ratio:
+    submenu: DISPLAY
+    prompt: MATCH ASPECT RATIO
+    description: Aspect ratio used during matches.
+    choices:
+      Stage: stage
+      Screen: screen
+      '4:3': '4:3'
+      '16:9': '16:9'
+  ikemen_scaling:
+    submenu: DISPLAY
+    prompt: SCALING FILTER
+    description: How the game picture is scaled to the screen.
+    choices:
+      Nearest: '0'
+      Bilinear: '1'
 file_extensions:
   - ikemen
   - pc

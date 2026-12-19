@@ -20,7 +20,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from batocera_common.configparser import CaseSensitiveConfigParser
 from batocera_common.dataclasses import cached_dataclass, cached_property
@@ -28,6 +28,20 @@ from batocera_launch import Command, Controller, Emulator, HotkeysContext
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+# option: (Ikemen key, engine default)
+_VIDEO_OPTIONS: Final = {
+    'ikemen_vsync': ('VSync', '1'),
+    'ikemen_keep_aspect': ('KeepAspect', '1'),
+    'ikemen_scaling': ('WindowScaleMode', '1'),
+}
+
+_FIGHT_RATIOS: Final = {
+    'stage': (-1, -1),
+    'screen': (0, 0),
+    '4:3': (4, 3),
+    '16:9': (16, 9),
+}
 
 
 @cached_dataclass
@@ -56,8 +70,10 @@ class Ikemen(Emulator):
 
     @cached_property
     def in_game_ratio(self) -> float:
-        # unset sizes fall back to the engine defaults
         config = self.read_config()
+        if config.get('Video', 'KeepAspect', fallback='1') == '0':
+            return self.resolution.width / self.resolution.height
+        # unset sizes fall back to the engine defaults
         return config.getint('Video', 'GameWidth', fallback=1280) / config.getint('Video', 'GameHeight', fallback=720)
 
     async def configure(self) -> Command:
@@ -69,6 +85,11 @@ class Ikemen(Emulator):
         config.set('Video', 'Fullscreen', '1')
         # the multisampled framebuffer is incomplete with Mesa and leaves a black screen
         config.set('Video', 'MSAA', '0')
+        for option, (key, default) in _VIDEO_OPTIONS.items():
+            config.set('Video', key, str(self.config.get(option, default)))
+        fight_width, fight_height = _FIGHT_RATIOS.get(self.config.get_str('ikemen_fight_ratio', 'stage'), (-1, -1))
+        config.set('Video', 'FightAspectWidth', str(fight_width))
+        config.set('Video', 'FightAspectHeight', str(fight_height))
 
         for player in range(1, 5):
             section = f'Joystick_P{player}'
