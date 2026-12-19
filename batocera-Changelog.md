@@ -188,7 +188,7 @@
 - Wi-Fi power saving is turned off to ensure the most stable connection at all times
 - Xemu menu only opens with the hotkey
 ### Updated
-- Amiberry to v8.5.0
+- Amiberry to v8.6.0
 - AnyBOR to v0.3.0 with 34 more engine profiles and automatic vertical CRT orientation
 - AppleWin to Nov 8, 2026 build
 - Armsx2 to 2.9.5

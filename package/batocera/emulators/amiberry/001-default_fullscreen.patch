@@ -1,13 +1,13 @@
 diff --git a/src/include/options.h b/src/include/options.h
-index 65c19fe..7554280 100644
+index 9bf69ae..30901b0 100644
 --- a/src/include/options.h
 +++ b/src/include/options.h
-@@ -1496,7 +1496,7 @@ struct amiberry_options
- 	bool default_auto_crop = false;
+@@ -1543,7 +1543,7 @@ struct amiberry_options
+ 	bool default_multithreaded_denise = true;
  	int default_width = 720;
  	int default_height = 568;
 -	int default_fullscreen_mode = 0;
 +	int default_fullscreen_mode = 1;
  	int default_stereo_separation = 7;
  #ifdef __ANDROID__
- 	// Android mixes at 48 kHz (44.1 kHz loses AAudio's low-latency path to
+ 	int default_sound_buffer = ANDROID_DEFAULT_SOUND_BUFFER;
