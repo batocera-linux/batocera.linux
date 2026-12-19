@@ -147,6 +147,7 @@
 - UZDoom wrote no log file and failed to start on GLES-only GPUs (PowerVR)
 - Visual Pinball on Wayland (labwc): the playfield lost keyboard and controller focus to the backglass and needed alt-tab, and the score view was not placed on the third screen
 - Wayland (labwc): a second screen was not placed beside the first unless a display position was set
+- Wayland (labwc): the HDR and VRR options were unavailable with NVIDIA cards
 - Wayland (labwc): the resolution limit was lost when a screen dropped and came back
 - Wayland (labwc): the screen layout was lost when a screen came up late
 - Wayland (labwc): with several screens, EmulationStation and the Visual Pinball windows were offset or shrunk on their screen when the mouse pointer was on another smaller screen

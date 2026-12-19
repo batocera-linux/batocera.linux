@@ -56,30 +56,19 @@ _reconfigure_labwc() {
 
 # wlroots needs its Vulkan renderer, both connector properties and an EDID listing BT.2020 and PQ
 _hdr_capable() {
-    local card driver name
+    local edid
 
     [ "${WLR_RENDERER}" = "vulkan" ] || return 1
 
-    for card in /sys/class/drm/card[0-9]*; do
-        case "${card##*/}" in *-*) continue ;; esac
-        driver=$(basename "$(readlink -f "${card}/device/driver")")
-        for name in $(modetest -M "${driver}" -c 2>/dev/null | awk -F'\t' '
-            /^[0-9]+\t/ {
-                if (name != "" && cs && md) print name
-                name = ($3 == "connected") ? $4 : ""
-                gsub(/ /, "", name)
-                cs = md = 0
-            }
-            /^\t[0-9]+ Colorspace:/ { cs = 1 }
-            /^\t[0-9]+ HDR_OUTPUT_METADATA:/ { md = 1 }
-            END { if (name != "" && cs && md) print name }'); do
-            edid-decode "${card}-${name}/edid" 2>/dev/null | awk '
-                /Colorimetry Data Block/ { c = 1; next }
-                /Block:/ { c = 0 }
-                c && /BT2020/ { b = 1 }
-                /SMPTE ST2084/ { p = 1 }
-                END { exit !(b && p) }' && return 0
-        done
+    for edid in $(drm_info -j 2>/dev/null | jq -r '.[].connectors[]?
+            | select(.status == 1 and .properties.Colorspace and .properties.HDR_OUTPUT_METADATA)
+            | .properties.EDID.data // empty'); do
+        echo "${edid}" | base64 -d | edid-decode 2>/dev/null | awk '
+            /Colorimetry Data Block/ { c = 1; next }
+            /Block:/ { c = 0 }
+            c && /BT2020/ { b = 1 }
+            /SMPTE ST2084/ { p = 1 }
+            END { exit !(b && p) }' && return 0
     done
     return 1
 }
@@ -97,18 +86,7 @@ _set_hdr() {
 }
 
 _vrr_capable() {
-    local card driver
-
-    for card in /sys/class/drm/card[0-9]*; do
-        case "${card##*/}" in *-*) continue ;; esac
-        driver=$(basename "$(readlink -f "${card}/device/driver")")
-        modetest -M "${driver}" -c 2>/dev/null | awk -F'\t' '
-            /^[0-9]+\t/ { connected = ($3 == "connected") }
-            /^\t[0-9]+ vrr_capable:/ { vrr = 1; next }
-            vrr && /^\t\tvalue:/ { if (connected && $3 == "value: 1") found = 1; vrr = 0 }
-            END { exit !found }' && return 0
-    done
-    return 1
+    drm_info -j 2>/dev/null | jq -e 'any(.[].connectors[]?; .status == 1 and .properties.vrr_capable.value == 1)' >/dev/null
 }
 
 # labwc only applies adaptiveSync when an output is set up, so this has to run before it starts
