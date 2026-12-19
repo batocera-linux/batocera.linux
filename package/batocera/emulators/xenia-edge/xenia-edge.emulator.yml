@@ -14,13 +14,6 @@ shared_features:
   - bezel.tattoo_file
   - bezel.resize_tattoo
 custom_features:
-  xenia_edge_render_target_path:
-    submenu: GRAPHICS
-    prompt: RENDER TARGET PATH
-    description: Render target emulation method. Accuracy handles more pixel formats correctly but costs more performance, especially with overdraw-heavy games.
-    choices:
-      Performance (Default): performance
-      Accuracy: accuracy
   xenia_edge_widescreen:
     submenu: GRAPHICS
     prompt: WIDESCREEN

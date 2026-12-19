@@ -308,7 +308,7 @@
 - Xash3D-FWGS (Half-Life engine + Counter-Strike 1.6 client + HLSDK mobile_hacks/dmc/opfor) to Dec 3, 2026 build
 - Xemu to v0.8.141
 - Xenia Canary to Nov 19, 2026 build
-- Xenia Edge to 20261204.4
+- Xenia Edge to 20261219.0
 - Ymir to v0.4.3
 ### System
 - Allwinner H700 device kernel updated to 7.3.5

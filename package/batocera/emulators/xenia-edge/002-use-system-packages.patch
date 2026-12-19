@@ -1,8 +1,8 @@
 diff --git a/third_party/CMakeLists.txt b/third_party/CMakeLists.txt
-index 8079ae92b..a75504755 100644
+index 76527739b..53d8d81d3 100644
 --- a/third_party/CMakeLists.txt
 +++ b/third_party/CMakeLists.txt
-@@ -702,98 +702,105 @@ endif()
+@@ -823,98 +823,105 @@ endif()
  # ==============================================================================
  # SDL3
  # ==============================================================================
@@ -198,7 +198,7 @@ index 8079ae92b..a75504755 100644
  endif()
  
  # ==============================================================================
-@@ -1124,7 +1131,21 @@ ffmpeg_common(libswresample)
+@@ -1245,7 +1252,21 @@ ffmpeg_common(libswresample)
  # ==============================================================================
  # wxWidgets
  # ==============================================================================
@@ -220,11 +220,10 @@ index 8079ae92b..a75504755 100644
      # Build from vendored source — matches what we ship on Windows/macOS, and
      # on Linux gives us a known-good 3.3 (system 3.2 has GTK3/Wayland issues).
      # Strip the directory-level /W0 (or -w) so wxWidgets's own /W3 doesn't
-@@ -1268,6 +1289,7 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "Android")
+@@ -1389,5 +1410,6 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "Android")
      # compiled wx libraries to keep inline assert expansions consistent.
      target_compile_definitions(xe-wxWidgets INTERFACE
          $<$<CONFIG:Release>:wxDEBUG_LEVEL=0>)
 +  endif()
  endif()
  
- # spirv_to_dxil (Mesa, NIR based SPIR-V to DXIL) is the D3D12 guest shader
