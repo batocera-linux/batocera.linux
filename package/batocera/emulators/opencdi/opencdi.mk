@@ -4,7 +4,7 @@
 #
 ################################################################################
 
-OPENCDI_VERSION = v0.4.2
+OPENCDI_VERSION = v0.4.6
 OPENCDI_SITE = $(call github,sigsantilio,opencdi,$(OPENCDI_VERSION))
 OPENCDI_LICENSE = MIT
 OPENCDI_LICENSE_FILES = LICENSE
