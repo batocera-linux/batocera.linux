@@ -287,6 +287,7 @@
 - OpenMSX to Release 22
 - OpenTyrian to v2.1.20260913
 - PCSX2 to 2.9.241
+- PCSX2x6 to v0.3.0
 - PPSSPP to v2.0.1
 - Python Pyxel to v3.0.8
 - Raze to Nov 1, 2026 build
