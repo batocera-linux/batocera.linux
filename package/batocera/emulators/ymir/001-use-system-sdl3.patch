@@ -1,8 +1,8 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 90d32811f2..2f91d074d0 100644
+index dbc456b..fa2380f 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -87,6 +87,9 @@ else ()
+@@ -151,6 +151,9 @@ else ()
      message(STATUS "IPO / LTO not supported: ${IPO_ERROR}")
  endif ()
  
@@ -12,3 +12,20 @@ index 90d32811f2..2f91d074d0 100644
  ## Include third-party libraries
  add_subdirectory(vendor)
  
+diff --git a/vendor/CMakeLists.txt b/vendor/CMakeLists.txt
+index e65e0ec..a5af676 100644
+--- a/vendor/CMakeLists.txt
++++ b/vendor/CMakeLists.txt
+@@ -80,12 +80,6 @@ endif ()
+ # Other dependencies
+ 
+ if (NOT Ymir_LIBRARY_ONLY)
+-    # SDL3 - https://github.com/libsdl-org/SDL
+-    # - Unable to configure libdecor support for Wayland
+-    # - Must be added BEFORE dear ImGui
+-    message(STATUS "==> SDL3")
+-    add_subdirectory(SDL3 EXCLUDE_FROM_ALL)
+-
+     # dear ImGui - https://github.com/ocornut/imgui
+     # - Using the docking branch
+     message(STATUS "==> dear ImGui")

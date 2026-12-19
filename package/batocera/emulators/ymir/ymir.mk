@@ -17,7 +17,7 @@
 #
 ################################################################################
 
-YMIR_VERSION = v0.4.1
+YMIR_VERSION = v0.4.3
 YMIR_SITE = https://github.com/ymir-emu/Ymir
 YMIR_SITE_METHOD = git
 YMIR_GIT_SUBMODULES = YES
@@ -48,7 +48,7 @@ YMIR_CONF_OPTS += -DYmir_ENABLE_IPO=ON
 YMIR_CONF_OPTS += -DYmir_ENABLE_UPDATE_CHECKS=OFF
 # no C++ modules; clang-scan-deps misses the wrapper's -fstack-protector and rejects the PCH
 YMIR_CONF_OPTS += -DCMAKE_CXX_SCAN_FOR_MODULES=OFF
-# the vulkan backend is unimplemented but becomes the default when found, and needs dxc
+# the vulkan backend has no hw VDP rendering yet, becomes the default when found, and needs dxc
 YMIR_CONF_OPTS += -DCMAKE_DISABLE_FIND_PACKAGE_Vulkan=ON
 
 ifeq ($(BR2_X86_CPU_HAS_AVX2),y)

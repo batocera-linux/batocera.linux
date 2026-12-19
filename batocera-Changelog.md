@@ -308,7 +308,7 @@
 - Xemu to v0.8.140
 - Xenia Canary to Nov 19, 2026 build
 - Xenia Edge to 20261204.4
-- Ymir to v0.4.1
+- Ymir to v0.4.3
 ### System
 - Allwinner H700 device kernel updated to 7.3.5
 - ALSA library to 1.2.16.1 and utilities to 1.2.16
