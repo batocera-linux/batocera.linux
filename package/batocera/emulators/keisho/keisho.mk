@@ -4,7 +4,7 @@
 #
 ################################################################################
 
-KEISHO_VERSION = v0.9.63
+KEISHO_VERSION = v0.9.64
 KEISHO_SITE = https://github.com/Keisho-Emu/Keisho.git
 KEISHO_SITE_METHOD = git
 KEISHO_GIT_SUBMODULES = YES
