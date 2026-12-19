@@ -148,9 +148,7 @@ class XeniaEdge(Emulator):
                         'xenia_edge_limit_soft_lifetime', 30
                     ),
                 },
-                'render_target_path': self.config.get_str('xenia_edge_render_target_path', 'performance'),
                 'occlusion_query': self.config.get_str('xenia_edge_occlusion_query', 'fast'),
-                'precise_interpolation': self.config.get_bool('xenia_edge_precise_interpolation', True),
                 'async_shader_compilation': self.config.get_bool('xenia_edge_async_shader_compilation', True),
                 'draw_resolution_scale_x': int(scale_x),
                 'draw_resolution_scale_y': int(scale_y or scale_x),
@@ -176,6 +174,7 @@ class XeniaEdge(Emulator):
             Vulkan={
                 'vulkan_sparse_shared_memory': False,
                 'vulkan_allow_present_mode_immediate': not vsync_enabled,
+                'vulkan_precise_interpolation': self.config.get_bool('xenia_edge_precise_interpolation', True),
             },
         )
 
