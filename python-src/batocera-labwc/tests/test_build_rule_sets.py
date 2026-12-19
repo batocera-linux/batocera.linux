@@ -163,6 +163,36 @@ labwc:
 
         assert (destination_dir / 'melonds.labwc-rules.yml').is_file()
 
+    def test_writes_labwc_rules_from_core_yml(
+        self,
+        info_paths: Path,
+        destination_dir: Path,
+    ) -> None:
+        peel3ds = _write_emulator_yml(
+            Path('/pkg/libretro-peel3ds/peel3ds.libretro.core.yml'),
+            """\
+labwc:
+  window_rules:
+    - identifier: peel3ds-bottom
+      actions:
+        - name: MoveToOutput
+          output: secondary
+        - name: ToggleFullscreen
+""",
+        )
+        _write_info_paths(info_paths, peel3ds)
+
+        main()
+
+        rules = safe_load_yaml12(destination_dir / 'libretro.peel3ds.labwc-rules.yml', list[LabWCRule])
+
+        assert rules == [
+            {
+                'identifier': 'peel3ds-bottom',
+                'actions': [{'name': 'MoveToOutput', 'output': 'secondary'}, {'name': 'ToggleFullscreen'}],
+            },
+        ]
+
     def test_skips_emulator_yml_without_labwc_rules(
         self,
         info_paths: Path,

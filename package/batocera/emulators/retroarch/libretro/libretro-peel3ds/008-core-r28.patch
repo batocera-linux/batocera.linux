@@ -1,0 +1,494 @@
+Peel-3DS r28: shader caches written in the background.
+
+From https://github.com/ievy3/Peel-3DS/blob/0dc0967/test-device/r28/core-r28.patch
+GPL-3.0-or-later, as the core. The Peel-3DS repository is offline since December 2026.
+
+diff --git a/src/video_core/renderer_opengl/gl_rasterizer.cpp b/src/video_core/renderer_opengl/gl_rasterizer.cpp
+index 355552bb..ef301dfd 100644
+--- a/src/video_core/renderer_opengl/gl_rasterizer.cpp
++++ b/src/video_core/renderer_opengl/gl_rasterizer.cpp
+@@ -268,7 +268,7 @@ void VcMeasureFrame(Memory::MemorySystem& memory) {
+     const auto events = memory.TakeVertexCacheEvents();
+     if (m.log == nullptr) {
+         const char* path = std::getenv("PEEL_GL_VERTEX_CACHE_LOG");
+-        m.log = std::fopen(path != nullptr ? path : "vcache.csv", "w");
++        m.log = path != nullptr && path[0] != '\0' ? std::fopen(path, "w") : nullptr;
+     }
+     // Entries used within the last 60 VBlanks (what a cache would have to hold)
+     std::array<u64, 2> live_n{}, live_b{};
+@@ -730,7 +730,7 @@ void RasterizerOpenGL::TickFrame() {
+         }
+         if (r.log == nullptr) {
+             const char* path = std::getenv("PEEL_GL_VERTEX_CACHE_LOG");
+-            r.log = std::fopen(path != nullptr ? path : "vcache.csv", "w");
++            r.log = path != nullptr && path[0] != '\0' ? std::fopen(path, "w") : nullptr;
+         }
+         if (r.log != nullptr) {
+             if (!r.header) {
+diff --git a/src/video_core/renderer_opengl/gl_shader_disk_cache.cpp b/src/video_core/renderer_opengl/gl_shader_disk_cache.cpp
+index 7b81a39f..eddc7a33 100644
+--- a/src/video_core/renderer_opengl/gl_shader_disk_cache.cpp
++++ b/src/video_core/renderer_opengl/gl_shader_disk_cache.cpp
+@@ -6,13 +6,18 @@
+ // Licensed under GPLv2 or any later version
+ // Refer to the misc/licenses/gplv2.txt file included.
+ 
++#include <condition_variable>
++#include <cstdio>
+ #include <cstring>
++#include <deque>
++#include <mutex>
++#include <thread>
+ #if defined(__linux__) && !defined(HAVE_LIBRETRO_VFS)
+ #include <fcntl.h>
+ #include <sys/file.h>
+ #include <unistd.h>
+-#include "common/thread_worker.h"
+ #endif
++#include "common/thread.h"
+ #include <fmt/format.h>
+ 
+ #include "common/common_paths.h"
+@@ -129,42 +134,164 @@ bool ShaderDiskCacheRaw::Save(FileUtil::IOFile& file) const {
+     return true;
+ }
+ 
+-// Flush hands every complete record to the OS before the draw returns. On native
+-// Linux also request a media sync; a slow SD card must not stall the GL thread.
+-struct ShaderDiskCache::ProgramSync {
+-#if defined(__linux__) && !defined(HAVE_LIBRETRO_VFS)
+-    Common::ThreadWorker worker{1, "GL cache sync"};
+-    std::atomic_bool queued{};
++namespace {
++template <typename T>
++void Put(std::vector<u8>& out, const T& value) {
++    const auto* bytes = reinterpret_cast<const u8*>(&value);
++    out.insert(out.end(), bytes, bytes + sizeof(T));
++}
++void PutBytes(std::vector<u8>& out, const void* data, std::size_t size) {
++    const auto* bytes = static_cast<const u8*>(data);
++    out.insert(out.end(), bytes, bytes + size);
++}
++/// What may wait to be written before the GL thread waits for the writer
++constexpr std::size_t MOST_QUEUED_BYTES = 16 * 1024 * 1024;
++} // Anonymous namespace
++
++// Everything this cache writes while a game runs goes through one thread, in the order it was
++// handed over. On exFAT a write takes the lock of the whole volume, and a sync of a file holds it
++// for as long as the card takes: the GL thread must never be the one that waits for it. The
++// files are synced once there is nothing more to write.
++struct ShaderDiskCache::Writer {
++    struct Job {
++        Target target{};
++        std::vector<u8> bytes;
++        bool sync{};
++        std::string path; // replace this file instead
++        std::string content;
++    };
++
++    ShaderDiskCache& cache;
++    std::mutex mutex;
++    std::condition_variable wake, idle;
++    std::deque<Job> jobs;
++    std::size_t queued_bytes{};
++    bool busy{}, stop{};
++    std::thread thread;
+ 
+-    ~ProgramSync() {
+-        worker.WaitForRequests();
++    explicit Writer(ShaderDiskCache& cache_) : cache{cache_} {
++        thread = std::thread([this] { Run(); });
+     }
+ 
+-    void Request(int fd) {
+-        if (queued.exchange(true)) {
+-            return;
++    ~Writer() {
++        {
++            std::scoped_lock lock{mutex};
++            stop = true;
+         }
+-        const int copy = dup(fd);
+-        if (copy < 0) {
+-            queued = false;
+-            LOG_ERROR(Render_OpenGL, "Could not schedule shader cache sync");
+-            return;
++        wake.notify_all();
++        thread.join();
++    }
++
++    void Push(Job job) {
++        std::unique_lock lock{mutex};
++        // Only a card that cannot keep up for long makes the GL thread wait, and then only
++        // until there is room
++        idle.wait(lock, [&] { return queued_bytes < MOST_QUEUED_BYTES; });
++        queued_bytes += job.bytes.size() + job.content.size();
++        jobs.push_back(std::move(job));
++        lock.unlock();
++        wake.notify_one();
++    }
++
++    void Drain() {
++        std::unique_lock lock{mutex};
++        idle.wait(lock, [&] { return jobs.empty() && !busy; });
++    }
++
++    void Run() {
++        Common::SetCurrentThreadName("GL cache write");
++        bool sync_transferable = false, sync_precompiled = false;
++        std::unique_lock lock{mutex};
++        while (true) {
++            wake.wait(lock, [&] { return stop || !jobs.empty(); });
++            if (jobs.empty()) {
++                break;
++            }
++            Job job = std::move(jobs.front());
++            jobs.pop_front();
++            busy = true;
++            lock.unlock();
++            if (!job.path.empty()) {
++                Replace(job.path, job.content);
++            } else if (Append(job.target, job.bytes) && job.sync) {
++                (job.target == Target::Transferable ? sync_transferable : sync_precompiled) = true;
++            }
++            lock.lock();
++            if (jobs.empty() && (sync_transferable || sync_precompiled)) {
++                lock.unlock();
++                Sync(sync_transferable, sync_precompiled);
++                sync_transferable = sync_precompiled = false;
++                lock.lock();
++            }
++            queued_bytes -= std::min(queued_bytes, job.bytes.size() + job.content.size());
++            busy = false;
++            idle.notify_all();
+         }
+-        worker.QueueWork([this, copy] {
+-            // A write racing this sync must be able to request the next one.
+-            queued = false;
+-            if (fdatasync(copy) != 0) {
++    }
++
++    bool Append(Target target, const std::vector<u8>& bytes) {
++        auto& file =
++            target == Target::Transferable ? cache.transferable_file : cache.precompiled_file;
++        if (!file.IsOpen()) {
++            return false;
++        }
++        const u64 start = file.GetSize();
++        if (!file.Seek(0, SEEK_END) || file.WriteBytes(bytes.data(), bytes.size()) != bytes.size() ||
++            !file.Flush()) {
++            LOG_ERROR(Render_OpenGL, "Could not append to the shader cache");
++            TrimTail(file, start);
++            return false;
++        }
++        return true;
++    }
++
++    void Sync(bool transferable, bool precompiled) {
++#if defined(__linux__) && !defined(HAVE_LIBRETRO_VFS)
++        for (auto* file : {transferable ? &cache.transferable_file : nullptr,
++                           precompiled ? &cache.precompiled_file : nullptr}) {
++            if (file != nullptr && file->IsOpen() && fdatasync(file->GetFd()) != 0) {
+                 LOG_ERROR(Render_OpenGL, "Could not sync shader cache");
+             }
+-            close(copy);
+-        });
+-    }
++        }
+ #endif
++    }
++
++    static void Replace(const std::string& path, const std::string& content) {
++        const std::string beside = path + ".new";
++        std::FILE* const file = std::fopen(beside.c_str(), "w");
++        if (file == nullptr) {
++            return;
++        }
++        const bool good = std::fwrite(content.data(), 1, content.size(), file) == content.size();
++        if (std::fclose(file) == 0 && good) {
++            std::rename(beside.c_str(), path.c_str());
++        }
++    }
+ };
+ 
++void ShaderDiskCache::QueueAppend(Target target, std::vector<u8> bytes, bool sync) {
++    if (!writer) {
++        writer = std::make_unique<Writer>(*this);
++    }
++    writer->Push({target, std::move(bytes), sync, {}, {}});
++}
++
++void ShaderDiskCache::QueueReplaceFile(std::string path, std::string content) {
++    if (!writer) {
++        writer = std::make_unique<Writer>(*this);
++    }
++    writer->Push({Target::Transferable, {}, false, std::move(path), std::move(content)});
++}
++
++void ShaderDiskCache::Drain() {
++    if (writer) {
++        writer->Drain();
++    }
++}
++
+ ShaderDiskCache::~ShaderDiskCache() {
++    writer.reset();
+ #if defined(__linux__) && !defined(HAVE_LIBRETRO_VFS)
+-    program_sync.reset();
+     if (precompiled_file.IsOpen()) {
+         precompiled_file.Close();
+     }
+@@ -183,6 +310,7 @@ ShaderDiskCache::ShaderDiskCache(u64 program_id, bool separable, const std::stri
+       precompiled_file(AppendPrecompiledFile(!separable)) {}
+ 
+ std::optional<std::vector<ShaderDiskCacheRaw>> ShaderDiskCache::LoadTransferable() {
++    Drain();
+     const bool has_title_id = GetProgramID() != 0;
+     if (!Settings::values.use_hw_shader || !Settings::values.use_disk_shader_cache ||
+         !has_title_id) {
+@@ -247,6 +375,7 @@ std::optional<std::vector<ShaderDiskCacheRaw>> ShaderDiskCache::LoadTransferable
+ 
+ std::pair<std::unordered_map<u64, ShaderDiskCacheDecompiled>, ShaderDumpsMap>
+ ShaderDiskCache::LoadPrecompiled(bool compressed) {
++    Drain();
+     if (!IsUsable())
+         return {};
+ 
+@@ -466,6 +595,7 @@ bool ShaderDiskCache::SaveDecompiledToCache(u64 unique_identifier, const std::st
+ }
+ 
+ void ShaderDiskCache::InvalidateAll() {
++    Drain();
+     transferable_file.Close();
+     if (!FileUtil::Delete(GetTransferablePath())) {
+         LOG_ERROR(Render_OpenGL, "Failed to invalidate transferable file={}",
+@@ -477,6 +607,7 @@ void ShaderDiskCache::InvalidateAll() {
+ }
+ 
+ void ShaderDiskCache::InvalidatePrecompiled() {
++    Drain();
+     // Clear virtual precompiled cache file
+     decompressed_precompiled_cache.resize(0);
+ 
+@@ -500,14 +631,21 @@ void ShaderDiskCache::SaveRaw(const ShaderDiskCacheRaw& entry) {
+     if (!transferable_file.IsOpen()) {
+         return;
+     }
+-    const u64 start = transferable_file.GetSize();
+-    if (!transferable_file.Seek(0, SEEK_END) ||
+-        transferable_file.WriteObject(TransferableEntryKind::Raw) != 1 ||
+-        !entry.Save(transferable_file) || !transferable_file.Flush()) {
+-        LOG_ERROR(Render_OpenGL, "Failed to append raw transferable cache entry");
+-        TrimTail(transferable_file, start);
+-        return;
+-    }
++    // Byte for byte what ShaderDiskCacheRaw::Save writes after the kind
++    std::vector<u8> bytes;
++    const auto& code = entry.GetProgramCode();
++    const auto& regs = entry.GetRawShaderConfig().reg_array;
++    bytes.reserve(64 + regs.size() * sizeof(u32) + code.size() * sizeof(u32));
++    Put(bytes, TransferableEntryKind::Raw);
++    Put(bytes, id);
++    Put(bytes, static_cast<u32>(entry.GetProgramType()));
++    Put(bytes, static_cast<u64>(regs.size()));
++    PutBytes(bytes, regs.data(), regs.size() * sizeof(u32));
++    if (entry.GetProgramType() == ProgramType::VS) {
++        Put(bytes, static_cast<u64>(code.size()));
++        PutBytes(bytes, code.data(), code.size() * sizeof(u32));
++    }
++    QueueAppend(Target::Transferable, std::move(bytes), false);
+     transferable.insert(id);
+ }
+ 
+@@ -569,27 +707,18 @@ void ShaderDiskCache::SaveDumpBinaryToFile(u64 unique_identifier, GLenum binary_
+         return;
+     }
+     const u32 binary_length = static_cast<u32>(binary.size());
+-    const u64 start = precompiled_file.GetSize();
+-    if (!precompiled_file.Seek(0, SEEK_END) ||
+-        precompiled_file.WriteObject(PrecompiledEntryKind::Dump) != 1 ||
+-        precompiled_file.WriteObject(unique_identifier) != 1 ||
+-        precompiled_file.WriteObject(static_cast<u32>(binary_format)) != 1 ||
+-        precompiled_file.WriteObject(binary_length) != 1 ||
+-        precompiled_file.WriteArray(binary.data(), binary.size()) != binary.size() ||
+-        precompiled_file.WriteObject(PrecompiledEntryKind::Decompiled) != 1 ||
+-        precompiled_file.WriteObject(unique_identifier) != 1 ||
+-        precompiled_file.WriteObject(static_cast<u8>(sanitize_mul)) != 1 ||
+-        precompiled_file.WriteObject(u32{0}) != 1 || !precompiled_file.Flush()) {
+-        LOG_ERROR(Render_OpenGL, "Could not append program {:016x}", unique_identifier);
+-        TrimTail(precompiled_file, start);
+-        return;
+-    }
+-#if defined(__linux__) && !defined(HAVE_LIBRETRO_VFS)
+-    if (!program_sync) {
+-        program_sync = std::make_unique<ProgramSync>();
+-    }
+-    program_sync->Request(precompiled_file.GetFd());
+-#endif
++    std::vector<u8> bytes;
++    bytes.reserve(binary.size() + 48);
++    Put(bytes, PrecompiledEntryKind::Dump);
++    Put(bytes, unique_identifier);
++    Put(bytes, static_cast<u32>(binary_format));
++    Put(bytes, binary_length);
++    PutBytes(bytes, binary.data(), binary.size());
++    Put(bytes, PrecompiledEntryKind::Decompiled);
++    Put(bytes, unique_identifier);
++    Put(bytes, static_cast<u8>(sanitize_mul));
++    Put(bytes, u32{0});
++    QueueAppend(Target::Precompiled, std::move(bytes), true);
+ }
+ 
+ bool ShaderDiskCache::IsUsable() const {
+@@ -680,6 +809,7 @@ void ShaderDiskCache::SavePrecompiledHeaderToVirtualPrecompiledCache() {
+ }
+ 
+ void ShaderDiskCache::SaveVirtualPrecompiledFile() {
++    Drain();
+     decompressed_precompiled_cache_offset = 0;
+     const auto compressed =
+         Common::Compression::CompressDataZSTDDefault(decompressed_precompiled_cache);
+diff --git a/src/video_core/renderer_opengl/gl_shader_disk_cache.h b/src/video_core/renderer_opengl/gl_shader_disk_cache.h
+index 180a6b72..ef64b186 100644
+--- a/src/video_core/renderer_opengl/gl_shader_disk_cache.h
++++ b/src/video_core/renderer_opengl/gl_shader_disk_cache.h
+@@ -129,7 +129,17 @@ public:
+     /// Get current game's title id as u64
+     u64 GetProgramID() const;
+ 
++    /// Replaces the file at path with content, by way of path.new, on the writing thread
++    void QueueReplaceFile(std::string path, std::string content);
++
++    /// Returns once everything handed to the writing thread is in the files
++    void Drain();
++
+ private:
++    enum class Target { Transferable, Precompiled };
++    /// Appends bytes to a cache file on the writing thread
++    void QueueAppend(Target target, std::vector<u8> bytes, bool sync);
++
+     /// Loads the transferable cache. Returns empty on failure.
+     std::optional<std::pair<ShaderDecompiledMap, ShaderDumpsMap>> LoadPrecompiledFile(
+         FileUtil::IOFile& file, bool compressed);
+@@ -238,8 +248,8 @@ private:
+ #endif
+     FileUtil::IOFile transferable_file;
+     FileUtil::IOFile precompiled_file;
+-    struct ProgramSync;
+-    std::unique_ptr<ProgramSync> program_sync;
++    struct Writer;
++    std::unique_ptr<Writer> writer;
+ };
+ 
+ } // namespace OpenGL
+diff --git a/src/video_core/renderer_opengl/gl_shader_manager.cpp b/src/video_core/renderer_opengl/gl_shader_manager.cpp
+index 03d03265..e487aead 100644
+--- a/src/video_core/renderer_opengl/gl_shader_manager.cpp
++++ b/src/video_core/renderer_opengl/gl_shader_manager.cpp
+@@ -1498,14 +1498,20 @@ public:
+         if (order.size() > MOST_LISTED) {
+             order.resize(MOST_LISTED);
+         }
+-        const std::string beside = usage_path + ".new";
+-        std::FILE* const file = std::fopen(beside.c_str(), "w");
+-        if (file == nullptr) {
+-            return;
+-        }
+-        std::fputs("AZUSE1\n", file);
++        // Put together here; the cache's own thread writes it, so the GL thread never waits for
++        // the card
++        std::string text = "AZUSE1\n";
++        text.reserve(order.size() * 24 + 16);
++        char word[24];
++        const auto add = [&](const char* format, u64 value) {
++            const int n = std::snprintf(word, sizeof(word), format,
++                                        static_cast<unsigned long long>(value));
++            if (n > 0) {
++                text.append(word, static_cast<std::size_t>(n));
++            }
++        };
+         for (const u64 owner : order) {
+-            std::fprintf(file, "%016llx", static_cast<unsigned long long>(owner));
++            add("%016llx", owner);
+             if (const auto found = aliases.find(owner); found != aliases.end()) {
+                 std::size_t written = 0;
+                 for (const u64 alias : found->second) {
+@@ -1513,15 +1519,13 @@ public:
+                     if (++written > 200) {
+                         break;
+                     }
+-                    std::fprintf(file, " %016llx", static_cast<unsigned long long>(alias));
++                    add(" %016llx", alias);
+                 }
+             }
+-            std::fputc('\n', file);
+-        }
+-        const bool good = std::ferror(file) == 0;
+-        if (std::fclose(file) == 0 && good) {
+-            usage_dirty = std::rename(beside.c_str(), usage_path.c_str()) != 0;
++            text.push_back('\n');
+         }
++        disk_cache.QueueReplaceFile(usage_path, std::move(text));
++        usage_dirty = false;
+     }
+ 
+     u64 skipped_total{}, new_vs_keys{}, new_vs_sources{}, wait_count{}, blocked_us{}, worst_us{}, long_waits{};
+diff --git a/src/video_core/renderer_opengl/renderer_opengl.cpp b/src/video_core/renderer_opengl/renderer_opengl.cpp
+index 7121e0d7..f9fc77fd 100644
+--- a/src/video_core/renderer_opengl/renderer_opengl.cpp
++++ b/src/video_core/renderer_opengl/renderer_opengl.cpp
+@@ -33,6 +33,7 @@
+ 
+ #include <cstdio>
+ #include <chrono>
++#include <future>
+ #include <string_view>
+ #include <vector>
+ #include "video_core/renderer_opengl/gl_peel_switches.h"
+@@ -93,15 +94,15 @@ std::string LoadedDriverPath() {
+     return path;
+ }
+ 
+-bool ComposeNoDrainActive() {
+-    static const bool active = [] {
++bool DetectComposeNoDrain() {
++    {
+         const int mode = PeelSwitch::ComposeNoDrain();
+         if (mode == 0) {
+             return false;
+         }
+         const char* env = std::getenv("PAN_GLTHREAD_ASYNC_FENCE");
+         const bool env_on = env && env[0] == '1' && env[1] == '\0';
+-        const std::string driver = LoadedDriverPath();
++        const std::string driver = env_on ? LoadedDriverPath() : std::string{};
+         const bool has = !driver.empty() && FileHas(driver.c_str(), "PAN_GLTHREAD_ASYNC_FENCE");
+         const bool on = mode == 1 && env_on && has;
+         LOG_INFO(Render_OpenGL,
+@@ -112,7 +113,18 @@ bool ComposeNoDrainActive() {
+                     : (env_on && has ? "without a drain (driver), glFlush kept (check mode)"
+                                      : "as before (the driver drains)"));
+         return on;
+-    }();
++    }
++}
++
++/// Started when the renderer is made: the answer is ready long before the first compose
++std::shared_future<bool>& ComposeNoDrainCheck() {
++    static std::shared_future<bool> check =
++        std::async(std::launch::async, DetectComposeNoDrain).share();
++    return check;
++}
++
++bool ComposeNoDrainActive() {
++    static const bool active = ComposeNoDrainCheck().get();
+     return active;
+ }
+ 
+@@ -178,6 +190,7 @@ RendererOpenGL::RendererOpenGL(Core::System& system, Pica::PicaCore& pica_,
+     : VideoCore::RendererBase{system, window, secondary_window}, pica{pica_},
+       rasterizer{system.Memory(), pica, system.CustomTexManager(), *this, driver},
+       frame_dumper{system, window} {
++    ComposeNoDrainCheck();
+     const bool has_debug_tool = driver.HasDebugTool();
+     window.mailbox = std::make_unique<OGLTextureMailbox>(has_debug_tool);
+     if (secondary_window) {

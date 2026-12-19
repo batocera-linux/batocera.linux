@@ -1,0 +1,659 @@
+Peel-3DS r27: mod profile header checks, 3DS language set at startup.
+
+From https://github.com/ievy3/Peel-3DS/blob/0dc0967/test-device/r27/mods-language-r27.patch
+GPL-3.0-or-later, as the core. The Peel-3DS repository is offline since December 2026.
+
+diff --git a/src/citra_libretro/citra_libretro.cpp b/src/citra_libretro/citra_libretro.cpp
+index 15790b4b..e1a9f67f 100644
+--- a/src/citra_libretro/citra_libretro.cpp
++++ b/src/citra_libretro/citra_libretro.cpp
+@@ -445,10 +445,17 @@ static void setup_memory_maps() {
+ }
+ 
+ static bool do_load_game() {
++    {
++        std::scoped_lock guard(FileSys::PeelMods::lock);
++        FileSys::PeelMods::status = FileSys::PeelMods::started = {};
++    }
+     const Core::System::ResultStatus load_result{
+         Core::System::GetInstance().Load(*emu_instance->emu_window, LibRetro::settings.file_path)};
+     if (load_result != Core::System::ResultStatus::Success) {
+-        NoteLoadError(load_result, Core::System::GetInstance().GetStatusDetails());
++        const auto refusal = FileSys::PeelMods::Refusal();
++        NoteLoadError(load_result, refusal.empty()
++                                       ? Core::System::GetInstance().GetStatusDetails()
++                                       : refusal);
+     }
+ 
+     switch (load_result) {
+@@ -471,6 +478,10 @@ static bool do_load_game() {
+         LibRetro::DisplayMessage(
+             "Error loading the specified application as it is GBA Virtual Console");
+         return false;
++    case Core::System::ResultStatus::ErrorLoader_ErrorPatches:
++    case Core::System::ResultStatus::ErrorLoader_ErrorPatchesInvalidTitle:
++        LibRetro::DisplayMessage(("Not started: " + FileSys::PeelMods::Refusal()).c_str());
++        return false;
+     case Core::System::ResultStatus::ErrorNotInitialized:
+         LibRetro::DisplayMessage("CPUCore not initialized");
+         return false;
+@@ -642,6 +653,7 @@ bool retro_load_game(const struct retro_game_info* info) {
+         std::scoped_lock guard(FileSys::PeelMods::lock);
+         FileSys::PeelMods::session.clear();
+         FileSys::PeelMods::title = 0;
++        FileSys::PeelMods::status = FileSys::PeelMods::started = {};
+     }
+     LOG_INFO(Frontend, "Starting Azahar RetroArch game...");
+     Common::PeelExit::Phase(PEEL_PHASE_LOADING);
+diff --git a/src/citra_libretro/peel_api.h b/src/citra_libretro/peel_api.h
+index badb4600..bda3a332 100644
+--- a/src/citra_libretro/peel_api.h
++++ b/src/citra_libretro/peel_api.h
+@@ -189,6 +189,56 @@ struct peel_render_metrics {
+  * as the number of bytes written. Same thread and times as peel_metrics_v1. */
+ int peel_render_metrics_v1(struct peel_render_metrics* out);
+ 
++/* ---- Modifications ---- */
++
++#define PEEL_MOD_STATUS_VERSION 1
++
++enum peel_mod_selection { PEEL_MOD_UNKNOWN = 0, PEEL_MOD_LEGACY = 1, PEEL_MOD_OFF = 2, PEEL_MOD_PROFILE = 3 };
++
++enum peel_mod_header {
++    PEEL_MOD_HEADER_NONE = 0,        /* no file: the header of the title itself */
++    PEEL_MOD_HEADER_APPLIED = 1,
++    /* From here on only for a profile, and the title is not started */
++    PEEL_MOD_HEADER_NOT_A_FILE = 2,  /* a link, a directory, ... */
++    PEEL_MOD_HEADER_UNREADABLE = 3,
++    PEEL_MOD_HEADER_BAD_SIZE = 4,    /* neither 1024 nor 2048 bytes */
++    PEEL_MOD_HEADER_BAD_CONTENT = 5, /* damaged or encrypted */
++    PEEL_MOD_HEADER_OTHER_TITLE = 6
++};
++
++enum peel_mod_source {
++    PEEL_MOD_FROM_NOWHERE = 0,
++    PEEL_MOD_FROM_PROFILE = 1,       /* exheader.bin in the folder of the profile */
++    PEEL_MOD_FROM_LEGACY_FOLDER = 2, /* exheader.bin in the folder of the title */
++    PEEL_MOD_FROM_BESIDE_ROM = 3     /* <file>.exheader */
++};
++
++enum peel_mod_code {
++    PEEL_MOD_CODE_NONE = 0, /* no patch */
++    PEEL_MOD_CODE_APPLIED = 1,
++    PEEL_MOD_CODE_CUT_OFF = 2, /* applied, but the program is larger than its header allows: the
++                                  exheader.bin that belongs to the patch is missing. Started. */
++    /* From here on the title is not started */
++    PEEL_MOD_CODE_BAD_FORMAT = 3,
++    PEEL_MOD_CODE_OTHER_SOURCE = 4, /* made for another version of the title */
++    PEEL_MOD_CODE_FAILED = 5
++};
++
++struct peel_mod_status {
++    uint32_t size;
++    uint32_t version;
++    uint64_t title_id; /* whose folder of modifications it is */
++    uint32_t selection;
++    uint32_t header;
++    uint32_t header_source;
++    uint32_t code;
++    char profile[104]; /* name of the folder, for PEEL_MOD_PROFILE */
++};
++
++/* What the last start of a title did, also after one that failed. Since retro_load_game all 0
++ * until the program is loaded. 0, or PEEL_BAD_ARGUMENT. Any thread. */
++int peel_mod_status_v1(struct peel_mod_status* out);
++
+ /* ---- Why the core stopped ---- */
+ 
+ #define PEEL_EXIT_MAGIC 0x584c4550u /* "PELX" */
+diff --git a/src/citra_libretro/peel_metrics.inc b/src/citra_libretro/peel_metrics.inc
+index faa1fe6d..3b9ed89d 100644
+--- a/src/citra_libretro/peel_metrics.inc
++++ b/src/citra_libretro/peel_metrics.inc
+@@ -147,6 +147,21 @@ extern "C" int peel_render_metrics_v1(struct peel_render_metrics* out) {
+     return PEEL_OK;
+ }
+ 
++extern "C" int peel_mod_status_v1(struct peel_mod_status* out) {
++    if (out == nullptr || out->size < sizeof(u32) * 2) {
++        return PEEL_BAD_ARGUMENT;
++    }
++    peel_mod_status now;
++    {
++        std::scoped_lock guard(FileSys::PeelMods::lock);
++        now = FileSys::PeelMods::started;
++    }
++    now.size = std::min<u32>(out->size, sizeof(now));
++    now.version = PEEL_MOD_STATUS_VERSION;
++    std::memcpy(out, &now, now.size);
++    return PEEL_OK;
++}
++
+ extern "C" int peel_exit_reason_v1(struct peel_exit* out) {
+     if (!out || out->size < 2 * sizeof(u32)) {
+         return PEEL_BAD_ARGUMENT;
+diff --git a/src/core/core.cpp b/src/core/core.cpp
+index f1e22204..024ecce5 100644
+--- a/src/core/core.cpp
++++ b/src/core/core.cpp
+@@ -37,6 +37,7 @@
+ #include "core/core_timing.h"
+ #include "core/dumping/backend.h"
+ #include "core/file_sys/ncch_container.h"
++#include "core/file_sys/peel_mods.h"
+ #include "core/frontend/image_interface.h"
+ #ifdef ENABLE_GDBSTUB
+ #include "core/gdbstub/gdbstub.h"
+@@ -565,7 +566,15 @@ System::ResultStatus System::Load(Frontend::EmuWindow& emu_window, const std::st
+     LoadAMTitles();
+ 
+     std::shared_ptr<Kernel::Process> process;
++    {
++        std::scoped_lock guard(FileSys::PeelMods::lock);
++        FileSys::PeelMods::status = FileSys::PeelMods::started = {};
++    }
+     const Loader::ResultStatus load_result{app_loader->Load(process)};
++    {
++        std::scoped_lock guard(FileSys::PeelMods::lock);
++        FileSys::PeelMods::started = FileSys::PeelMods::status;
++    }
+     if (Loader::ResultStatus::Success != load_result) {
+         LOG_CRITICAL(Core, "Failed to load ROM (Error {})!", load_result);
+         System::Shutdown();
+diff --git a/src/core/file_sys/ncch_container.cpp b/src/core/file_sys/ncch_container.cpp
+index 5af15714..ffabe85f 100644
+--- a/src/core/file_sys/ncch_container.cpp
++++ b/src/core/file_sys/ncch_container.cpp
+@@ -6,6 +6,7 @@
+ #include <cstring>
+ #include <memory>
+ #include <span>
++#include <boost/crc.hpp>
+ #include <cryptopp/aes.h>
+ #include <cryptopp/modes.h>
+ #include <cryptopp/sha.h>
+@@ -21,9 +22,12 @@
+ #include "core/hw/aes/key.h"
+ #include "core/hw/unique_data.h"
+ #include "core/loader/loader.h"
++#include "core/memory.h"
+ 
+ namespace FileSys {
+ 
++namespace fs = std::filesystem;
++
+ static const int kMaxSections = 8;   ///< Maximum number of sections (files) in an ExeFs
+ static const int kBlockSize = 0x200; ///< Size of ExeFS blocks (in bytes)
+ 
+@@ -268,6 +272,63 @@ Loader::ResultStatus NCCHContainer::LoadHeader() {
+     return Loader::ResultStatus::Success;
+ }
+ 
++/// Whether the program can be started with the header `mod` of a profile in place of its own one
++static u32 CheckProfileHeader(const ExHeader_Header& mod, const ExHeader_Header& own,
++                              u64 program_id) {
++    const auto& code = mod.codeset_info;
++    const auto& caps = mod.arm11_system_local_caps;
++    const auto& own_caps = own.arm11_system_local_caps;
++    // The segments have to be in the part of the address space for programs, one beside the other
++    u64 ends = 0;
++    const u64 data_pages = u64{code.data.num_max_pages} + ((u64{code.bss_size} + 0xFFF) >> 12);
++    const std::array<std::pair<u64, u64>, 3> segments{{
++        {code.text.address, code.text.num_max_pages},
++        {code.ro.address, code.ro.num_max_pages},
++        {code.data.address, data_pages},
++    }};
++    for (const auto& [address, pages] : segments) {
++        if (pages == 0) {
++            continue;
++        }
++        const u64 end = address + pages * Memory::CITRA_PAGE_SIZE;
++        if ((address & Memory::CITRA_PAGE_MASK) != 0 || address < Memory::PROCESS_IMAGE_VADDR ||
++            address < ends || end > Memory::PROCESS_IMAGE_VADDR_END) {
++            return PEEL_MOD_HEADER_BAD_CONTENT;
++        }
++        ends = end;
++    }
++    const u32 mode = caps.system_mode.Value();
++    if (code.text.num_max_pages == 0 || code.text.address != own.codeset_info.text.address ||
++        code.stack_size == 0 || code.stack_size > Memory::PROCESS_IMAGE_MAX_SIZE ||
++        (code.stack_size != own.codeset_info.stack_size &&
++         (code.stack_size & Memory::CITRA_PAGE_MASK) != 0) ||
++        (caps.ideal_processor.Value() != own_caps.ideal_processor.Value() &&
++         caps.ideal_processor.Value() > 1) ||
++        (mode != own_caps.system_mode.Value() && (mode == 1 || mode > 5)) ||
++        (caps.n3ds_mode != own_caps.n3ds_mode && caps.n3ds_mode > 3) ||
++        (caps.priority != own_caps.priority && caps.priority > 0x3F) ||
++        (caps.resource_limit_category != own_caps.resource_limit_category &&
++         caps.resource_limit_category > 3)) {
++        return PEEL_MOD_HEADER_BAD_CONTENT;
++    }
++    for (std::size_t i = 0; i < ExHeader_ARM11_KernelCaps::NUM_DESCRIPTORS; ++i) {
++        // The flags of the kernel have the memory region in bits 8 to 11: application, system, base
++        const u32 flags = mod.arm11_kernel_caps.descriptors[i];
++        const u32 region = (flags >> 8) & 0xF;
++        if ((flags >> 23) == 0x1FE && (region == 0 || region > 3) &&
++            flags != own.arm11_kernel_caps.descriptors[i]) {
++            return PEEL_MOD_HEADER_BAD_CONTENT;
++        }
++    }
++    // A modification for several regions may come with the header of one of them: the same program
++    // under another ID. Its name is the same then.
++    if (GetModId(caps.program_id) != GetModId(program_id) &&
++        std::memcmp(code.name, own.codeset_info.name, sizeof(code.name)) != 0) {
++        return PEEL_MOD_HEADER_OTHER_TITLE;
++    }
++    return PEEL_MOD_HEADER_APPLIED;
++}
++
+ Loader::ResultStatus NCCHContainer::Load() {
+     if (is_loaded)
+         return Loader::ResultStatus::Success;
+@@ -310,6 +371,7 @@ Loader::ResultStatus NCCHContainer::Load() {
+ 
+             const auto mods = PeelMods::Current(ncch_header.program_id);
+             const auto& mods_path = mods.root;
++            const bool own_compressed = (exheader_header.codeset_info.flags.flag & 1) == 1;
+             const std::array<std::string, 2> exheader_override_paths{{
+                 mods_path + "exheader.bin",
+                 filepath + ".exheader",
+@@ -321,6 +383,10 @@ Loader::ResultStatus NCCHContainer::Load() {
+                 FileUtil::IOFile exheader_override_file{path, "rb"};
+                 if (read_exheader(&exheader_override_file)) {
+                     has_exheader_override = true;
++                    mod_header = PEEL_MOD_HEADER_APPLIED;
++                    mod_header_source = &path == &exheader_override_paths[0]
++                                            ? PEEL_MOD_FROM_LEGACY_FOLDER
++                                            : PEEL_MOD_FROM_BESIDE_ROM;
+                     break;
+                 }
+             }
+@@ -333,12 +399,39 @@ Loader::ResultStatus NCCHContainer::Load() {
+                 is_tainted = true;
+             }
+ 
++            if (!mods.legacy && !mods_path.empty()) {
++                // A profile: its own file or none. A bad one changes nothing here, so the title
++                // can still be listed; ApplyCodePatch then refuses to start it.
++                std::vector<u8> bytes;
++                mod_header_source = PEEL_MOD_FROM_PROFILE;
++                mod_header = PeelMods::ReadHeader(exheader_override_paths[0], bytes);
++                if (mod_header == PEEL_MOD_HEADER_APPLIED) {
++                    // The second half is the signed copy for the installer; nothing here reads it
++                    ExHeader_Header mod = exheader_header;
++                    std::memcpy(&mod, bytes.data(), offsetof(ExHeader_Header, access_desc));
++                    mod_header = CheckProfileHeader(mod, exheader_header, ncch_header.program_id);
++                    if (mod_header == PEEL_MOD_HEADER_APPLIED) {
++                        // As on the console, the program keeps its ID
++                        mod.system_info.jump_id = exheader_header.system_info.jump_id;
++                        mod.arm11_system_local_caps.program_id =
++                            exheader_header.arm11_system_local_caps.program_id;
++                        exheader_header = mod;
++                        is_tainted = true;
++                    }
++                }
++                if (mod_header == PEEL_MOD_HEADER_NONE) {
++                    mod_header_source = PEEL_MOD_FROM_NOWHERE;
++                }
++            }
++
+             if (is_proto) {
+                 exheader_header.arm11_system_local_caps.priority = 0x30;
+                 exheader_header.arm11_system_local_caps.resource_limit_category = 0;
+             }
+ 
+-            is_compressed = (exheader_header.codeset_info.flags.flag & 1) == 1;
++            // How .code is stored is up to the container, not to the header of a profile
++            is_compressed = mods.legacy ? (exheader_header.codeset_info.flags.flag & 1) == 1
++                                        : own_compressed;
+             u32 entry_point = exheader_header.codeset_info.text.address;
+             u32 code_size = exheader_header.codeset_info.text.code_size;
+             u32 stack_size = exheader_header.codeset_info.stack_size;
+@@ -529,7 +622,16 @@ Loader::ResultStatus NCCHContainer::LoadSectionExeFS(const char* name, std::vect
+ 
+ // Check record framing before handing a managed profile to the existing patch readers.
+ static bool ManagedPatchFramed(std::span<const u8> data, bool ips) {
+-    if (!ips) return data.size() >= 19 && std::memcmp(data.data(), "BPS1", 4) == 0;
++    if (!ips) {
++        // The last four bytes are the CRC-32 of the patch itself: tells a damaged file from one
++        // made for another version
++        if (data.size() < 19 || std::memcmp(data.data(), "BPS1", 4) != 0) return false;
++        boost::crc_32_type crc;
++        crc.process_bytes(data.data(), data.size() - 4);
++        u32 stored;
++        std::memcpy(&stored, data.data() + data.size() - 4, sizeof(stored));
++        return crc.checksum() == stored;
++    }
+     if (data.size() < 8 || std::memcmp(data.data(), "PATCH", 5) != 0) return false;
+     data = data.subspan(5);
+     while (data.size() >= 3) {
+@@ -553,6 +655,30 @@ Loader::ResultStatus NCCHContainer::ApplyCodePatch(std::vector<u8>& code) const
+     const auto mods = PeelMods::Current(ncch_header.program_id);
+     const auto& mods_path = mods.root;
+ 
++    const auto note_code = [](u32 code) {
++        std::scoped_lock guard(PeelMods::lock);
++        PeelMods::status.code = code;
++    };
++    {
++        std::scoped_lock guard(PeelMods::lock);
++        auto& status = PeelMods::status;
++        status = {};
++        status.title_id = GetModId(ncch_header.program_id);
++        status.selection = mods.legacy        ? PEEL_MOD_LEGACY
++                           : mods_path.empty() ? PEEL_MOD_OFF
++                                               : PEEL_MOD_PROFILE;
++        if (status.selection == PEEL_MOD_PROFILE) {
++            const auto name = fs::path(mods_path).parent_path().filename().string();
++            std::strncpy(status.profile, name.c_str(), sizeof(status.profile) - 1);
++        }
++        status.header = mod_header;
++        status.header_source = mod_header_source;
++    }
++    if (mod_header > PEEL_MOD_HEADER_APPLIED) {
++        LOG_ERROR(Service_FS, "{}", PeelMods::Refusal());
++        return Loader::ResultStatus::ErrorPatches;
++    }
++
+     if (mods_path.empty()) return Loader::ResultStatus::ErrorNotUsed;
+     constexpr u32 system_module_tid_high = 0x00040130;
+ 
+@@ -584,19 +710,23 @@ Loader::ResultStatus NCCHContainer::ApplyCodePatch(std::vector<u8>& code) const
+             continue;
+ 
+         std::vector<u8> patch(patch_file.GetSize());
+-        if (patch_file.ReadBytes(patch.data(), patch.size()) != patch.size())
++        if (patch_file.ReadBytes(patch.data(), patch.size()) != patch.size()) {
++            note_code(PEEL_MOD_CODE_FAILED);
+             return Loader::ResultStatus::ErrorPatches;
++        }
+ 
+         if (!mods.legacy && !ManagedPatchFramed(patch, info.patch_fn == Patch::ApplyIpsPatch)) {
+             LOG_ERROR(Service_FS, "Invalid patch in Peel profile {}", info.path);
++            note_code(PEEL_MOD_CODE_BAD_FORMAT);
+             return Loader::ResultStatus::ErrorPatches;
+         }
+         LOG_INFO(Service_FS, "File {} patching code.bin", info.path);
+         auto patch_result = info.patch_fn(patch, code);
+-        if (patch_result != Loader::ResultStatus::Success)
+-            return patch_result;
+-
+-        return Loader::ResultStatus::Success;
++        note_code(patch_result == Loader::ResultStatus::Success ? PEEL_MOD_CODE_APPLIED
++                  : patch_result == Loader::ResultStatus::ErrorPatchesInvalidTitle
++                      ? PEEL_MOD_CODE_OTHER_SOURCE
++                      : PEEL_MOD_CODE_FAILED);
++        return patch_result;
+     }
+     return Loader::ResultStatus::ErrorNotUsed;
+ }
+diff --git a/src/core/file_sys/ncch_container.h b/src/core/file_sys/ncch_container.h
+index 1ae7aadc..73968664 100644
+--- a/src/core/file_sys/ncch_container.h
++++ b/src/core/file_sys/ncch_container.h
+@@ -383,6 +383,8 @@ private:
+     bool is_tainted = false; // Are there parts of this container being overridden?
+     bool is_loaded = false;
+     bool is_compressed = false;
++    u32 mod_header = 0;        // PEEL_MOD_HEADER_*
++    u32 mod_header_source = 0; // PEEL_MOD_FROM_*
+ 
+     u32 partition = 0;
+ 
+diff --git a/src/core/file_sys/patch.cpp b/src/core/file_sys/patch.cpp
+index eb8fb890..9c0e4a2b 100644
+--- a/src/core/file_sys/patch.cpp
++++ b/src/core/file_sys/patch.cpp
+@@ -159,7 +159,11 @@ public:
+         const Bps::Number source_size = m_patch.ReadNumber();
+         const Bps::Number target_size = m_patch.ReadNumber();
+         const Bps::Number metadata_size = m_patch.ReadNumber();
+-        if (source_size > m_source.size() || target_size > m_target.size() || metadata_size != 0) {
++        if (source_size > m_source.size()) {
++            LOG_ERROR(Service_FS, "The patch is for a larger source");
++            return Loader::ResultStatus::ErrorPatchesInvalidTitle;
++        }
++        if (target_size > m_target.size() || metadata_size != 0) {
+             LOG_ERROR(Service_FS, "Invalid sizes");
+             return Loader::ResultStatus::ErrorPatches;
+         }
+@@ -266,6 +270,12 @@ Loader::ResultStatus ApplyBpsPatch(const std::vector<u8>& patch, std::vector<u8>
+     const Bps::Number source_size = patch_stream.ReadNumber();
+     const Bps::Number target_size = patch_stream.ReadNumber();
+ 
++    constexpr Bps::Number MAX_TARGET_SIZE = 0x08000000; // more than a program can be
++    if (target_size > MAX_TARGET_SIZE) {
++        LOG_ERROR(Service_FS, "Invalid target size {}", target_size);
++        return Loader::ResultStatus::ErrorPatches;
++    }
++
+     if (target_size > source_size) {
+         LOG_INFO(Service_FS, "Resizing target to {}", target_size);
+         buffer.resize(target_size);
+diff --git a/src/core/file_sys/peel_mods.h b/src/core/file_sys/peel_mods.h
+index e0dd839e..ec095fba 100644
+--- a/src/core/file_sys/peel_mods.h
++++ b/src/core/file_sys/peel_mods.h
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
+ #pragma once
+ #include <algorithm>
++#include <cerrno>
+ #include <filesystem>
+ #include <fstream>
+ #include <map>
+@@ -8,9 +9,12 @@
+ #include <string>
+ #include <vector>
+ #include <cstdio>
++#include <fcntl.h>
++#include <sys/stat.h>
+ #include <unistd.h>
+ #include <fmt/format.h>
+ #include "common/file_util.h"
++#include "citra_libretro/peel_api.h"
+ 
+ namespace FileSys {
+ u64 GetModId(u64 program_id);
+@@ -63,6 +67,57 @@ inline Choice Resolve(const std::string& root) {
+ inline std::mutex lock;
+ inline std::map<u64, Choice> session;
+ inline u64 title{};
++/// What loading a program did with the modifications, and that of the title that was started, for
++/// peel_mod_status_v1: applets and modules are loaded the same way (both under `lock`)
++inline peel_mod_status status{};
++inline peel_mod_status started{};
++/// Why that start was refused; empty if it was not because of a modification
++inline std::string Refusal() {
++    std::scoped_lock guard(lock);
++    switch (status.header) {
++    case PEEL_MOD_HEADER_NOT_A_FILE: return "mod exheader.bin: not a regular file";
++    case PEEL_MOD_HEADER_UNREADABLE: return "mod exheader.bin: cannot be read";
++    case PEEL_MOD_HEADER_BAD_SIZE: return "mod exheader.bin: wrong size";
++    case PEEL_MOD_HEADER_BAD_CONTENT: return "mod exheader.bin: damaged or encrypted";
++    case PEEL_MOD_HEADER_OTHER_TITLE: return "mod exheader.bin: made for another title";
++    }
++    switch (status.code) {
++    case PEEL_MOD_CODE_BAD_FORMAT: return "mod code patch: damaged";
++    case PEEL_MOD_CODE_OTHER_SOURCE: return "mod code patch: made for another version";
++    case PEEL_MOD_CODE_FAILED: return "mod code patch: does not apply";
++    }
++    return {};
++}
++/// Reads the extended header of a profile: the file itself, never what a link points to.
++/// PEEL_MOD_HEADER_APPLIED: `out` has `size` bytes of 0x400 or 0x800
++inline u32 ReadHeader(const std::string& path, std::vector<u8>& out) {
++    const int fd = ::open(path.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
++    if (fd < 0) {
++        if (errno == ENOENT) return PEEL_MOD_HEADER_NONE;
++        return errno == ELOOP ? PEEL_MOD_HEADER_NOT_A_FILE : PEEL_MOD_HEADER_UNREADABLE;
++    }
++    struct stat st {};
++    u32 result = PEEL_MOD_HEADER_APPLIED;
++    if (::fstat(fd, &st) != 0) {
++        result = PEEL_MOD_HEADER_UNREADABLE;
++    } else if (!S_ISREG(st.st_mode)) {
++        result = PEEL_MOD_HEADER_NOT_A_FILE;
++    } else if (st.st_size != 0x400 && st.st_size != 0x800) {
++        result = PEEL_MOD_HEADER_BAD_SIZE;
++    } else {
++        out.resize(st.st_size);
++        std::size_t got = 0;
++        while (got < out.size()) {
++            const auto n = ::read(fd, out.data() + got, out.size() - got);
++            if (n < 0 && errno == EINTR) continue;
++            if (n <= 0) break;
++            got += n;
++        }
++        if (got != out.size()) result = PEEL_MOD_HEADER_UNREADABLE;
++    }
++    ::close(fd);
++    return result;
++}
+ inline Choice Current(u64 id) {
+     std::scoped_lock guard(lock);
+     id = GetModId(id);
+diff --git a/src/core/hle/service/cfg/cfg.cpp b/src/core/hle/service/cfg/cfg.cpp
+index 35461840..82d3e3c7 100644
+--- a/src/core/hle/service/cfg/cfg.cpp
++++ b/src/core/hle/service/cfg/cfg.cpp
+@@ -648,6 +648,9 @@ void Module::Interface::GetConfig(Kernel::HLERequestContext& ctx) {
+ 
+     IPC::RequestBuilder rb = rp.MakeBuilder(1, 2);
+     std::vector<u8> data(size);
++    if (block_id == LanguageBlockID) {
++        cfg->ApplyLanguageSetting();
++    }
+     rb.Push(cfg->GetConfigBlock(block_id, size, AccessFlag::UserRead, data.data()));
+     buffer.Write(data.data(), 0, data.size());
+     rb.PushMappedBuffer(buffer);
+@@ -661,6 +664,9 @@ void Module::Interface::GetSystemConfig(Kernel::HLERequestContext& ctx) {
+ 
+     IPC::RequestBuilder rb = rp.MakeBuilder(1, 2);
+     std::vector<u8> data(size);
++    if (block_id == LanguageBlockID) {
++        cfg->ApplyLanguageSetting();
++    }
+     rb.Push(cfg->GetConfigBlock(block_id, size, AccessFlag::SystemRead, data.data()));
+     buffer.Write(data.data(), 0, data.size());
+     rb.PushMappedBuffer(buffer);
+@@ -676,6 +682,9 @@ void Module::Interface::SetSystemConfig(Kernel::HLERequestContext& ctx) {
+     buffer.Read(data.data(), 0, data.size());
+ 
+     IPC::RequestBuilder rb = rp.MakeBuilder(1, 2);
++    if (block_id == LanguageBlockID) {
++        cfg->ApplyLanguageSetting(); // (so that it does not replace what is written now)
++    }
+     rb.Push(cfg->SetConfigBlock(block_id, size, AccessFlag::SystemWrite, data.data()));
+     rb.PushMappedBuffer(buffer);
+ }
+@@ -1144,6 +1153,8 @@ void Module::UpdatePreferredRegionCode() {
+     }
+ #ifdef HAVE_LIBRETRO
+     // Apply language set in core options first
++    LOG_INFO(Service_CFG, "Language {} replaces the stored {}", LibRetro::settings.language_value,
++             GetRawSystemLanguage());
+     SetSystemLanguage(LibRetro::settings.language_value);
+ #endif
+ 
+@@ -1168,6 +1179,23 @@ void Module::UpdatePreferredRegionCode() {
+     }
+ }
+ 
++void Module::ApplyLanguageSetting() {
++    if (Settings::values.region_value.GetValue() == Settings::REGION_VALUE_AUTO_SELECT) {
++        UpdatePreferredRegionCode();
++        return;
++    }
++#ifdef HAVE_LIBRETRO
++    // With a fixed region there is nothing to choose from: the language is used as it is set
++    if (!language_applied && system.IsPoweredOn()) {
++        language_applied = true;
++        LOG_INFO(Service_CFG, "Language {} replaces the stored {}, region {} fixed",
++                 LibRetro::settings.language_value, GetRawSystemLanguage(),
++                 Settings::values.region_value.GetValue());
++        SetSystemLanguage(LibRetro::settings.language_value);
++    }
++#endif
++}
++
+ void Module::SetUsername(const std::u16string& name) {
+     ASSERT(name.size() <= 10);
+     UsernameBlock block{};
+@@ -1205,9 +1233,7 @@ void Module::SetSystemLanguage(SystemLanguage language) {
+ }
+ 
+ SystemLanguage Module::GetSystemLanguage() {
+-    if (Settings::values.region_value.GetValue() == Settings::REGION_VALUE_AUTO_SELECT) {
+-        UpdatePreferredRegionCode();
+-    }
++    ApplyLanguageSetting();
+     return GetRawSystemLanguage();
+ }
+ 
+diff --git a/src/core/hle/service/cfg/cfg.h b/src/core/hle/service/cfg/cfg.h
+index 7ce1a552..2dc50cbf 100644
+--- a/src/core/hle/service/cfg/cfg.h
++++ b/src/core/hle/service/cfg/cfg.h
+@@ -647,6 +647,8 @@ public:
+ 
+ private:
+     void UpdatePreferredRegionCode();
++    /// Puts the language of the settings into the config block before a program reads it
++    void ApplyLanguageSetting();
+     SystemLanguage GetRawSystemLanguage();
+ 
+     Core::System& system;
+@@ -656,6 +658,7 @@ private:
+     std::unique_ptr<FileSys::ArchiveBackend> cfg_system_save_data_archive;
+     u32 preferred_region_code = 0;
+     bool preferred_region_chosen = false;
++    bool language_applied = false; // (not in save states)
+     MCUData mcu_data{};
+     std::string mac_address{};
+ 
+diff --git a/src/core/loader/ncch.cpp b/src/core/loader/ncch.cpp
+index 80cde4b7..531e4b0d 100644
+--- a/src/core/loader/ncch.cpp
++++ b/src/core/loader/ncch.cpp
+@@ -16,6 +16,7 @@
+ #include "common/swap.h"
+ #include "core/core.h"
+ #include "core/file_sys/ncch_container.h"
++#include "core/file_sys/peel_mods.h"
+ #include "core/file_sys/title_metadata.h"
+ #include "core/hle/kernel/kernel.h"
+ #include "core/hle/kernel/process.h"
+@@ -165,11 +166,32 @@ ResultStatus AppLoader_NCCH::LoadExec(std::shared_ptr<Kernel::Process>& process)
+                 Memory::CITRA_PAGE_SIZE +
+             bss_page_size;
+ 
++        // All that the header maps is there for the patch too, also where a modification has made
++        // a segment larger. It is zero, as .bss.
++        const std::size_t mapped = std::size_t{codeset->DataSegment().offset} +
++                                   codeset->DataSegment().size;
++        const auto fill_up = [&code, mapped] {
++            if (code.size() < mapped && mapped <= Memory::PROCESS_IMAGE_MAX_SIZE) {
++                code.resize(mapped, 0);
++            }
++        };
++        fill_up();
++
+         // Apply patches now that the entire codeset (including .bss) has been allocated
+         const ResultStatus patch_result = overlay_ncch->ApplyCodePatch(code);
+         if (patch_result != ResultStatus::Success && patch_result != ResultStatus::ErrorNotUsed)
+             return patch_result;
+ 
++        // A patch may leave the code shorter or longer than that. What is left over never gets into
++        // the program.
++        fill_up();
++        if (patch_result == ResultStatus::Success && code.size() > mapped &&
++            std::any_of(code.begin() + mapped, code.end(), [](u8 byte) { return byte != 0; })) {
++            LOG_WARNING(Loader, "The patched code is larger than the extended header allows");
++            std::scoped_lock guard(FileSys::PeelMods::lock);
++            FileSys::PeelMods::status.code = PEEL_MOD_CODE_CUT_OFF;
++        }
++
+         codeset->entrypoint = codeset->CodeSegment().addr;
+         codeset->memory = std::move(code);
+ 

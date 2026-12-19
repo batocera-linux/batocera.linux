@@ -1,0 +1,2725 @@
+Peel-3DS r25.2: memory and renderer improvements, exit reporting.
+
+From https://github.com/ievy3/Peel-3DS/blob/0dc0967/test-device/r25.2/peel-core-r25.patch
+GPL-3.0-or-later, as the core. The Peel-3DS repository is offline since December 2026.
+
+diff --git a/src/citra_libretro/CMakeLists.txt b/src/citra_libretro/CMakeLists.txt
+index 83b20da5..3dcac66d 100644
+--- a/src/citra_libretro/CMakeLists.txt
++++ b/src/citra_libretro/CMakeLists.txt
+@@ -50,7 +50,7 @@ target_compile_definitions(audio_core PRIVATE HAVE_LIBRETRO)
+ target_compile_definitions(input_common PRIVATE HAVE_LIBRETRO)
+ 
+ target_link_libraries(citra_libretro PRIVATE citra_common citra_core)
+-target_link_libraries(citra_libretro PRIVATE Boost::boost dds-ktx libretro tsl::robin_map)
++target_link_libraries(citra_libretro PRIVATE Boost::boost cryptopp dds-ktx libretro tsl::robin_map)
+ if(ENABLE_VULKAN)
+   target_link_libraries(citra_libretro PRIVATE sirit vulkan-headers vma)
+ endif()
+diff --git a/src/citra_libretro/citra_libretro.cpp b/src/citra_libretro/citra_libretro.cpp
+index a0417541..68e161b5 100644
+--- a/src/citra_libretro/citra_libretro.cpp
++++ b/src/citra_libretro/citra_libretro.cpp
+@@ -44,6 +44,7 @@
+ #include "common/file_util.h"
+ #include "common/logging/backend.h"
+ #include "common/logging/filter.h"
++#include "common/peel_runtime.h"
+ #include "common/settings.h"
+ #include "common/string_util.h"
+ #include "core/core.h"
+@@ -60,6 +61,10 @@
+ #include <streams/file_stream_transforms.h>
+ #endif
+ 
++namespace PeelTitles {
++static void HoldForGame();
++}
++
+ class CitraLibRetro {
+ public:
+     CitraLibRetro() : log_filter(Common::Log::Level::Debug) {}
+@@ -75,6 +80,7 @@ public:
+ CitraLibRetro* emu_instance;
+ 
+ void retro_init() {
++    Common::PeelExit::Open(std::getenv("PEEL_EXIT_RECORD"));
+     emu_instance = new CitraLibRetro();
+     Common::Log::LibRetroStart(LibRetro::GetLoggingBackend());
+     Common::Log::SetGlobalFilter(emu_instance->log_filter);
+@@ -107,12 +113,37 @@ void retro_deinit() {
+     delete emu_instance;
+ 
+     Common::Log::Stop();
++    Common::PeelExit::Phase(PEEL_PHASE_DEINIT);
+ }
+ 
+ unsigned retro_api_version() {
+     return RETRO_API_VERSION;
+ }
+ 
++/// For peel_exit_reason_v1. Records only: what happens next is up to the caller.
++static void NoteRunError(Core::System::ResultStatus status, const std::string& details) {
++    using Status = Core::System::ResultStatus;
++    const auto category = [&] {
++        switch (status) {
++        case Status::ShutdownRequested:
++            return PEEL_EXIT_GAME_POWER_OFF;
++        case Status::ErrorCoreExceptionRaised:
++            return PEEL_EXIT_GUEST_EXCEPTION;
++        case Status::ErrorSystemFiles:
++        case Status::ErrorShaderCacheCrash:
++            return PEEL_EXIT_WARNING;
++        default:
++            return PEEL_EXIT_CORE_FATAL;
++        }
++    }();
++    Common::PeelExit::record->event_count++;
++    Common::PeelExit::Note(category, static_cast<int>(status), details);
++}
++
++static void NoteLoadError(Core::System::ResultStatus status, const std::string& details = {}) {
++    Common::PeelExit::Note(PEEL_EXIT_LOAD_FAILED, static_cast<int>(status), details);
++}
++
+ /**
+  * Updates Citra's settings with Libretro's.
+  */
+@@ -319,6 +350,7 @@ void retro_run() {
+         if (result != Core::System::ResultStatus::Success) {
+             std::string errorContent = Core::System::GetInstance().GetStatusDetails();
+             std::string msg;
++            NoteRunError(result, errorContent);
+ 
+             switch (result) {
+             case Core::System::ResultStatus::ErrorSystemFiles:
+@@ -413,6 +445,9 @@ static void setup_memory_maps() {
+ static bool do_load_game() {
+     const Core::System::ResultStatus load_result{
+         Core::System::GetInstance().Load(*emu_instance->emu_window, LibRetro::settings.file_path)};
++    if (load_result != Core::System::ResultStatus::Success) {
++        NoteLoadError(load_result, Core::System::GetInstance().GetStatusDetails());
++    }
+ 
+     switch (load_result) {
+     case Core::System::ResultStatus::Success:
+@@ -458,6 +493,8 @@ static bool do_load_game() {
+ 
+     setup_memory_maps();
+ 
++    Common::PeelExit::record->title_id = program_id;
++    Common::PeelExit::Phase(PEEL_PHASE_RUNNING);
+     return true;
+ }
+ 
+@@ -605,6 +642,7 @@ bool retro_load_game(const struct retro_game_info* info) {
+         FileSys::PeelMods::title = 0;
+     }
+     LOG_INFO(Frontend, "Starting Azahar RetroArch game...");
++    Common::PeelExit::Phase(PEEL_PHASE_LOADING);
+ 
+ #if CITRA_ARCH(x86_64) && CITRA_HAS_SSE42
+     if (!Common::GetCPUCaps().sse4_2) {
+@@ -616,6 +654,7 @@ bool retro_load_game(const struct retro_game_info* info) {
+ #endif
+ 
+     UpdateSettings();
++    PeelTitles::HoldForGame();
+ 
+     // If using HW rendering, don't actually load the game here. azahar wants
+     // the graphics context ready and available before calling System::Load.
+@@ -629,6 +668,7 @@ bool retro_load_game(const struct retro_game_info* info) {
+     {
+         auto loader = Loader::GetLoader(LibRetro::settings.file_path);
+         if (!loader) {
++            NoteLoadError(Core::System::ResultStatus::ErrorGetLoader);
+             LibRetro::DisplayMessage("Failed to obtain loader for the specified ROM.");
+             return false;
+         }
+@@ -636,16 +676,20 @@ bool retro_load_game(const struct retro_game_info* info) {
+         if (result != Loader::ResultStatus::Success) {
+             switch (result) {
+             case Loader::ResultStatus::ErrorEncrypted:
++                NoteLoadError(Core::System::ResultStatus::ErrorLoader_ErrorEncrypted);
+                 LibRetro::DisplayMessage(
+                     "This ROM is encrypted and must be decrypted before use with Azahar.");
+                 break;
+             case Loader::ResultStatus::ErrorInvalidFormat:
++                NoteLoadError(Core::System::ResultStatus::ErrorLoader_ErrorInvalidFormat);
+                 LibRetro::DisplayMessage("The ROM format is not supported.");
+                 break;
+             case Loader::ResultStatus::ErrorGbaTitle:
++                NoteLoadError(Core::System::ResultStatus::ErrorLoader_ErrorGbaTitle);
+                 LibRetro::DisplayMessage("GBA Virtual Console titles are not supported.");
+                 break;
+             default:
++                NoteLoadError(Core::System::ResultStatus::ErrorLoader);
+                 LibRetro::DisplayMessage("Failed to load ROM metadata.");
+                 break;
+             }
+@@ -759,6 +803,7 @@ bool retro_load_game(const struct retro_game_info* info) {
+ void retro_unload_game() {
+     LOG_DEBUG(Frontend, "Unloading game...");
+     Core::System::GetInstance().Shutdown();
++    Common::PeelExit::Phase(PEEL_PHASE_UNLOADED);
+ }
+ 
+ unsigned retro_get_region() {
+@@ -802,6 +847,7 @@ static bool DrainAsyncOperations(Core::System& system) {
+         }
+         auto result = system.RunLoop();
+         if (result != Core::System::ResultStatus::Success) {
++            NoteRunError(result, system.GetStatusDetails());
+             emu_instance->emu_window->suppressPresentation = false;
+             return false;
+         }
+@@ -876,3 +922,5 @@ void retro_cheat_reset() {}
+ void retro_cheat_set(unsigned index, bool enabled, const char* code) {}
+ 
+ #include "peel_state_core.inc"
++#include "peel_titles.inc"
++#include "peel_metrics.inc"
+diff --git a/src/citra_libretro/peel_api.h b/src/citra_libretro/peel_api.h
+new file mode 100644
+index 00000000..a291750d
+--- /dev/null
++++ b/src/citra_libretro/peel_api.h
+@@ -0,0 +1,200 @@
++// Copyright 2026 Peel 3DS contributors, based on Azahar Emulator Project
++// Licensed under GPLv3 or any later version
++// Refer to the LICENSE.txt file included.
++
++// C interface of azahar_libretro.so beside libretro: installed titles, live counters and the
++// reason of an exit. Every function is found with dlsym and never throws. Every struct starts
++// with its size: the caller sets it to sizeof(its own struct) and gets at most that much, so a
++// newer core works with an older caller and the other way round.
++
++#ifndef PEEL_API_H
++#define PEEL_API_H
++
++#include <stddef.h>
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/* ---- Titles. One worker process only, never in the process that runs a game. ---- */
++
++enum peel_status {
++    PEEL_OK = 0,
++    PEEL_NOT_FOUND = 1,           /* the file or the save directory is not there */
++    PEEL_IO = 2,                  /* reading failed */
++    PEEL_NOT_CIA = 3,             /* no CIA, or its header or TMD makes no sense */
++    PEEL_TRUNCATED = 4,           /* the file is shorter than its header says */
++    PEEL_ENCRYPTED_TITLE_KEY = 5, /* contents encrypted with the title key */
++    PEEL_ENCRYPTED_NCCH = 6,      /* contents with NCCH encryption */
++    PEEL_UNSUPPORTED = 7,         /* system, TWL, download play, or contents that are no NCCH */
++    PEEL_NO_SPACE = 8,
++    PEEL_BUSY = 9,                /* a game runs, or another process holds the lock */
++    PEEL_CANCELLED = 10,
++    PEEL_HASH_MISMATCH = 11,      /* a content differs from the SHA-256 in the TMD */
++    PEEL_WRITE = 12,              /* writing, syncing or renaming failed */
++    PEEL_NOT_INSTALLED = 13,
++    PEEL_INTERNAL = 14,
++    PEEL_INCOMPLETE = 15,         /* required contents are missing */
++    PEEL_BAD_ARGUMENT = 16        /* also: no session open */
++};
++
++enum peel_kind { PEEL_KIND_APP = 1, PEEL_KIND_DEMO = 2, PEEL_KIND_UPDATE = 3, PEEL_KIND_DLC = 4 };
++
++enum peel_install_flags {
++    PEEL_INSTALL_NO_VERIFY = 1 /* accept contents whose SHA-256 is not that of the TMD */
++};
++
++struct peel_cia_info {
++    uint32_t size;
++    int32_t language; /* in: SMDH title slot 0-15 wanted for `name` (1 English, 7 Korean) */
++    uint64_t title_id;
++    uint32_t kind;
++    uint32_t version;
++    uint32_t content_count; /* in the TMD */
++    uint32_t present_count; /* in this file */
++    uint64_t content_bytes; /* of the contents in this file */
++    uint64_t needed_bytes;  /* free space an install asks for, clusters and reserve included */
++    uint64_t free_bytes;    /* 0 without a session */
++    uint32_t installed;     /* 1 if a version of this title is installed (needs a session) */
++    uint32_t installed_version;
++    uint32_t region_mask; /* of the SMDH, 0 unknown, 0x7fffffff all */
++    uint32_t ticket_ok;   /* 0: the ticket is unusable and will be left out */
++    char product_code[24];
++    char name[256]; /* UTF-8, may be empty */
++};
++
++struct peel_title {
++    uint32_t size;
++    uint32_t kind;
++    uint64_t title_id;
++    uint64_t bytes; /* of the content files there are */
++    uint32_t version;
++    uint32_t complete;         /* 1: all required contents are there with the right size */
++    uint32_t content_count;    /* in the TMD */
++    uint32_t present_count;    /* on the card */
++    uint32_t base_installed;   /* update, DLC: the application is installed as a title as well */
++    uint32_t has_update;       /* application */
++    uint32_t update_version;   /* application */
++    uint32_t dlc_contents;     /* application: DLC contents on the card, without its index 0 */
++    uint32_t has_save;         /* application: there is a save data directory */
++    uint32_t region_mask;
++    char product_code[24];
++    char name[256]; /* UTF-8. Update, DLC: of the application if known. May be empty */
++};
++
++/* Sets the paths (save_dir is PEEL_SAVE; "Azahar/" is added), takes the lock and finishes or
++ * undoes what an interrupted install or removal left behind. Call it before every launch too. */
++int peel_titles_open_v1(const char* save_dir);
++void peel_titles_close_v1(void);
++
++/* Writes nothing. `out` is filled as far as the file could be read, whatever is returned. */
++int peel_cia_inspect_v1(const char* path, struct peel_cia_info* out);
++
++/* PEEL_OK only once the title is committed. Until then the installed version is untouched.
++ * progress(ctx, done, total): non-zero cancels. done == total is reported after the commit. */
++int peel_cia_install_v1(const char* path, int flags,
++                        int (*progress)(void* ctx, uint64_t done, uint64_t total), void* ctx);
++
++/* item(ctx, title) for each title, by title ID; non-zero stops (and is still PEEL_OK). */
++int peel_titles_list_v1(int (*item)(void* ctx, const struct peel_title* title), void* ctx,
++                        int smdh_language);
++
++/* The file to launch an application or demo with. Use it unchanged: another spelling of the same
++ * path makes the core take the title for a game card. */
++int peel_title_path_v1(uint64_t title_id, char* out, size_t size);
++
++/* Removes this one title (and its ticket). Save data, updates and DLC stay. */
++int peel_title_remove_v1(uint64_t title_id);
++
++/* ---- Live counters. Between retro_run calls, on the thread that calls retro_run. ---- */
++
++#define PEEL_METRICS_VERSION 1
++
++/* Totals since the core was loaded; they only grow, also over a save state load or a new
++ * renderer. Take the difference of two calls. */
++struct peel_metrics {
++    uint32_t size;
++    uint32_t version;
++    uint64_t host_us;       /* CLOCK_MONOTONIC now */
++    uint64_t system_frames; /* emulated VBlanks; speed = VBlanks / (seconds * 59.83) */
++    uint64_t game_frames;   /* frames the game has made */
++    uint64_t shader_waits;  /* draws that waited for their program */
++    uint64_t shader_blocked_us;
++    uint64_t shader_worst_us;       /* the longest wait so far */
++    uint64_t shader_waits_over_16ms;
++    uint64_t shader_skipped_draws;  /* left out as their program was not there */
++    uint64_t shader_general_draws;  /* drawn with a stand-in */
++    uint64_t shader_general_waits;  /* waits for a stand-in */
++    uint64_t shader_shared_draws;   /* drawn with the program of another configuration */
++    uint64_t shader_ahead_queued;   /* programs asked for ahead of their draw */
++    uint64_t programs_made;         /* made by the compiler threads */
++    uint64_t programs_evicted;
++    uint64_t bottom_checks;         /* presentations whose lower screen could be kept */
++    uint64_t bottom_reused;         /* and was */
++    uint64_t renderers;             /* renderers made */
++    uint32_t programs_live;         /* as of the last frame */
++    uint32_t async_mode;            /* AZAHAR_GL_ASYNC_SHADERS in effect */
++    uint32_t mem_available_kb;
++    uint32_t swap_free_kb;
++    uint32_t rss_kb;
++    uint32_t reserved;
++};
++
++/* 0, or PEEL_BAD_ARGUMENT. Reads two files in /proc: call it about once a second. */
++int peel_metrics_v1(struct peel_metrics* out);
++
++/* ---- Why the core stopped ---- */
++
++#define PEEL_EXIT_MAGIC 0x584c4550u /* "PELX" */
++#define PEEL_EXIT_VERSION 1
++#define PEEL_EXIT_FILE_SIZE 4096
++
++enum peel_exit_phase {
++    PEEL_PHASE_NONE = 0,
++    PEEL_PHASE_INIT = 1,    /* retro_init */
++    PEEL_PHASE_LOADING = 2, /* retro_load_game */
++    PEEL_PHASE_RUNNING = 3, /* the game is loaded */
++    PEEL_PHASE_UNLOADED = 4,/* retro_unload_game has returned */
++    PEEL_PHASE_DEINIT = 5   /* retro_deinit has returned: an orderly exit */
++};
++
++enum peel_exit_category {
++    PEEL_EXIT_NONE = 0,
++    PEEL_EXIT_WARNING = 1,         /* a RunLoop error the emulation goes on after */
++    PEEL_EXIT_LOAD_FAILED = 2,
++    PEEL_EXIT_GAME_POWER_OFF = 3,  /* the game asked to be shut down */
++    PEEL_EXIT_GUEST_EXCEPTION = 4, /* the emulated processor crashed */
++    PEEL_EXIT_CORE_FATAL = 5,
++    PEEL_EXIT_ASSERT = 6           /* ASSERT or UNREACHABLE: the process dies of SIGTRAP */
++};
++
++/* The first bytes of the file PEEL_EXIT_RECORD names (4096 bytes, the rest is 0; not written
++ * without that variable). Little-endian, no padding, 504 bytes. */
++struct peel_exit {
++    uint32_t size;
++    uint32_t version;
++    uint32_t magic;
++    uint32_t pid;
++    uint32_t phase;
++    uint32_t category;    /* the gravest so far */
++    int32_t core_status;  /* Core::System::ResultStatus of it */
++    uint32_t event_count; /* RunLoop errors */
++    uint64_t title_id;
++    uint64_t start_time; /* seconds, CLOCK_REALTIME */
++    uint64_t event_time;
++    uint32_t line; /* ASSERT */
++    uint32_t reserved;
++    char file[96];
++    char function[96];
++    char detail[248]; /* text, always ends with 0 */
++};
++
++/* A copy of the record as it is now. 0, or PEEL_BAD_ARGUMENT. */
++int peel_exit_reason_v1(struct peel_exit* out);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
+diff --git a/src/citra_libretro/peel_metrics.inc b/src/citra_libretro/peel_metrics.inc
+new file mode 100644
+index 00000000..fad98235
+--- /dev/null
++++ b/src/citra_libretro/peel_metrics.inc
+@@ -0,0 +1,79 @@
++// Copyright 2026 Peel 3DS contributors, based on Azahar Emulator Project
++// Licensed under GPLv3 or any later version
++// Refer to the LICENSE.txt file included.
++
++// Included at the end of citra_libretro.cpp: peel_metrics_v1 and peel_exit_reason_v1 (see
++// peel_api.h). The numbers and the record are kept in common/peel_runtime.h.
++
++#include <cinttypes>
++#include <fcntl.h>
++#include <unistd.h>
++#include "citra_libretro/peel_api.h"
++#include "common/peel_runtime.h"
++
++extern "C" int peel_metrics_v1(struct peel_metrics* out) {
++    if (!out || out->size < 2 * sizeof(u32)) {
++        return PEEL_BAD_ARGUMENT;
++    }
++    namespace M = Common::PeelMetrics;
++    const auto& c = M::counters;
++    peel_metrics now{};
++    now.size = std::min<u32>(out->size, sizeof(now));
++    now.version = PEEL_METRICS_VERSION;
++    now.host_us = static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(
++                                       std::chrono::steady_clock::now().time_since_epoch())
++                                       .count());
++    now.system_frames = c[M::SystemFrames];
++    now.game_frames = c[M::GameFrames];
++    now.shader_waits = c[M::ShaderWaits];
++    now.shader_blocked_us = c[M::ShaderBlockedUs];
++    now.shader_worst_us = c[M::ShaderWorstUs];
++    now.shader_waits_over_16ms = c[M::ShaderLongWaits];
++    now.shader_skipped_draws = c[M::ShaderSkipped];
++    now.shader_general_draws = c[M::ShaderGeneralDraws];
++    now.shader_general_waits = c[M::ShaderGeneralWaits];
++    now.shader_shared_draws = c[M::ShaderSharedDraws];
++    now.shader_ahead_queued = c[M::ShaderAheadQueued];
++    now.programs_made = c[M::ProgramsMade];
++    now.programs_evicted = c[M::ProgramsEvicted];
++    now.bottom_checks = c[M::BottomChecks];
++    now.bottom_reused = c[M::BottomReused];
++    now.renderers = c[M::Renderers];
++    now.programs_live = static_cast<u32>(c[M::ProgramsLive]);
++    now.async_mode = static_cast<u32>(c[M::AsyncMode]);
++
++    const auto read = [](const char* path, std::span<char> text) {
++        const int fd = ::open(path, O_RDONLY | O_CLOEXEC);
++        const ssize_t got = fd < 0 ? 0 : ::read(fd, text.data(), text.size() - 1);
++        if (fd >= 0) {
++            ::close(fd);
++        }
++        text[static_cast<std::size_t>(std::max<ssize_t>(got, 0))] = '\0';
++    };
++    std::array<char, 2048> text;
++    read("/proc/meminfo", text);
++    const auto field = [&](const char* name) {
++        const char* const at = std::strstr(text.data(), name);
++        return at ? static_cast<u32>(std::strtoul(at + std::strlen(name), nullptr, 10)) : 0u;
++    };
++    now.mem_available_kb = field("MemAvailable:");
++    now.swap_free_kb = field("SwapFree:");
++    read("/proc/self/statm", text);
++    if (const char* const resident = std::strchr(text.data(), ' ')) {
++        now.rss_kb = static_cast<u32>(std::strtoul(resident, nullptr, 10) *
++                                      (static_cast<unsigned long>(::sysconf(_SC_PAGESIZE)) / 1024));
++    }
++    std::memcpy(out, &now, now.size);
++    return PEEL_OK;
++}
++
++extern "C" int peel_exit_reason_v1(struct peel_exit* out) {
++    if (!out || out->size < 2 * sizeof(u32)) {
++        return PEEL_BAD_ARGUMENT;
++    }
++    peel_exit now = *Common::PeelExit::record;
++    now.version = PEEL_EXIT_VERSION;
++    now.size = std::min<u32>(out->size, sizeof(now));
++    std::memcpy(out, &now, now.size);
++    return PEEL_OK;
++}
+diff --git a/src/citra_libretro/peel_state_core.inc b/src/citra_libretro/peel_state_core.inc
+index b9b90a99..a7566ac4 100644
+--- a/src/citra_libretro/peel_state_core.inc
++++ b/src/citra_libretro/peel_state_core.inc
+@@ -1,6 +1,10 @@
+ // Included at the end of r24u's citra_libretro.cpp. Only called between retro_run calls.
+ #include "common/archives.h"
+ #include "peel_state_stream.h"
++#include "video_core/rasterizer_cache/node_pool.h"
++#ifdef __GLIBC__
++#include <malloc.h>
++#endif
+ 
+ extern "C" int peel_state_v1(const char* dir, const char* rom, int load) noexcept {
+     auto& system = Core::System::GetInstance();
+@@ -19,6 +23,10 @@ extern "C" int peel_state_v1(const char* dir, const char* rom, int load) noexcep
+                 archive & system;
+                 emu_instance->emu_window->UpdateLayout();
+                 emu_instance->first_run_loop = true;
++                VideoCore::NodePoolLists::Drain();
++#ifdef __GLIBC__
++                malloc_trim(0); // what the session before it used
++#endif
+             });
+     } catch (const std::exception& e) {
+         LOG_ERROR(Frontend, "Peel state failed: {}", e.what());
+diff --git a/src/citra_libretro/peel_titles.inc b/src/citra_libretro/peel_titles.inc
+new file mode 100644
+index 00000000..e5d5be22
+--- /dev/null
++++ b/src/citra_libretro/peel_titles.inc
+@@ -0,0 +1,1245 @@
++// Copyright 2026 Peel 3DS contributors, based on Azahar Emulator Project
++// Licensed under GPLv3 or any later version
++// Refer to the LICENSE.txt file included.
++
++// Included at the end of citra_libretro.cpp. Installed titles without a running game, see
++// peel_api.h. Service::AM::CIAFile is not used: it deletes the installed version when an
++// install fails. Nothing here decrypts or asks for a key.
++//
++// On the card, beside the save data in data/ which is never touched:
++//   sdmc/peel-stage/<tid>/content       an install in the making, deleted at the next open
++//   title/<hi>/<lo>/content             the installed version
++//   title/<hi>/<lo>/content.peel-old    the version before it, until the new one is finished
++//   title/<hi>/<lo>/content.peel-del    a removed title, until its files are deleted
++//   content/peel-carry, peel-ticket     what is left to do after the new version is in place
++// The commit is the rename of the staged directory to content/. FinishTitle takes every state
++// in between to the old or the new version, and may itself be interrupted.
++
++#include <cerrno>
++#include <cinttypes>
++#include <filesystem>
++#include <map>
++#include <mutex>
++#include <dirent.h>
++#include <fcntl.h>
++#include <sys/file.h>
++#include <sys/stat.h>
++#include <sys/statvfs.h>
++#include <unistd.h>
++#include <cryptopp/sha.h>
++#include "citra_libretro/peel_api.h"
++#include "common/alignment.h"
++#include "core/file_sys/cia_container.h"
++#include "core/file_sys/ncch_container.h"
++#include "core/file_sys/signature.h"
++#include "core/file_sys/ticket.h"
++#include "core/file_sys/title_metadata.h"
++#include "core/hle/service/am/am.h"
++#include "core/loader/smdh.h"
++
++namespace PeelTitles {
++
++using Chunk = FileSys::TitleMetadata::ContentChunk;
++using Digest = std::array<u8, CryptoPP::SHA256::DIGESTSIZE>;
++
++// Limits for what a file claims about itself
++constexpr u64 MAX_CERT = 1 << 20;
++constexpr u64 MAX_TICKET = 1 << 20;
++constexpr u64 MAX_TMD = 4 << 20; // (65535 contents take 3 MiB)
++constexpr u64 MAX_META = 16 << 20;
++constexpr u64 RESERVE = 32 << 20; // stays free after an install
++constexpr std::size_t BUFFER = 256 << 10;
++constexpr u64 WRITE_BACK = 16 << 20; // written to the card this often, so a cancel is quick
++
++constexpr const char* TMD_NAME = "00000000.tmd";
++constexpr const char* OLD = "content.peel-old";
++constexpr const char* DEL = "content.peel-del";
++constexpr const char* CARRY = "peel-carry";
++constexpr const char* TICKET = "peel-ticket";
++
++struct Fail {
++    int status;
++};
++
++[[noreturn]] static void Throw(int status) {
++    throw Fail{status};
++}
++
++[[noreturn]] static void ThrowWrite() {
++    Throw(errno == ENOSPC || errno == EDQUOT ? PEEL_NO_SPACE : PEEL_WRITE);
++}
++
++struct Fd {
++    int value = -1;
++    Fd() = default;
++    explicit Fd(int value_) : value{value_} {}
++    ~Fd() {
++        Close();
++    }
++    Fd(const Fd&) = delete;
++    Fd& operator=(const Fd&) = delete;
++    Fd& operator=(Fd&& other) {
++        std::swap(value, other.value);
++        return *this;
++    }
++    bool Close() {
++        const int old = std::exchange(value, -1);
++        return old < 0 || ::close(old) == 0;
++    }
++};
++
++struct Tmd {
++    u64 title_id{};
++    u16 version{};
++    std::vector<Chunk> chunks;
++
++    /// Where the core looks for a content (Service::AM::GetTitleContentPath)
++    std::string Name(std::size_t i) const {
++        const bool dlc = chunks.size() > 1 &&
++                         (static_cast<u16>(chunks[1].type) & FileSys::TMDContentTypeFlag::Optional);
++        return fmt::format("{}{:08x}.app", dlc ? "00000000/" : "", static_cast<u32>(chunks[i].id));
++    }
++    bool Required(std::size_t i) const {
++        return i == 0 ||
++               !(static_cast<u16>(chunks[i].type) & FileSys::TMDContentTypeFlag::Optional);
++    }
++};
++
++struct Content {
++    std::size_t chunk;
++    u64 offset;
++};
++
++struct Cia {
++    Fd file;
++    Tmd tmd;
++    std::vector<u8> tmd_raw, ticket_raw; // ticket_raw is empty if the ticket is unusable
++    std::vector<Content> contents;
++    u64 bytes{};
++};
++
++static std::mutex mutex;
++static std::string user_dir; // of the open session, with a slash at the end
++static Fd lock_file;
++
++static u32 High(u64 title_id) {
++    return static_cast<u32>(title_id >> 32);
++}
++
++static u32 KindOf(u64 title_id) {
++    // (Titles the core would look for in its NAND are not ours, whatever they are)
++    if (Service::AM::GetTitleMediaType(title_id) != Service::FS::MediaType::SDMC) {
++        return 0;
++    }
++    switch (High(title_id)) {
++    case 0x00040000:
++        return PEEL_KIND_APP;
++    case 0x00040002:
++        return PEEL_KIND_DEMO;
++    case 0x0004000E:
++        return PEEL_KIND_UPDATE;
++    case 0x0004008C:
++        return PEEL_KIND_DLC;
++    }
++    return 0;
++}
++
++static std::string TitleDir(u64 title_id) {
++    return Service::AM::GetTitlePath(Service::FS::MediaType::SDMC, title_id);
++}
++
++static std::string TicketDir() {
++    const std::string path = Service::AM::GetTicketPath(0, 0);
++    return path.substr(0, path.rfind('/') + 1);
++}
++
++static std::string StageRoot() {
++    return FileUtil::GetUserPath(FileUtil::UserPath::SDMCDir) + "peel-stage/";
++}
++
++// ---- Files ----
++
++/// Less than `size` only at the end of the file
++static std::size_t ReadAt(int fd, void* data, std::size_t size, u64 offset) {
++    std::size_t done = 0;
++    while (done < size) {
++        const ssize_t got = ::pread(fd, static_cast<u8*>(data) + done, size - done,
++                                    static_cast<off_t>(offset + done));
++        if (got < 0 && errno == EINTR) {
++            continue;
++        }
++        if (got < 0) {
++            Throw(PEEL_IO);
++        }
++        if (got == 0) {
++            break;
++        }
++        done += static_cast<std::size_t>(got);
++    }
++    return done;
++}
++
++static void WriteAll(int fd, const void* data, std::size_t size) {
++    while (size != 0) {
++        const ssize_t put = ::write(fd, data, size);
++        if (put < 0 && errno == EINTR) {
++            continue;
++        }
++        if (put <= 0) {
++            ThrowWrite();
++        }
++        data = static_cast<const u8*>(data) + put;
++        size -= static_cast<std::size_t>(put);
++    }
++}
++
++static void Sync(int fd) {
++    while (::fsync(fd) != 0) {
++        if (errno != EINTR) {
++            ThrowWrite();
++        }
++    }
++}
++
++static void SyncDir(const std::string& dir) {
++    if (!FileUtil::SyncDirectory(dir)) {
++        Throw(PEEL_WRITE);
++    }
++}
++
++static void MakeDir(const std::string& dir) {
++    if (::mkdir(dir.c_str(), 0777) != 0 && errno != EEXIST) {
++        ThrowWrite();
++    }
++}
++
++/// Makes the directories of `path` (with a slash at the end) below `base` so that they last
++static void MakeDirs(const std::string& base, const std::string& path) {
++    for (std::size_t slash = path.find('/', base.size()); slash != path.npos;
++         slash = path.find('/', slash + 1)) {
++        const std::string dir = path.substr(0, slash);
++        if (!FileUtil::IsDirectory(dir)) {
++            MakeDir(dir);
++            SyncDir(dir.substr(0, dir.rfind('/') + 1));
++        }
++    }
++}
++
++static void Rename(const std::string& from, const std::string& to) {
++    if (::rename(from.c_str(), to.c_str()) != 0) {
++        ThrowWrite();
++    }
++}
++
++static bool Exists(const std::string& path) {
++    struct stat st;
++    return ::lstat(path.c_str(), &st) == 0;
++}
++
++static bool HasSize(const std::string& path, u64 size) {
++    struct stat st;
++    return ::lstat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode) &&
++           static_cast<u64>(st.st_size) == size;
++}
++
++/// Does not follow links
++static bool DeleteTree(std::string path) {
++    if (path.ends_with('/')) {
++        path.pop_back(); // (which would follow one)
++    }
++    std::error_code error;
++    std::filesystem::remove_all(path, error);
++    return !error;
++}
++
++static void WriteFile(const std::string& path, std::span<const u8> data) {
++    Fd file{::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666)};
++    if (file.value < 0) {
++        ThrowWrite();
++    }
++    WriteAll(file.value, data.data(), data.size());
++    Sync(file.value);
++    if (!file.Close()) {
++        ThrowWrite();
++    }
++}
++
++/// Empty if it is not there, not a file, empty, or longer than `limit`
++static std::vector<u8> ReadFile(const std::string& path, u64 limit) {
++    const Fd file{::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)};
++    struct stat st;
++    if (file.value < 0 || ::fstat(file.value, &st) != 0 || !S_ISREG(st.st_mode) ||
++        static_cast<u64>(st.st_size) > limit) {
++        return {};
++    }
++    std::vector<u8> data(static_cast<std::size_t>(st.st_size));
++    data.resize(ReadAt(file.value, data.data(), data.size(), 0));
++    return data;
++}
++
++template <typename F>
++static void ForEachEntry(const std::string& dir, F&& action) {
++    const std::unique_ptr<DIR, int (*)(DIR*)> handle{::opendir(dir.c_str()), ::closedir};
++    if (!handle) {
++        return;
++    }
++    while (const dirent* const entry = ::readdir(handle.get())) {
++        action(std::string_view{entry->d_name});
++    }
++}
++
++static std::optional<u32> Hex8(std::string_view text) {
++    u32 value = 0;
++    if (text.size() != 8) {
++        return {};
++    }
++    for (const char c : text) {
++        const int digit = c >= '0' && c <= '9'   ? c - '0'
++                          : c >= 'a' && c <= 'f' ? c - 'a' + 10
++                          : c >= 'A' && c <= 'F' ? c - 'A' + 10
++                                                 : -1;
++        if (digit < 0) {
++            return {};
++        }
++        value = value << 4 | static_cast<u32>(digit);
++    }
++    return value;
++}
++
++// ---- Reading titles ----
++
++static std::optional<Tmd> ParseTmd(std::span<const u8> raw) {
++    using Body = FileSys::TitleMetadata::Body;
++    u32_be type;
++    if (raw.size() < sizeof(type)) {
++        return {};
++    }
++    std::memcpy(&type, raw.data(), sizeof(type));
++    const u32 signature = type >= 0x10000 && type <= 0x10005 ? FileSys::GetSignatureSize(type) : 0;
++    if (signature == 0) {
++        return {};
++    }
++    const std::size_t start = Common::AlignUp(signature + sizeof(type), 0x40);
++    if (raw.size() < start + sizeof(Body)) {
++        return {};
++    }
++    Body body;
++    std::memcpy(&body, raw.data() + start, sizeof(Body));
++    const std::size_t count = static_cast<u16>(body.content_count);
++    if (count == 0 || (raw.size() - start - sizeof(Body)) / sizeof(Chunk) < count) {
++        return {};
++    }
++    Tmd tmd{.title_id = body.title_id, .version = body.title_version, .chunks = {}};
++    tmd.chunks.resize(count);
++    std::memcpy(tmd.chunks.data(), raw.data() + start + sizeof(Body), count * sizeof(Chunk));
++    return tmd;
++}
++
++/// The TMD the core would take: the one with the lowest number
++static std::optional<Tmd> InstalledTmd(const std::string& content_dir) {
++    std::optional<u32> lowest;
++    std::string name;
++    ForEachEntry(content_dir, [&](std::string_view entry) {
++        if (entry.size() == 12 && entry.ends_with(".tmd")) {
++            if (const auto id = Hex8(entry.substr(0, 8)); id && (!lowest || *id < *lowest)) {
++                lowest = id;
++                name = entry;
++            }
++        }
++    });
++    return lowest ? ParseTmd(ReadFile(content_dir + name, MAX_TMD)) : std::nullopt;
++}
++
++static bool Complete(const std::string& content_dir, const Tmd& tmd,
++                     const std::string& other_dir = {}) {
++    for (std::size_t i = 0; i < tmd.chunks.size(); i++) {
++        const u64 size = tmd.chunks[i].size;
++        if (!tmd.Required(i) || HasSize(content_dir + tmd.Name(i), size)) {
++            continue;
++        }
++        // (The other version may have its files in the other place)
++        const std::string name = fmt::format("{:08x}.app", static_cast<u32>(tmd.chunks[i].id));
++        if (other_dir.empty() || (!HasSize(other_dir + name, size) &&
++                                  !HasSize(other_dir + "00000000/" + name, size))) {
++            return false;
++        }
++    }
++    return true;
++}
++
++static bool IsComplete(const std::string& content_dir, u64 title_id,
++                       const std::string& other_dir = {}) {
++    const auto tmd = InstalledTmd(content_dir);
++    return tmd && tmd->title_id == title_id && Complete(content_dir, *tmd, other_dir);
++}
++
++/// The icon (names, regions) of the NCCH at `base`, which has `size` bytes
++static std::unique_ptr<Loader::SMDH> ReadIcon(int fd, u64 base, u64 size, NCCH_Header& ncch) {
++    if (size < sizeof(ncch) || ReadAt(fd, &ncch, sizeof(ncch), base) != sizeof(ncch) ||
++        ncch.magic != FileUtil::MakeMagic('N', 'C', 'C', 'H') || !ncch.no_crypto) {
++        ncch = {};
++        return {};
++    }
++    const u64 exefs = u64{ncch.exefs_offset} * 0x200;
++    ExeFs_Header header;
++    if (exefs == 0 || exefs + sizeof(header) > size ||
++        ReadAt(fd, &header, sizeof(header), base + exefs) != sizeof(header)) {
++        return {};
++    }
++    for (const auto& section : header.section) {
++        const u64 offset = exefs + sizeof(header) + section.offset;
++        if (std::strncmp(section.name, "icon", sizeof(section.name)) != 0 ||
++            section.size < sizeof(Loader::SMDH) || offset + sizeof(Loader::SMDH) > size) {
++            continue;
++        }
++        auto smdh = std::make_unique<Loader::SMDH>();
++        if (ReadAt(fd, smdh.get(), sizeof(*smdh), base + offset) == sizeof(*smdh) &&
++            smdh->magic == FileUtil::MakeMagic('S', 'M', 'D', 'H')) {
++            return smdh;
++        }
++    }
++    return {};
++}
++
++static std::string NameOf(const Loader::SMDH& smdh, int language) {
++    const auto title = [&](int slot) {
++        const auto& text = smdh.titles[slot].short_title;
++        const auto end = std::find(text.begin(), text.end(), u'\0');
++        std::string name = Common::UTF16ToUTF8(
++            std::u16string_view{text.data(), static_cast<std::size_t>(end - text.begin())});
++        std::replace_if(
++            name.begin(), name.end(), [](char c) { return static_cast<u8>(c) < 0x20 || c == 0x7f; },
++            ' ');
++        while (name.ends_with(' ')) {
++            name.pop_back();
++        }
++        return name;
++    };
++    for (const int slot : {language, 1, 0}) {
++        if (slot >= 0 && slot < 16) {
++            if (auto name = title(slot); !name.empty()) {
++                return name;
++            }
++        }
++    }
++    for (int slot = 0; slot < 16; slot++) {
++        if (auto name = title(slot); !name.empty()) {
++            return name;
++        }
++    }
++    return {};
++}
++
++template <std::size_t N>
++static void PutText(char (&out)[N], std::string_view text) {
++    std::size_t size = std::min(text.size(), N - 1);
++    while (size < text.size() && size > 0 && (static_cast<u8>(text[size]) & 0xC0) == 0x80) {
++        size--; // (not in the middle of a character)
++    }
++    std::memset(out, 0, N);
++    std::memcpy(out, text.data(), size);
++}
++
++static std::string ProductCode(const NCCH_Header& ncch) {
++    std::string code;
++    for (const u8 c : ncch.product_code) {
++        if (c < 0x20 || c >= 0x7f) {
++            break;
++        }
++        code.push_back(static_cast<char>(c));
++    }
++    return code;
++}
++
++/// What the caller's struct has room for
++template <typename T>
++static void PutStruct(T& out, T& value) {
++    const u32 size = std::min<u32>(out.size, sizeof(T));
++    value.size = size;
++    std::memcpy(&out, &value, size);
++}
++
++// ---- The CIA ----
++
++/// Fills what it gets to before it throws
++static void LoadCia(const std::string& path, Cia& cia, peel_cia_info& info) {
++    cia.file = Fd{::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK)};
++    const int fd = cia.file.value;
++    if (fd < 0) {
++        Throw(errno == ENOENT || errno == ENOTDIR ? PEEL_NOT_FOUND : PEEL_IO);
++    }
++    struct stat st;
++    if (::fstat(fd, &st) != 0) {
++        Throw(PEEL_IO);
++    }
++    if (!S_ISREG(st.st_mode)) {
++        Throw(PEEL_NOT_CIA);
++    }
++    const u64 file_size = static_cast<u64>(st.st_size);
++
++    const auto header = std::make_unique<FileSys::CIAHeader>();
++    const std::size_t got = ReadAt(fd, header.get(), sizeof(*header), 0);
++    if (got < sizeof(u32) || header->header_size != sizeof(*header)) {
++        Throw(PEEL_NOT_CIA);
++    }
++    if (got != sizeof(*header)) {
++        Throw(PEEL_TRUNCATED);
++    }
++    const u64 cert_size = header->cert_size, ticket_size = header->tik_size;
++    const u64 tmd_size = header->tmd_size, meta_size = header->meta_size;
++    const u64 content_size = header->content_size;
++    if (cert_size > MAX_CERT || ticket_size > MAX_TICKET || tmd_size == 0 || tmd_size > MAX_TMD ||
++        meta_size > MAX_META || content_size == 0) {
++        Throw(PEEL_NOT_CIA);
++    }
++    const auto align = [](u64 value) { return Common::AlignUp<u64>(value, 0x40); };
++    const u64 ticket_at = align(sizeof(*header)) + align(cert_size);
++    const u64 tmd_at = ticket_at + align(ticket_size);
++    const u64 content_at = tmd_at + align(tmd_size);
++    if (tmd_at + tmd_size > file_size) {
++        Throw(PEEL_TRUNCATED);
++    }
++    cia.ticket_raw.resize(ticket_size);
++    cia.tmd_raw.resize(tmd_size);
++    if (ReadAt(fd, cia.ticket_raw.data(), ticket_size, ticket_at) != ticket_size ||
++        ReadAt(fd, cia.tmd_raw.data(), tmd_size, tmd_at) != tmd_size) {
++        Throw(PEEL_TRUNCATED);
++    }
++    auto tmd = ParseTmd(cia.tmd_raw);
++    if (!tmd) {
++        Throw(PEEL_NOT_CIA);
++    }
++    cia.tmd = std::move(*tmd);
++    const auto& chunks = cia.tmd.chunks;
++    info.title_id = cia.tmd.title_id;
++    info.version = cia.tmd.version;
++    info.kind = KindOf(cia.tmd.title_id);
++    info.content_count = static_cast<u32>(chunks.size());
++
++    // The ticket is stored as it is, and nothing but the core's rights check reads it. Without
++    // one the core grants everything.
++    FileSys::Ticket ticket;
++    if (ticket_size == 0 ||
++        ticket.Load(std::span<const u8>{cia.ticket_raw}) != Loader::ResultStatus::Success ||
++        ticket.GetTitleID() != cia.tmd.title_id) {
++        cia.ticket_raw.clear();
++    }
++    info.ticket_ok = !cia.ticket_raw.empty();
++
++    if (info.kind == 0) {
++        Throw(PEEL_UNSUPPORTED);
++    }
++
++    std::set<u32> ids;
++    for (std::size_t i = 0; i < chunks.size(); i++) {
++        const u32 index = static_cast<u16>(chunks[i].index);
++        // The contents follow each other in this order, and the files are named by their ID
++        if (!ids.insert(static_cast<u32>(chunks[i].id)).second ||
++            (i == 0 ? index != 0 : index <= static_cast<u16>(chunks[i - 1].index))) {
++            Throw(PEEL_NOT_CIA);
++        }
++        // The core finds DLC by the position in the TMD, where the game means the index
++        if (info.kind == PEEL_KIND_DLC && index != i) {
++            Throw(PEEL_UNSUPPORTED);
++        }
++        if (!header->IsContentPresent(index)) {
++            continue;
++        }
++        const u64 size = chunks[i].size;
++        if (size < sizeof(NCCH_Header)) {
++            Throw(PEEL_NOT_CIA);
++        }
++        // (Checked against the file before it is added, so nothing overflows)
++        const u64 at = content_at + cia.bytes;
++        if (at > file_size || size > file_size - at) {
++            Throw(size > content_size ? PEEL_NOT_CIA : PEEL_TRUNCATED);
++        }
++        cia.contents.push_back({i, at});
++        cia.bytes += size;
++    }
++    info.present_count = static_cast<u32>(cia.contents.size());
++    info.content_bytes = cia.bytes;
++    if (cia.contents.empty() || cia.bytes != content_size) {
++        Throw(PEEL_NOT_CIA);
++    }
++    if (meta_size != 0) {
++        const u64 meta_at = align(content_at + content_size);
++        if (meta_at > file_size || meta_size > file_size - meta_at) {
++            Throw(PEEL_TRUNCATED);
++        }
++    }
++
++    // Both kinds of encryption are refused here, before anything is written
++    for (const Content& content : cia.contents) {
++        if (static_cast<u16>(chunks[content.chunk].type) &
++            FileSys::TMDContentTypeFlag::Encrypted) {
++            Throw(PEEL_ENCRYPTED_TITLE_KEY);
++        }
++    }
++    for (const Content& content : cia.contents) {
++        NCCH_Header ncch;
++        if (ReadAt(fd, &ncch, sizeof(ncch), content.offset) != sizeof(ncch)) {
++            Throw(PEEL_TRUNCATED);
++        }
++        if (ncch.magic != FileUtil::MakeMagic('N', 'C', 'C', 'H')) {
++            Throw(PEEL_UNSUPPORTED);
++        }
++        if (!ncch.no_crypto) {
++            Throw(PEEL_ENCRYPTED_NCCH);
++        }
++    }
++
++    NCCH_Header ncch{};
++    const Content& first = cia.contents.front();
++    const auto smdh = ReadIcon(fd, first.offset, chunks[first.chunk].size, ncch);
++    PutText(info.product_code, ProductCode(ncch));
++    if (smdh) {
++        PutText(info.name, NameOf(*smdh, info.language));
++        info.region_mask = smdh->region_lockout;
++    }
++}
++
++/// A content the file lacks and the installed version has
++struct Carried {
++    std::size_t chunk;
++    std::string from; // below the installed content/
++};
++
++static std::vector<Carried> FindCarried(const Cia& cia, const std::string& content_dir) {
++    std::vector<Carried> carried;
++    const auto old = InstalledTmd(content_dir);
++    const auto& chunks = cia.tmd.chunks;
++    std::map<u32, std::size_t> old_ids;
++    if (old && old->title_id == cia.tmd.title_id) {
++        for (std::size_t i = 0; i < old->chunks.size(); i++) {
++            old_ids.emplace(static_cast<u32>(old->chunks[i].id), i);
++        }
++    }
++    auto present = cia.contents.begin();
++    for (std::size_t i = 0; i < chunks.size(); i++) {
++        if (present != cia.contents.end() && present->chunk == i) {
++            ++present;
++            continue;
++        }
++        const auto found = old_ids.find(static_cast<u32>(chunks[i].id));
++        if (found != old_ids.end() &&
++            HasSize(content_dir + old->Name(found->second), chunks[i].size)) {
++            carried.push_back({i, old->Name(found->second)});
++        } else if (cia.tmd.Required(i)) {
++            Throw(PEEL_INCOMPLETE);
++        }
++    }
++    return carried;
++}
++
++static u64 FreeBytes(u64& cluster) {
++    struct statvfs fs;
++    if (::statvfs(user_dir.c_str(), &fs) != 0) {
++        Throw(PEEL_IO);
++    }
++    cluster = std::max<u64>(fs.f_frsize, 512);
++    return u64{fs.f_bavail} * fs.f_frsize;
++}
++
++static u64 NeededBytes(const Cia& cia, u64 cluster) {
++    // TMD, ticket and its copy, the list of what is kept, and the directories
++    u64 clusters = 4 + cia.tmd_raw.size() / cluster + 2 * (cia.ticket_raw.size() / cluster) + 8;
++    for (const Content& content : cia.contents) {
++        clusters += cia.tmd.chunks[content.chunk].size / cluster + 1;
++    }
++    return clusters * cluster + RESERVE;
++}
++
++// ---- The steps after a commit, and recovery ----
++
++/// All of a title's tickets but `keep`. False if one is still there, or may come back after a
++/// power cut
++static bool DeleteTickets(u64 title_id, std::string_view keep = {}) {
++    const std::string dir = TicketDir();
++    const std::string prefix = fmt::format("{:016x}.", title_id);
++    std::vector<std::string> names;
++    ForEachEntry(dir, [&](std::string_view entry) {
++        const std::string name = Common::ToLower(std::string{entry});
++        if (name.starts_with(prefix) && name != Common::ToLower(std::string{keep})) {
++            names.emplace_back(entry);
++        }
++    });
++    bool gone = true;
++    for (const auto& name : names) {
++        gone &= ::unlink((dir + name).c_str()) == 0 || errno == ENOENT;
++    }
++    return gone && (names.empty() || FileUtil::SyncDirectory(dir));
++}
++
++/// The core asks any one ticket of a title what may be used of it: the new one has to be the
++/// only one, and none at all may be left if the new version came without one (an empty file).
++/// False if that has to be tried again.
++static bool PublishTicket(u64 title_id, const std::string& from) {
++    const auto raw = ReadFile(from, MAX_TICKET);
++    struct stat st;
++    if (::stat(from.c_str(), &st) != 0 || static_cast<u64>(st.st_size) != raw.size()) {
++        return false;
++    }
++    FileSys::Ticket ticket;
++    if (!raw.empty() &&
++        ticket.Load(std::span<const u8>{raw}) == Loader::ResultStatus::Success) {
++        const std::string dir = TicketDir();
++        MakeDirs(FileUtil::GetUserPath(FileUtil::UserPath::UserDir), dir);
++        WriteFile(dir + "peel-ticket.tmp", raw);
++        const std::string path =
++            Service::AM::GetTicketPath(ticket.GetTitleID(), ticket.GetTicketID());
++        Rename(dir + "peel-ticket.tmp", path);
++        SyncDir(dir);
++        return DeleteTickets(title_id, std::string_view{path}.substr(path.rfind('/') + 1));
++    }
++    return DeleteTickets(title_id);
++}
++
++/// Moves what the new version takes from the old one. Names are checked: it is a file on a card.
++static void CarryContents(const std::string& content, const std::string& old) {
++    const auto raw = ReadFile(content + CARRY, MAX_TMD);
++    const auto valid = [](std::string_view name) {
++        if (name.starts_with("00000000/")) {
++            name.remove_prefix(9);
++        }
++        return name.size() == 12 && Hex8(name.substr(0, 8)) && name.ends_with(".app");
++    };
++    std::string_view text{reinterpret_cast<const char*>(raw.data()), raw.size()};
++    bool moved = false;
++    while (!text.empty()) {
++        const std::size_t end = std::min(text.find('\n'), text.size());
++        const std::string_view line = text.substr(0, end);
++        text.remove_prefix(std::min(end + 1, text.size()));
++        const std::size_t gap = line.find(' ');
++        if (gap == line.npos || !valid(line.substr(0, gap)) || !valid(line.substr(gap + 1))) {
++            continue;
++        }
++        const std::string from = old + std::string{line.substr(0, gap)};
++        const std::string to = content + std::string{line.substr(gap + 1)};
++        if (Exists(from) && !Exists(to)) {
++            if (line.substr(gap + 1).starts_with("00000000/")) {
++                MakeDir(content + "00000000");
++            }
++            Rename(from, to);
++            moved = true;
++        }
++    }
++    if (moved) {
++        if (Exists(content + "00000000")) {
++            SyncDir(content + "00000000");
++        }
++        SyncDir(content);
++    }
++}
++
++/// Whatever an interruption left of this title becomes the old or the new version.
++static void FinishTitle(u64 title_id) {
++    const std::string dir = TitleDir(title_id);
++    const std::string content = dir + "content/", old = dir + OLD + "/", del = dir + DEL + "/";
++    if (Exists(dir + OLD)) {
++        // Between the two renames, or the new version did not get to the card whole
++        if (!Exists(dir + "content") ||
++            (!IsComplete(content, title_id, old) && IsComplete(old, title_id))) {
++            if (!DeleteTree(dir + "content")) {
++                Throw(PEEL_WRITE);
++            }
++            Rename(dir + OLD, dir + "content");
++            SyncDir(dir);
++        }
++    }
++    if (Exists(dir + "content")) {
++        if (Exists(content + CARRY)) {
++            CarryContents(content, old);
++        }
++        // (A full card must not keep the old version from going)
++        const auto publish = [&] {
++            try {
++                if (Exists(content + TICKET) && PublishTicket(title_id, content + TICKET)) {
++                    ::unlink((content + TICKET).c_str());
++                }
++            } catch (const Fail&) {
++            }
++        };
++        publish();
++        // (The new version is whole without it: no reason to fail)
++        if (Exists(dir + OLD) && DeleteTree(dir + OLD)) {
++            SyncDir(dir);
++        }
++        publish();
++        if (Exists(content + CARRY) && !Exists(dir + OLD)) {
++            ::unlink((content + CARRY).c_str());
++        }
++    }
++    if (Exists(dir + DEL)) {
++        // (The directory says that the tickets have to go: it stays until they are gone)
++        if (!Exists(dir + "content") && !DeleteTickets(title_id)) {
++            return;
++        }
++        DeleteTree(dir + DEL);
++        ::rmdir(dir.c_str()); // (only if there is no save data)
++    }
++}
++
++/// What it cannot do is tried again at the next open
++static void TryFinish(u64 title_id) {
++    try {
++        FinishTitle(title_id);
++    } catch (const Fail& fail) {
++        std::fprintf(stderr, "peel titles: %016" PRIx64 " is not finished, status %d\n", title_id,
++                     fail.status);
++    }
++}
++
++template <typename F>
++static void ForEachTitle(F&& action) {
++    for (const u32 high : {0x00040000u, 0x00040002u, 0x0004000Eu, 0x0004008Cu}) {
++        std::vector<u64> found;
++        ForEachEntry(Service::AM::GetMediaTitlePath(Service::FS::MediaType::SDMC) +
++                         fmt::format("{:08x}", high),
++                     [&](std::string_view entry) {
++                         const auto low = Hex8(entry);
++                         if (const u64 id = u64{high} << 32 | low.value_or(0); low && KindOf(id)) {
++                             found.push_back(id);
++                         }
++                     });
++        std::sort(found.begin(), found.end());
++        for (const u64 title_id : found) {
++            action(title_id);
++        }
++    }
++}
++
++// ---- What the functions do ----
++
++static void Open(std::string save_dir) {
++    if (Core::System::GetInstance().IsPoweredOn() || lock_file.value >= 0) {
++        Throw(PEEL_BUSY);
++    }
++    if (save_dir.empty() || save_dir.size() > 2048) {
++        Throw(PEEL_BAD_ARGUMENT);
++    }
++    if (!FileUtil::IsDirectory(save_dir)) {
++        Throw(PEEL_NOT_FOUND);
++    }
++    // The same string as ParseStorageOptions makes: the paths handed out have to begin with it
++    const std::string base = save_dir + (save_dir.ends_with('/') ? "" : "/");
++    const std::string user = base + "Azahar/";
++    MakeDirs(base, user + "sdmc/");
++    Fd file{::open((user + "peel-titles.lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0666)};
++    if (file.value < 0) {
++        Throw(PEEL_WRITE);
++    }
++    if (::flock(file.value, LOCK_EX | LOCK_NB) != 0) {
++        Throw(errno == EWOULDBLOCK ? PEEL_BUSY : PEEL_IO);
++    }
++    FileUtil::SetUserPath(user);
++    // (Only the user directory follows a second SetUserPath)
++    for (const auto& [path, name] : {std::pair{FileUtil::UserPath::SDMCDir, "sdmc/"},
++                                     std::pair{FileUtil::UserPath::NANDDir, "nand/"}}) {
++        if (FileUtil::GetUserPath(path) != user + name) {
++            MakeDirs(user, user + name);
++            FileUtil::UpdateUserPath(path, user + name);
++        }
++    }
++    if (Exists(StageRoot()) && !DeleteTree(StageRoot())) {
++        Throw(PEEL_WRITE);
++    }
++    ForEachTitle([](u64 title_id) {
++        const std::string dir = TitleDir(title_id);
++        if (Exists(dir + OLD) || Exists(dir + DEL) || Exists(dir + "content/" + CARRY) ||
++            Exists(dir + "content/" + TICKET)) {
++            TryFinish(title_id); // (a title that cannot be helped keeps no other from being used)
++        }
++    });
++    user_dir = user;
++    lock_file = std::move(file);
++}
++
++static void RequireSession() {
++    if (lock_file.value < 0) {
++        Throw(PEEL_BAD_ARGUMENT);
++    }
++    if (Core::System::GetInstance().IsPoweredOn()) {
++        Throw(PEEL_BUSY);
++    }
++}
++
++static void Inspect(const std::string& path, Cia& cia, peel_cia_info& info) {
++    LoadCia(path, cia, info);
++    if (lock_file.value < 0) {
++        return;
++    }
++    const std::string content = TitleDir(cia.tmd.title_id) + "content/";
++    if (const auto old = InstalledTmd(content)) {
++        info.installed = 1;
++        info.installed_version = old->version;
++    }
++    u64 cluster;
++    info.free_bytes = FreeBytes(cluster);
++    info.needed_bytes = NeededBytes(cia, cluster);
++    FindCarried(cia, content); // (throws if something required is missing)
++    if (info.free_bytes < info.needed_bytes) {
++        Throw(PEEL_NO_SPACE);
++    }
++}
++
++static void Install(const std::string& path, bool verify,
++                    const std::function<bool(u64, u64)>& progress) {
++    Cia cia;
++    peel_cia_info info{};
++    Inspect(path, cia, info);
++    const u64 title_id = cia.tmd.title_id;
++    const auto& chunks = cia.tmd.chunks;
++    const std::string dir = TitleDir(title_id), content = dir + "content/";
++    FinishTitle(title_id); // (an earlier install of this session may have left something)
++    const std::vector<Carried> carried = FindCarried(cia, content);
++
++    u64 done = 0, total = cia.bytes;
++    if (verify) {
++        for (const Carried& kept : carried) {
++            total += chunks[kept.chunk].size;
++        }
++    }
++    std::vector<u8> buffer(BUFFER);
++    // Reads a content, and hands it on; false if it is not what the TMD says
++    const auto stream = [&](int fd, u64 offset, std::size_t chunk, auto&& sink) {
++        CryptoPP::SHA256 hash;
++        for (u64 left = chunks[chunk].size; left != 0;) {
++            // (All of it is there only once it is committed)
++            if (progress(std::min(done, total - 1), total)) {
++                Throw(PEEL_CANCELLED);
++            }
++            const std::size_t size = static_cast<std::size_t>(std::min<u64>(left, buffer.size()));
++            if (ReadAt(fd, buffer.data(), size, offset) != size) {
++                Throw(PEEL_TRUNCATED);
++            }
++            hash.Update(buffer.data(), size);
++            sink(std::span<const u8>{buffer.data(), size});
++            offset += size;
++            left -= size;
++            done += size;
++        }
++        Digest digest;
++        hash.Final(digest.data());
++        return digest == chunks[chunk].hash;
++    };
++
++    std::string carry_list;
++    for (const Carried& kept : carried) {
++        if (verify) {
++            const Fd file{::open((content + kept.from).c_str(), O_RDONLY | O_CLOEXEC)};
++            if (file.value < 0) {
++                Throw(PEEL_IO);
++            }
++            if (!stream(file.value, 0, kept.chunk, [](std::span<const u8>) {})) {
++                // Another version of it. Nothing is lost if the new version can do without
++                if (cia.tmd.Required(kept.chunk)) {
++                    Throw(PEEL_INCOMPLETE);
++                }
++                continue;
++            }
++        }
++        carry_list += kept.from + " " + cia.tmd.Name(kept.chunk) + "\n";
++    }
++
++    const std::string root = StageRoot(), stage_title = root + fmt::format("{:016x}/", title_id);
++    const std::string stage = stage_title + "content/";
++    if (!DeleteTree(root)) {
++        Throw(PEEL_WRITE);
++    }
++    struct Cleanup {
++        const std::string& root;
++        ~Cleanup() {
++            DeleteTree(root);
++        }
++    } cleanup{root};
++    MakeDir(root);
++    MakeDir(stage_title);
++    MakeDir(stage);
++    const bool sub_dir = cia.tmd.Name(0).starts_with("00000000/");
++    if (sub_dir) {
++        MakeDir(stage + "00000000");
++    }
++    for (const Content& item : cia.contents) {
++        Fd file{::open((stage + cia.tmd.Name(item.chunk)).c_str(),
++                       O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666)};
++        if (file.value < 0) {
++            ThrowWrite();
++        }
++        u64 unsynced = 0;
++        const bool good = stream(cia.file.value, item.offset, item.chunk,
++                                 [&](std::span<const u8> data) {
++                                     WriteAll(file.value, data.data(), data.size());
++                                     unsynced += data.size();
++                                     if (unsynced >= WRITE_BACK) {
++                                         unsynced = 0;
++                                         Sync(file.value);
++                                         ::posix_fadvise(file.value, 0, 0, POSIX_FADV_DONTNEED);
++                                         ::posix_fadvise(cia.file.value, 0, 0,
++                                                         POSIX_FADV_DONTNEED);
++                                     }
++                                 });
++        if (!good && verify) {
++            Throw(PEEL_HASH_MISMATCH);
++        }
++        Sync(file.value);
++        ::posix_fadvise(file.value, 0, 0, POSIX_FADV_DONTNEED);
++        if (!file.Close()) {
++            ThrowWrite();
++        }
++    }
++    if (!carry_list.empty()) {
++        WriteFile(stage + CARRY,
++                  {reinterpret_cast<const u8*>(carry_list.data()), carry_list.size()});
++    }
++    WriteFile(stage + TICKET, cia.ticket_raw);
++    WriteFile(stage + TMD_NAME, cia.tmd_raw);
++    if (sub_dir) {
++        SyncDir(stage + "00000000");
++    }
++    SyncDir(stage);
++    SyncDir(stage_title);
++
++    MakeDirs(user_dir, dir);
++    if (progress(total - 1, total)) {
++        Throw(PEEL_CANCELLED);
++    }
++
++    // From here on nothing is undone by a cancel
++    const bool had_old = Exists(dir + "content");
++    if (had_old) {
++        Rename(dir + "content", dir + OLD);
++    }
++    try {
++        if (had_old) {
++            SyncDir(dir);
++        }
++        Rename(stage_title + "content", dir + "content");
++    } catch (const Fail&) {
++        if (had_old && ::rename((dir + OLD).c_str(), (dir + "content").c_str()) == 0) {
++            void(FileUtil::SyncDirectory(dir));
++        }
++        throw;
++    }
++    SyncDir(dir);
++    TryFinish(title_id);
++    // (At worst the ticket is left for the next open)
++    const auto now = InstalledTmd(content);
++    if (!now || now->version != cia.tmd.version || !IsComplete(content, title_id)) {
++        Throw(PEEL_WRITE);
++    }
++    progress(total, total);
++}
++
++static void List(const std::function<bool(const peel_title&)>& item, int language) {
++    std::map<u64, peel_title> titles;
++    ForEachTitle([&](u64 title_id) {
++        const std::string dir = TitleDir(title_id), content = dir + "content/";
++        struct stat st;
++        if (::lstat((dir + "content").c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) {
++            return; // (only save data)
++        }
++        peel_title title{};
++        title.size = sizeof(title);
++        title.title_id = title_id;
++        title.kind = KindOf(title_id);
++        title.has_save = title.kind <= PEEL_KIND_DEMO && Exists(dir + "data");
++        const auto tmd = InstalledTmd(content);
++        if (tmd && tmd->title_id == title_id) {
++            title.version = tmd->version;
++            title.complete = Complete(content, *tmd);
++            title.content_count = static_cast<u32>(tmd->chunks.size());
++            for (std::size_t i = 0; i < tmd->chunks.size(); i++) {
++                if (HasSize(content + tmd->Name(i), tmd->chunks[i].size)) {
++                    title.present_count++;
++                    title.bytes += tmd->chunks[i].size;
++                }
++            }
++            const Fd file{::open((content + tmd->Name(0)).c_str(), O_RDONLY | O_CLOEXEC)};
++            if (file.value >= 0) {
++                try {
++                    NCCH_Header ncch{};
++                    const auto smdh = ReadIcon(file.value, 0, tmd->chunks[0].size, ncch);
++                    PutText(title.product_code, ProductCode(ncch));
++                    if (smdh) {
++                        PutText(title.name, NameOf(*smdh, language));
++                        title.region_mask = smdh->region_lockout;
++                    }
++                } catch (const Fail&) {
++                    title.complete = 0; // (unreadable)
++                }
++            }
++        }
++        titles.emplace(title_id, title);
++    });
++    for (auto& [title_id, title] : titles) {
++        const u32 low = static_cast<u32>(title_id);
++        const auto find = [&](u32 high) -> peel_title* {
++            const auto found = titles.find(u64{high} << 32 | low);
++            return found != titles.end() ? &found->second : nullptr;
++        };
++        if (title.kind == PEEL_KIND_APP) {
++            if (const auto* const update = find(0x0004000E)) {
++                title.has_update = 1;
++                title.update_version = update->version;
++            }
++            if (const auto* const dlc = find(0x0004008C); dlc && dlc->present_count > 0) {
++                title.dlc_contents = dlc->present_count - 1;
++            }
++        } else if (const auto* const base = find(0x00040000); base && title.kind != PEEL_KIND_DEMO) {
++            title.base_installed = 1;
++            if (base->name[0] != '\0') {
++                std::memcpy(title.name, base->name, sizeof(title.name));
++            }
++        }
++    }
++    for (const auto& [title_id, title] : titles) {
++        if (item(title)) {
++            break;
++        }
++    }
++}
++
++static std::string Path(u64 title_id) {
++    const u32 kind = KindOf(title_id);
++    if (kind != PEEL_KIND_APP && kind != PEEL_KIND_DEMO) {
++        Throw(PEEL_UNSUPPORTED);
++    }
++    const std::string content = TitleDir(title_id) + "content/";
++    const auto tmd = InstalledTmd(content);
++    if (!tmd || tmd->title_id != title_id) {
++        Throw(PEEL_NOT_INSTALLED);
++    }
++    if (!Complete(content, *tmd)) {
++        Throw(PEEL_INCOMPLETE);
++    }
++    const std::string path = content + tmd->Name(0);
++    const Fd file{::open(path.c_str(), O_RDONLY | O_CLOEXEC)};
++    NCCH_Header ncch{};
++    if (file.value < 0 || ReadAt(file.value, &ncch, sizeof(ncch), 0) != sizeof(ncch)) {
++        Throw(PEEL_IO);
++    }
++    if (!ncch.is_executable) {
++        Throw(PEEL_UNSUPPORTED);
++    }
++    return path;
++}
++
++static void Remove(u64 title_id) {
++    if (KindOf(title_id) == 0) {
++        Throw(PEEL_UNSUPPORTED);
++    }
++    const std::string dir = TitleDir(title_id);
++    if (!Exists(dir + "content") && !Exists(dir + OLD)) {
++        Throw(PEEL_NOT_INSTALLED);
++    }
++    FinishTitle(title_id);
++    Rename(dir + "content", dir + DEL);
++    SyncDir(dir);
++    FinishTitle(title_id);
++}
++
++template <typename F>
++static int Guard(F&& action) noexcept {
++    try {
++        std::scoped_lock lock{mutex};
++        action();
++        return PEEL_OK;
++    } catch (const Fail& fail) {
++        return fail.status;
++    } catch (const std::exception& e) {
++        std::fprintf(stderr, "peel titles: %s\n", e.what());
++        return PEEL_INTERNAL;
++    } catch (...) {
++        return PEEL_INTERNAL;
++    }
++}
++
++/// The game's process holds the lock as well (shared), so that nothing is installed under it
++static void HoldForGame() {
++    static Fd held;
++    if (held.value < 0) {
++        const std::string path =
++            FileUtil::GetUserPath(FileUtil::UserPath::UserDir) + "peel-titles.lock";
++        held = Fd{::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0666)};
++        if (held.value >= 0 && ::flock(held.value, LOCK_SH | LOCK_NB) != 0) {
++            held.Close(); // (as before: the game starts without it)
++            LOG_WARNING(Frontend, "Titles are being installed or removed");
++        }
++    }
++}
++
++} // namespace PeelTitles
++
++extern "C" {
++
++int peel_titles_open_v1(const char* save_dir) {
++    return PeelTitles::Guard([&] { PeelTitles::Open(save_dir ? save_dir : ""); });
++}
++
++void peel_titles_close_v1(void) {
++    PeelTitles::Guard([] { PeelTitles::lock_file.Close(); });
++}
++
++int peel_cia_inspect_v1(const char* path, struct peel_cia_info* out) {
++    if (!path || !out || out->size < sizeof(u64)) {
++        return PEEL_BAD_ARGUMENT;
++    }
++    peel_cia_info info{};
++    info.language = out->language;
++    const int status = PeelTitles::Guard([&] {
++        PeelTitles::Cia cia;
++        PeelTitles::Inspect(path, cia, info);
++    });
++    PeelTitles::PutStruct(*out, info);
++    return status;
++}
++
++int peel_cia_install_v1(const char* path, int flags,
++                        int (*progress)(void* ctx, uint64_t done, uint64_t total), void* ctx) {
++    if (!path || (flags & ~PEEL_INSTALL_NO_VERIFY)) {
++        return PEEL_BAD_ARGUMENT;
++    }
++    return PeelTitles::Guard([&] {
++        PeelTitles::RequireSession();
++        PeelTitles::Install(path, !(flags & PEEL_INSTALL_NO_VERIFY), [&](u64 done, u64 total) {
++            return progress != nullptr && progress(ctx, done, total) != 0;
++        });
++    });
++}
++
++int peel_titles_list_v1(int (*item)(void* ctx, const struct peel_title* title), void* ctx,
++                        int smdh_language) {
++    if (!item) {
++        return PEEL_BAD_ARGUMENT;
++    }
++    return PeelTitles::Guard([&] {
++        PeelTitles::RequireSession();
++        PeelTitles::List([&](const peel_title& title) { return item(ctx, &title) != 0; },
++                         smdh_language);
++    });
++}
++
++int peel_title_path_v1(uint64_t title_id, char* out, size_t size) {
++    if (!out || size == 0) {
++        return PEEL_BAD_ARGUMENT;
++    }
++    *out = '\0';
++    return PeelTitles::Guard([&] {
++        PeelTitles::RequireSession();
++        const std::string path = PeelTitles::Path(title_id);
++        if (path.size() >= size) {
++            PeelTitles::Throw(PEEL_BAD_ARGUMENT);
++        }
++        std::memcpy(out, path.c_str(), path.size() + 1);
++    });
++}
++
++int peel_title_remove_v1(uint64_t title_id) {
++    return PeelTitles::Guard([&] {
++        PeelTitles::RequireSession();
++        PeelTitles::Remove(title_id);
++    });
++}
++
++} // extern "C"
+diff --git a/src/common/logging/backend.cpp b/src/common/logging/backend.cpp
+index 3e109dce..445f1e4b 100644
+--- a/src/common/logging/backend.cpp
++++ b/src/common/logging/backend.cpp
+@@ -36,6 +36,7 @@
+ #include "common/logging/log.h"
+ #include "common/logging/log_entry.h"
+ #include "common/logging/text_formatter.h"
++#include "common/peel_runtime.h"
+ #include "common/polyfill_thread.h"
+ #include "common/settings.h"
+ #include "common/string_util.h"
+@@ -814,9 +815,29 @@ void SetColorConsoleBackendEnabled(bool enabled) {
+     Impl::Instance().SetColorConsoleBackendEnabled(enabled);
+ }
+ 
++/// ASSERT and UNREACHABLE (common/assert.h) end the process right after their message: the exit
++/// record gets the place first, and the text as far as it can still be put together.
++static void NoteAssert(const char* filename, unsigned int line_num, const char* function,
++                       fmt::string_view format, const fmt::format_args& args) {
++    const std::string_view text{format.data(), format.size()};
++    if (!text.starts_with("Assertion Failed!") && !text.starts_with("Unreachable code!")) {
++        return;
++    }
++    const bool first = !PeelExit::asserted.test();
++    // (The macros log from a lambda, whose name says nothing)
++    PeelExit::Assert(filename, line_num,
++                     std::string_view{function} == "operator()" ? "" : function);
++    if (first) {
++        PeelExit::Text(PeelExit::record->detail, fmt::vformat(format, args));
++    }
++}
++
+ void FmtLogMessageImpl(Class log_class, Level log_level, const char* filename,
+                        unsigned int line_num, const char* function, fmt::string_view format,
+                        const fmt::format_args& args) {
++    if (log_level == Level::Critical && log_class == Class::Debug) [[unlikely]] {
++        NoteAssert(filename, line_num, function, format, args);
++    }
+     if (initialization_in_progress_suppress_logging && log_level < Level::Critical) [[unlikely]] {
+         return;
+     }
+diff --git a/src/common/peel_runtime.h b/src/common/peel_runtime.h
+new file mode 100644
+index 00000000..2cc7d1a3
+--- /dev/null
++++ b/src/common/peel_runtime.h
+@@ -0,0 +1,142 @@
++// Copyright 2026 Peel 3DS contributors, based on Azahar Emulator Project
++// Licensed under GPLv3 or any later version
++// Refer to the LICENSE.txt file included.
++
++#pragma once
++
++// What peel_metrics_v1 and peel_exit_reason_v1 (citra_libretro/peel_api.h) read. Kept outside of
++// the objects it is about, which a save state load makes anew, and readable from any thread.
++
++#include <algorithm>
++#include <atomic>
++#include <cstddef>
++#include <cstring>
++#include <ctime>
++#include <string_view>
++#if defined(__linux__)
++#include <fcntl.h>
++#include <sys/mman.h>
++#include <unistd.h>
++#endif
++#include "citra_libretro/peel_api.h"
++#include "common/common_types.h"
++
++#if defined(__GNUC__)
++#define PEEL_LOCAL [[gnu::visibility("hidden")]]
++#else
++#define PEEL_LOCAL
++#endif
++
++namespace Common::PeelMetrics {
++
++enum Counter : std::size_t {
++    SystemFrames,
++    GameFrames,
++    ShaderWaits,
++    ShaderBlockedUs,
++    ShaderWorstUs,
++    ShaderLongWaits,
++    ShaderSkipped,
++    ShaderGeneralDraws,
++    ShaderGeneralWaits,
++    ShaderSharedDraws,
++    ShaderAheadQueued,
++    ProgramsMade,
++    ProgramsEvicted,
++    BottomChecks,
++    BottomReused,
++    Renderers,
++    ProgramsLive, // (as it is now, not a total)
++    AsyncMode,
++    Count,
++};
++
++PEEL_LOCAL inline constinit std::atomic<u64> counters[Count]{};
++
++/// Each counter has one thread that writes it, so this is a plain load and store
++inline void Set(Counter counter, u64 value) {
++    counters[counter].store(value, std::memory_order_relaxed);
++}
++inline void Add(Counter counter, u64 amount = 1) {
++    Set(counter, counters[counter].load(std::memory_order_relaxed) + amount);
++}
++inline void Max(Counter counter, u64 value) {
++    if (value > counters[counter].load(std::memory_order_relaxed)) {
++        Set(counter, value);
++    }
++}
++
++} // namespace Common::PeelMetrics
++
++namespace Common::PeelExit {
++
++PEEL_LOCAL inline constinit peel_exit local{};
++/// Where the reason is written: `local`, or the file of PEEL_EXIT_RECORD, shared with the page
++/// cache. What is stored there outlives the process, however it ends; no call is needed.
++PEEL_LOCAL inline constinit peel_exit* record = &local;
++PEEL_LOCAL inline constinit std::atomic_flag asserted{};
++
++template <std::size_t N>
++inline void Text(char (&out)[N], std::string_view text) {
++    const std::size_t size = std::min(text.size(), N - 1);
++    std::memcpy(out, text.data(), size);
++    std::memset(out + size, 0, N - size);
++}
++
++/// From retro_init. Never fails: without the file the record is in memory only.
++inline void Open([[maybe_unused]] const char* path) {
++    record = &local;
++#if defined(__linux__)
++    if (path != nullptr && *path != '\0') {
++        const int fd = ::open(path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0644);
++        static constexpr char zero[PEEL_EXIT_FILE_SIZE]{};
++        // (Written, not just made longer: a store into a hole of a full card is a SIGBUS)
++        if (fd >= 0 && ::pwrite(fd, zero, sizeof(zero), 0) == static_cast<ssize_t>(sizeof(zero))) {
++            void* const page =
++                ::mmap(nullptr, sizeof(zero), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
++            if (page != MAP_FAILED) {
++                record = static_cast<peel_exit*>(page);
++            }
++        }
++        if (fd >= 0) {
++            ::close(fd);
++        }
++    }
++    record->pid = static_cast<u32>(::getpid());
++#endif
++    record->size = sizeof(peel_exit);
++    record->version = PEEL_EXIT_VERSION;
++    record->magic = PEEL_EXIT_MAGIC;
++    record->start_time = static_cast<u64>(std::time(nullptr));
++    record->phase = PEEL_PHASE_INIT;
++}
++
++inline void Phase(peel_exit_phase phase) {
++    record->phase = phase;
++}
++
++/// Keeps the gravest, and of equals the last
++inline void Note(peel_exit_category category, int status, std::string_view detail) {
++    if (asserted.test(std::memory_order_relaxed) || record->category > static_cast<u32>(category)) {
++        return;
++    }
++    record->category = category;
++    record->core_status = status;
++    record->event_time = static_cast<u64>(std::time(nullptr));
++    Text(record->detail, detail);
++}
++
++/// The first ASSERT or UNREACHABLE: stores only, so it can be called from anywhere
++inline void Assert(const char* file, u32 line, const char* function) {
++    if (asserted.test_and_set()) {
++        return;
++    }
++    record->category = PEEL_EXIT_ASSERT;
++    record->event_time = static_cast<u64>(std::time(nullptr));
++    record->line = line;
++    Text(record->file, file);
++    Text(record->function, function);
++    Text(record->detail, {});
++}
++
++} // namespace Common::PeelExit
+diff --git a/src/core/hle/kernel/kernel.cpp b/src/core/hle/kernel/kernel.cpp
+index 626e1266..a0ffd657 100644
+--- a/src/core/hle/kernel/kernel.cpp
++++ b/src/core/hle/kernel/kernel.cpp
+@@ -2,6 +2,8 @@
+ // Licensed under GPLv3 or any later version
+ // Refer to the LICENSE.txt file included.
+ 
++#include <utility>
++#include <vector>
+ #include <boost/serialization/shared_ptr.hpp>
+ #include <boost/serialization/unordered_map.hpp>
+ #include <boost/serialization/vector.hpp>
+@@ -14,6 +16,7 @@
+ #include "core/hle/kernel/client_port.h"
+ #include "core/hle/kernel/config_mem.h"
+ #include "core/hle/kernel/handle_table.h"
++#include "core/hle/kernel/hle_ipc.h"
+ #include "core/hle/kernel/ipc_debugger/recorder.h"
+ #include "core/hle/kernel/kernel.h"
+ #include "core/hle/kernel/memory.h"
+@@ -51,6 +54,29 @@ KernelSystem::KernelSystem(Memory::MemorySystem& memory, Core::Timing& timing,
+ 
+ /// Shutdown the kernel
+ KernelSystem::~KernelSystem() {
++    // A thread asleep in a request to a service holds its wakeup callback, that the request, and
++    // that the thread and the process whose memory it maps. Left alone they keep each other, a
++    // page table and the emulated memory alive for good after a state is loaded over them.
++    // Everything they refer to is still there at this point.
++    // (Unless a host task of such a request never came to an end: it uses the request, and
++    // letting go of it would wait for the task. Then they are left alone.)
++    const bool idle = WaitForHLEAsyncTasks(std::chrono::milliseconds{0});
++    for (const auto& thread_manager : thread_managers) {
++        if (!idle) {
++            break;
++        }
++        const auto threads = std::vector(thread_manager->GetThreadList().begin(),
++                                         thread_manager->GetThreadList().end());
++        for (const auto& thread : threads) {
++            const auto callback = std::exchange(thread->wakeup_callback, nullptr);
++            const auto objects = std::exchange(thread->wait_objects, {});
++            // (A thread left in a list it no longer knows of is found there when the thread or
++            // the mutex it waits for goes, and that ends the process)
++            for (const auto& object : objects) {
++                object->RemoveWaitingThread(thread.get());
++            }
++        }
++    }
+     ResetThreadIDs();
+ };
+ 
+diff --git a/src/core/memory.cpp b/src/core/memory.cpp
+index 986f341c..84b8f48c 100644
+--- a/src/core/memory.cpp
++++ b/src/core/memory.cpp
+@@ -170,7 +170,7 @@ private:
+ 
+ } // Anonymous namespace
+ 
+-/// Gives the whole pages of a stretch that holds nothing but zero bytes back to the host:
++/// Gives the whole pages of a stretch that hold nothing but zero bytes back to the host:
+ /// they read as zeroes all the same, and take up memory only once they are written. A page
+ /// table is 50 MiB of entries for 4 GiB of addresses, of which a game uses a tenth.
+ static void ReleaseZeroPages(void* start, std::size_t size) {
+@@ -181,14 +181,22 @@ static void ReleaseZeroPages(void* start, std::size_t size) {
+     if (first >= last || !FcramPagesGoBack()) {
+         return;
+     }
+-    const u64* const words = reinterpret_cast<const u64*>(first);
+-    const std::size_t count = (last - first) / sizeof(u64);
+-    u64 any = 0;
+-    for (std::size_t i = 0; i < count; i++) {
+-        any |= words[i];
++    std::uintptr_t run = first;
++    for (std::uintptr_t at = first; at < last; at += page) {
++        const u64* const words = reinterpret_cast<const u64*>(at);
++        u64 any = 0;
++        for (std::size_t i = 0; i < page / sizeof(u64); i++) {
++            any |= words[i];
++        }
++        if (any != 0) {
++            if (run < at) {
++                madvise(reinterpret_cast<void*>(run), at - run, MADV_DONTNEED);
++            }
++            run = at + page;
++        }
+     }
+-    if (any == 0) {
+-        madvise(reinterpret_cast<void*>(first), last - first, MADV_DONTNEED);
++    if (run < last) {
++        madvise(reinterpret_cast<void*>(run), last - run, MADV_DONTNEED);
+     }
+ #endif
+ }
+@@ -197,6 +205,10 @@ PageTable::PageTable() {
+     // Nothing is mapped until something is
+     pointers.raw.fill(nullptr);
+     attributes.fill(PageType::Unmapped);
++    ReleaseEmptyEntries();
++}
++
++void PageTable::ReleaseEmptyEntries() {
+     ReleaseZeroPages(pointers.raw.data(), sizeof(pointers.raw));
+     ReleaseZeroPages(static_cast<void*>(pointers.refs.data()), sizeof(pointers.refs));
+     ReleaseZeroPages(attributes.data(), sizeof(attributes));
+@@ -359,6 +371,12 @@ void PageTable::Clear() {
+     pointers.ApplyToView(0, PAGE_TABLE_NUM_ENTRIES);
+ }
+ 
++void PageTable::Retire() {
++    Clear();
++    pointers.host_view.reset();
++    ReleaseEmptyEntries();
++}
++
+ class RasterizerCacheMarker {
+ public:
+     void Mark(VAddr addr, bool cached) {
+@@ -780,6 +798,24 @@ public:
+     }();
+     static constexpr u32 MOST_LOOKS = 64;
+     static constexpr u64 CALM_AFTER = 900;
++    /// What draws read and the game has written again this many looks' worth of times after it was
++    /// armed again is written for good: arming it costs a wait for everything the decoder has left
++    /// (10 to 20 ms, a frame missed), a copy one or two microseconds, and only for a list that
++    /// reads it. Such a page is looked at REWRITTEN_EVERY VBlanks apart, and not forgotten as
++    /// soon either. (One test scene: 40 pages, a wait every ten VBlanks for
++    /// as long as one stays there.) PEEL_GPU_REWRITTEN=0: as before.
++    static constexpr u32 REWRITTEN_LOOKS = 4;
++    static constexpr u64 REWRITTEN_EVERY = 128;
++    static constexpr u64 REWRITTEN_FORGET_AFTER = 1800;
++    static inline const bool REWRITTEN = [] {
++        const char* const value = std::getenv("PEEL_GPU_REWRITTEN");
++        return value == nullptr || value[0] != '0';
++    }();
++    bool IsRewritten(const VolatilePage& entry) const {
++        const auto kind = static_cast<GpuReference>(reference_kind[entry.page]);
++        return REWRITTEN && entry.looks_needed >= REWRITTEN_LOOKS &&
++               (kind == GpuReference::VertexData || kind == GpuReference::IndexData);
++    }
+     /// For each page the looks it took the last time, and the VBlank it was armed again at
+     /// (0: it was not)
+     std::vector<u8> looks_taken;
+@@ -1558,6 +1594,13 @@ MemorySystem::Impl::Impl(Core::System& system_)
+ }
+ 
+ MemorySystem::Impl::~Impl() {
++    current_page_table.reset();
++    for (const auto& page_table : page_table_list) {
++        if (page_table && page_table.use_count() > 1) {
++            LOG_ERROR(HW_Memory, "A page table outlives its session");
++            page_table->Retire();
++        }
++    }
+     if (backing && host_backing == backing.get()) {
+         host_backing = nullptr;
+     }
+@@ -2513,16 +2556,24 @@ void MemorySystem::ArmGpuReferences(bool for_list, bool for_transfer, u64 queued
+         if (impl->late_vblank < entry.next_look) {
+             return;
+         }
+-        entry.next_look = impl->late_vblank + (entry.looks_needed <= 1 ? Impl::FIRST_LOOK_EVERY
+-                                                                       : Impl::LOOK_EVERY);
++        const bool rewritten = impl->IsRewritten(entry);
++        entry.next_look = impl->late_vblank + (rewritten                 ? Impl::REWRITTEN_EVERY
++                                               : entry.looks_needed <= 1 ? Impl::FIRST_LOOK_EVERY
++                                                                         : Impl::LOOK_EVERY);
+         u8& bits = state[entry.page];
+         const u32 read_turn = impl->snapshot_last_read[entry.page].load(std::memory_order_relaxed);
+         if (read_turn != entry.read_turn) {
+             entry.read_turn = read_turn;
+             entry.read_vblank = impl->late_vblank;
+-        } else if ((bits & 2) == 0 && impl->late_vblank - entry.read_vblank > Impl::FORGET_AFTER) {
++        } else if ((bits & 2) == 0 && impl->late_vblank - entry.read_vblank >
++                                             (rewritten ? Impl::REWRITTEN_FORGET_AFTER
++                                                        : Impl::FORGET_AFTER)) {
+             bits &= static_cast<u8>(~(1 | 16 | 32));
+             forgotten.push_back(entry.page);
++            if (Impl::REWRITTEN) {
++                // Learnt anew it is armed, and written again that counts as any other time
++                impl->armed_again_at[entry.page] = impl->late_vblank;
++            }
+             demoted = true;
+             return;
+         }
+diff --git a/src/core/memory.h b/src/core/memory.h
+index c75d7f1e..99e49996 100644
+--- a/src/core/memory.h
++++ b/src/core/memory.h
+@@ -185,18 +185,27 @@ struct PageTable {
+ 
+     void Clear();
+ 
++    /// Lets go of the emulated memory and of nearly all of its own. For a table of a session that
++    /// is over, whatever still refers to it.
++    void Retire();
++
+ private:
++    /// Gives the memory of entries that hold nothing back to the host, see ReleaseZeroPages
++    void ReleaseEmptyEntries();
++
+     template <class Archive>
+     void serialize(Archive& ar, const unsigned int) {
+         ar & pointers.refs;
+         ar & attributes;
+         ar & watchpoint_pages_map;
+-        for (std::size_t i = 0; i < PAGE_TABLE_NUM_ENTRIES; i++) {
+-            pointers.raw[i] = pointers.refs[i].GetPtr();
+-        }
+         if (Archive::is_loading::value) {
++            for (std::size_t i = 0; i < PAGE_TABLE_NUM_ENTRIES; i++) {
++                pointers.raw[i] = pointers.refs[i].GetPtr();
++            }
+             pointers.read_only.clear();
+             pointers.ApplyToView(0, PAGE_TABLE_NUM_ENTRIES);
++            // Every entry was written, the empty ones as well
++            ReleaseEmptyEntries();
+         }
+     }
+     friend class boost::serialization::access;
+diff --git a/src/core/perf_stats.cpp b/src/core/perf_stats.cpp
+index cddfc836..65990c6e 100644
+--- a/src/core/perf_stats.cpp
++++ b/src/core/perf_stats.cpp
+@@ -13,6 +13,7 @@
+ #include <fmt/format.h>
+ #include "common/file_util.h"
+ #include "common/hitch_tracker.h"
++#include "common/peel_runtime.h"
+ #include "common/settings.h"
+ #include "common/trace_markers.h"
+ #include "core/core_timing.h"
+@@ -148,6 +149,7 @@ void PerfStats::EndSystemFrame() {
+     accumulated_frametime += frame_time;
+     last_system_frame_time = frame_time;
+     system_frames += 1;
++    Common::PeelMetrics::Add(Common::PeelMetrics::SystemFrames);
+ 
+     // TODO: Track previous frame times in a less stupid way. -OS
+     previous_previous_frame_length = previous_frame_length;
+@@ -161,6 +163,7 @@ void PerfStats::EndGameFrame() {
+ 
+     game_frames += 1;
+     total_game_frames += 1;
++    Common::PeelMetrics::Add(Common::PeelMetrics::GameFrames);
+     PerfStats::game_frames_updated = true;
+ }
+ 
+diff --git a/src/video_core/gpu.cpp b/src/video_core/gpu.cpp
+index a9d4f609..b7042822 100644
+--- a/src/video_core/gpu.cpp
++++ b/src/video_core/gpu.cpp
+@@ -381,10 +381,23 @@ void GPU::DecoderLoop() {
+     }();
+     u64 vblank_busy_ns = 0;
+     u64 last_vblank_busy_ns = 0;
++    // A game with an image every other VBlank leaves one of two light even where the thread is
++    // busy nearly all of the time. With more than 12 ms of work a VBlank on average (of 8 or so),
++    // only one piece of that work in 8 VBlanks. PEEL_GPU_IDLE_EASY=0: as before.
++    static constexpr u64 EASY_ABOVE_NS = 12'000'000;
++    static constexpr u32 EASY_VBLANKS = 8;
++    static const bool idle_easy = [] {
++        const char* const value = std::getenv("PEEL_GPU_IDLE_EASY");
++        return value == nullptr || value[0] != '0';
++    }();
++    u64 mean_vblank_busy_ns = 0;
++    u32 vblanks_since_idle_work = 0;
+     while (true) {
+         if (gl_host && idle_work_limit_ns != 0 && impl->queued.empty() && !impl->stop_decoder &&
+             impl->rasterizer != nullptr && last_vblank_busy_ns < idle_work_limit_ns &&
+-            vblank_busy_ns < idle_work_limit_ns) {
++            vblank_busy_ns < idle_work_limit_ns &&
++            (!idle_easy || mean_vblank_busy_ns < EASY_ABOVE_NS ||
++             vblanks_since_idle_work >= EASY_VBLANKS)) {
+             lock.unlock();
+             const auto idle_start = std::chrono::steady_clock::now();
+             const bool worked = impl->rasterizer->DoIdleWork(true);
+@@ -395,6 +408,7 @@ void GPU::DecoderLoop() {
+                     std::memory_order_relaxed);
+             }
+             if (worked) {
++                vblanks_since_idle_work = 0;
+                 vblank_busy_ns += static_cast<u64>(
+                     std::chrono::duration_cast<std::chrono::nanoseconds>(
+                         std::chrono::steady_clock::now() - idle_start)
+@@ -553,6 +567,8 @@ void GPU::DecoderLoop() {
+             vblank_busy_ns += busy;
+             if (next.is_present) {
+                 last_vblank_busy_ns = std::exchange(vblank_busy_ns, 0);
++                mean_vblank_busy_ns = (mean_vblank_busy_ns * 7 + last_vblank_busy_ns) / 8;
++                vblanks_since_idle_work++;
+                 if (gl_host && impl->rasterizer != nullptr) {
+                     impl->rasterizer->DoIdleWork(false);
+                 }
+diff --git a/src/video_core/rasterizer_cache/node_pool.h b/src/video_core/rasterizer_cache/node_pool.h
+index 148bb60f..092d8ed5 100644
+--- a/src/video_core/rasterizer_cache/node_pool.h
++++ b/src/video_core/rasterizer_cache/node_pool.h
+@@ -9,12 +9,79 @@
+ 
+ namespace VideoCore {
+ 
++/**
++ * The lists of released nodes (below) of the calling thread. They go back to the heap when the
++ * thread ends: every state load ends the GPU thread and starts another one, and what the old
++ * one kept was lost, small nodes all over the heap that held their pages with them.
++ */
++class NodePoolLists {
++public:
++    struct Node {
++        Node* next;
++    };
++
++    /// Whether the list may be used. Asked when a node is put into an empty list.
++    static bool Keep(Node** list) noexcept {
++        if (closed) {
++            return false; // the thread is ending, this was called by a destructor after ours
++        }
++        NodePoolLists& lists = Get();
++        for (std::size_t i = 0; i < lists.count; i++) {
++            if (lists.lists[i] == list) {
++                return true;
++            }
++        }
++        if (lists.count == MAX_LISTS) {
++            return false;
++        }
++        lists.lists[lists.count++] = list;
++        return true;
++    }
++
++    /// Returns every node the calling thread keeps to the heap
++    static void Drain() noexcept {
++        if (!closed) {
++            Get().Release();
++        }
++    }
++
++private:
++    static constexpr std::size_t MAX_LISTS = 16;
++
++    ~NodePoolLists() {
++        Release();
++        closed = true;
++    }
++
++    void Release() noexcept {
++        for (std::size_t i = 0; i < count; i++) {
++            Node* node = *lists[i];
++            *lists[i] = nullptr;
++            while (node) {
++                Node* const next = node->next;
++                ::operator delete(node);
++                node = next;
++            }
++        }
++    }
++
++    static NodePoolLists& Get() noexcept {
++        static thread_local NodePoolLists lists;
++        return lists;
++    }
++
++    static inline thread_local bool closed = false;
++
++    Node** lists[MAX_LISTS]{};
++    std::size_t count{};
++};
++
+ /**
+  * An allocator for containers that take and give back one node at a time, all day: the
+  * interval sets and maps the rasterizer cache keeps its books in. A node that is given back is
+  * kept in a list of its size, and the next one asked for comes from there; the heap is only
+- * asked when the list is empty. Nothing is ever returned to the heap, the lists hold as many
+- * nodes as were in use at the most.
++ * asked when the list is empty. The lists hold as many nodes as were in use at the most, until
++ * the thread ends (NodePoolLists).
+  *
+  * With the general allocator every row of a texture copy that changes owner was an allocation
+  * and a release (measured in Luigi's Mansion: 3.6% of the emulation thread in those two alone).
+@@ -46,6 +113,10 @@ public:
+         if (count == 1 && Poolable()) {
+             Node* const node = reinterpret_cast<Node*>(pointer);
+             Node*& free_list = FreeList();
++            if (!free_list && !NodePoolLists::Keep(&free_list)) [[unlikely]] {
++                ::operator delete(pointer);
++                return;
++            }
+             node->next = free_list;
+             free_list = node;
+             return;
+@@ -63,9 +134,7 @@ public:
+     }
+ 
+ private:
+-    struct Node {
+-        Node* next;
+-    };
++    using Node = NodePoolLists::Node;
+ 
+     /// A released node holds the link to the next one, and comes from operator new, which
+     /// aligns for the fundamental types and no more
+diff --git a/src/video_core/rasterizer_cache/rasterizer_cache.h b/src/video_core/rasterizer_cache/rasterizer_cache.h
+index 98ecbc11..90929d56 100644
+--- a/src/video_core/rasterizer_cache/rasterizer_cache.h
++++ b/src/video_core/rasterizer_cache/rasterizer_cache.h
+@@ -2508,7 +2508,29 @@ void RasterizerCache<T>::ClearAll(bool flush) {
+         std::fill(fastneg_bits.begin(), fastneg_bits.end(), u64{0});
+         fastneg_stale = false;
+     }
++    // The surfaces go with their pages. Left in slot_surfaces they could never be found again,
++    // nor freed, and a save state would keep a copy of every texture and target in memory.
++    std::vector<SurfaceId> fills;
++    for (auto& [page, surfaces] : page_table) {
++        for (const SurfaceId surface_id : surfaces) {
++            Surface& surface = slot_surfaces[surface_id];
++            if (False(surface.flags & SurfaceFlagBits::Registered)) {
++                continue; // Listed on an earlier page too
++            }
++            surface.flags &= ~SurfaceFlagBits::Registered;
++            if (surface.type == SurfaceType::Fill) {
++                fills.push_back(surface_id); // Has no texture, so nothing waits for it
++                continue;
++            }
++            runtime.NoteSurfaceRemoved(surface);
++            RemoveTextureCubeFace(surface_id);
++            Sentence(surface_id);
++        }
++    }
+     page_table.clear();
++    for (const SurfaceId surface_id : fills) {
++        slot_surfaces.erase(surface_id);
++    }
+ }
+ 
+ template <class T>
+diff --git a/src/video_core/renderer_opengl/gl_peel_switches.h b/src/video_core/renderer_opengl/gl_peel_switches.h
+index f2a511c0..2a562b7a 100644
+--- a/src/video_core/renderer_opengl/gl_peel_switches.h
++++ b/src/video_core/renderer_opengl/gl_peel_switches.h
+@@ -58,7 +58,9 @@ inline int FsUniformDelta() {
+ /// 2: as 1, with read-back checks of the programs' uniforms and a scan of each new FS source.
+ /// Takes precedence over PEEL_GL_FS_UNIFORM_DELTA.
+ inline int FsUniformRead() {
+-    static const int mode = ModeOf("PEEL_GL_FS_UNIFORM_READ");
++    // (On unless set to 0: the same pictures, 2% less CPU time, nothing found by mode 2)
++    static const int mode =
++        std::getenv("PEEL_GL_FS_UNIFORM_READ") ? ModeOf("PEEL_GL_FS_UNIFORM_READ") : 1;
+     return mode;
+ }
+ 
+diff --git a/src/video_core/renderer_opengl/gl_rasterizer.cpp b/src/video_core/renderer_opengl/gl_rasterizer.cpp
+index c8679655..355552bb 100644
+--- a/src/video_core/renderer_opengl/gl_rasterizer.cpp
++++ b/src/video_core/renderer_opengl/gl_rasterizer.cpp
+@@ -2726,6 +2726,16 @@ void RasterizerOpenGL::SyncAndUploadLUTsLF() {
+         for (u32 i = 0; i < source_lut.size(); i++) {
+             new_data[i] = {source_lut[i].ToFloat(), source_lut[i].DiffToFloat()};
+         }
++        constexpr u32 spot_base = static_cast<u32>(Pica::LightingRegs::LightingSampler::SpotlightAttenuation);
++        if (index >= spot_base && index < spot_base + 8) {
++            std::size_t first = 0;
++            while (first < source_lut.size() && source_lut[first].ToFloat() == 0.f &&
++                   source_lut[first].DiffToFloat() == 0.f) {
++                ++first;
++            }
++            fs_data.light_src[index - spot_base].spot_zero_below =
++                static_cast<float>(first) / source_lut.size();
++        }
+         constexpr u32 distance_base = static_cast<u32>(Pica::LightingRegs::LightingSampler::DistanceAttenuation);
+         if (index >= distance_base) {
+             // At coordinate 1 the shader samples bin 255 with interpolation delta 1.
+diff --git a/src/video_core/renderer_opengl/gl_shader_manager.cpp b/src/video_core/renderer_opengl/gl_shader_manager.cpp
+index bb80dd1a..03d03265 100644
+--- a/src/video_core/renderer_opengl/gl_shader_manager.cpp
++++ b/src/video_core/renderer_opengl/gl_shader_manager.cpp
+@@ -32,6 +32,7 @@
+ #include "common/file_util.h"
+ #include "common/common_paths.h"
+ #include "common/hash.h"
++#include "common/peel_runtime.h"
+ #include "common/zstd_compression.h"
+ #include "common/settings.h"
+ #include "core/frontend/emu_window.h"
+@@ -55,6 +56,8 @@ using Pica::Shader::FSConfig;
+ 
+ namespace OpenGL {
+ 
++namespace PeelMetrics = Common::PeelMetrics;
++
+ static bool host_depth_and_scissor = false;
+ /// AZAHAR_GL_HALF_COMBINERS=1, see Pica::Shader::Profile::gl_half_combiners
+ static const bool half_combiners = [] {
+@@ -140,6 +143,16 @@ static bool UseLightBounds(const Driver& driver) {
+     return enabled && driver.IsOpenGLES();
+ }
+ 
++// PEEL_GL_SPOT_BOUNDS=0: lights are not passed over outside of their spot cone. The pictures are
++// the same, the shaders are not: a disk cache file of its own.
++static bool UseSpotBounds(const Driver& driver) {
++    static const bool enabled = [] {
++        const char* value = std::getenv("PEEL_GL_SPOT_BOUNDS");
++        return !value || std::strcmp(value, "0") != 0;
++    }();
++    return enabled && UseLightBounds(driver);
++}
++
+ static bool FoldBlackTev(const Driver& driver) {
+     static const bool enabled = [] {
+         const char* value = std::getenv("PEEL_GL_FOLD_BLACK_TEV");
+@@ -208,7 +221,9 @@ static bool StraightJumps() {
+ static std::string DiskCacheFileSuffix(const Driver& driver) {
+     return fmt::format("{}{}{}{}{}{}{}{}{}", host_depth_and_scissor ? "-hostdepth" : "",
+                        half_combiners && driver.IsOpenGLES() ? "-half" : "",
+-                       InlineBranches() ? "-inline" : "", UseLightBounds(driver) ? "-lightbounds" : "",
++                       InlineBranches() ? "-inline" : "", UseSpotBounds(driver)    ? "-lightbounds2"
++                       : UseLightBounds(driver) ? "-lightbounds"
++                                                : "",
+                        FoldBlackTev(driver) ? "-blacktev" : "",
+                        DirectFSUniforms(driver) ? "-directfs3" : "",
+                        TevReroundSkip(driver) ? "-reround" : "",
+@@ -1045,6 +1060,7 @@ public:
+             .has_gl_nv_fragment_shader_barycentric = false,
+             .gl_half_combiners = gl_half_combiners,
+             .gl_light_bounds = UseLightBounds(driver),
++            .gl_spot_bounds = UseSpotBounds(driver),
+             .gl_direct_fs_uniforms = DirectFSUniforms(driver),
+             .gl_tev_reround_skip = TevReroundSkip(driver),
+             .is_vulkan = false,
+@@ -1861,6 +1877,7 @@ public:
+             programs_eased++;
+         }
+         program_deleted += static_cast<u32>(count);
++        PeelMetrics::Add(PeelMetrics::ProgramsEvicted, count);
+     }
+ 
+     void DeleteUnusedPrograms(bool short_of_memory) {
+@@ -1914,6 +1931,7 @@ public:
+             programs_live--;
+         }
+         program_deleted += static_cast<u32>(count);
++        PeelMetrics::Add(PeelMetrics::ProgramsEvicted, count);
+     }
+ 
+ 
+@@ -2175,6 +2193,7 @@ public:
+         program_erase_epoch++;
+         programs_live--;
+         shared_retired++;
++        PeelMetrics::Add(PeelMetrics::ProgramsEvicted);
+     }
+     u64 shared_retired = 0;
+     u64 own_queued = 0;
+@@ -2265,6 +2284,7 @@ public:
+         }
+         if (missing() != 0) {
+             general_waits++;
++            PeelMetrics::Add(PeelMetrics::ShaderGeneralWaits);
+             // (The fragment shader first: it takes the longest)
+             async_compiler->Prioritize(vs);
+             async_compiler->Prioritize(fs);
+@@ -2314,6 +2334,7 @@ public:
+             }
+         }
+         general_draws++;
++        PeelMetrics::Add(PeelMetrics::ShaderGeneralDraws);
+         stage_used[vs] = frame_count;
+         const GLuint handle = fs_program->second.handle;
+         if (const u32 deletions = OGLProgram::Deletions(); deletions != general_deletions) {
+@@ -2434,6 +2455,7 @@ public:
+                 stage_programs.insert_or_assign(unique_identifier, std::move(program));
+                 stage_used[unique_identifier] = frame_count;
+                 async_made++;
++                PeelMetrics::Add(PeelMetrics::ProgramsMade);
+                 continue;
+             }
+             disk_cache.SaveDumpBinaryToFile(unique_identifier, result.binary_format, result.binary,
+@@ -2441,6 +2463,7 @@ public:
+             KeepProgram(unique_identifier, std::move(program), result.binary_format,
+                         std::move(result.binary));
+             async_made++;
++            PeelMetrics::Add(PeelMetrics::ProgramsMade);
+             RetireShared(unique_identifier);
+         }
+         last_taken = std::chrono::steady_clock::now();
+@@ -2540,6 +2563,7 @@ public:
+             return;
+         }
+         ahead_queued++;
++        PeelMetrics::Add(PeelMetrics::ShaderAheadQueued);
+         QueuePair(wanted, shared != nullptr ? *shared : async_current_fs, accurate_mul);
+     }
+ 
+@@ -2613,6 +2637,7 @@ public:
+                 handle = FindProgram(other.owner);
+                 if (handle != 0) {
+                     shared_draws++;
++                    PeelMetrics::Add(PeelMetrics::ShaderSharedDraws);
+                     state.draw.shader_program = handle;
+                     state.draw.program_pipeline = 0;
+                     const u64 own = identity.source;
+@@ -2647,7 +2672,8 @@ public:
+                 QueuePair(unique_identifier, shared != nullptr ? *shared : async_current_fs,
+                           accurate_mul);
+             }
+-            const bool timed = PeelGL::Metrics() && async_mode >= 2;
++            // (Only a draw without its program gets here)
++            const bool timed = async_mode >= 2;
+             const auto start = timed ? std::chrono::steady_clock::now()
+                                      : std::chrono::steady_clock::time_point{};
+             bool general_used = false;
+@@ -2682,7 +2708,11 @@ public:
+                 worst_us = std::max(worst_us, us);
+                 long_waits += us >= 16667;
+                 frame_waited_us += us;
+-                if (us >= 16667) {
++                PeelMetrics::Add(PeelMetrics::ShaderWaits, !general_used || us >= 1000);
++                PeelMetrics::Add(PeelMetrics::ShaderBlockedUs, us);
++                PeelMetrics::Max(PeelMetrics::ShaderWorstUs, us);
++                PeelMetrics::Add(PeelMetrics::ShaderLongWaits, us >= 16667);
++                if (us >= 16667 && PeelGL::Metrics()) {
+                     LOG_INFO(Render_OpenGL,
+                              "Waited {} ms for {:016x}: stand-in {}, used {}, unforeseen {}, pending {}",
+                              us / 1000, unique_identifier, GeneralOfCurrent() != nullptr,
+@@ -2698,6 +2728,7 @@ public:
+             if (handle == 0) {
+                 async_draws_left_out++;
+                 ++skipped_total;
++                PeelMetrics::Add(PeelMetrics::ShaderSkipped);
+                 return false;
+             }
+         }
+@@ -3300,6 +3331,8 @@ bool ShaderProgramManager::SkipsDrawsWhenBusy() const {
+ }
+ 
+ void ShaderProgramManager::BeginFrame() {
++    PeelMetrics::Set(PeelMetrics::ProgramsLive, impl->programs_live);
++    PeelMetrics::Set(PeelMetrics::AsyncMode, static_cast<u64>(impl->async_mode));
+     // (Whether or not anything is measured)
+     if (impl->async_mode != 0) {
+         const auto now = std::chrono::steady_clock::now();
+diff --git a/src/video_core/renderer_opengl/renderer_opengl.cpp b/src/video_core/renderer_opengl/renderer_opengl.cpp
+index 559ac25f..a360ae33 100644
+--- a/src/video_core/renderer_opengl/renderer_opengl.cpp
++++ b/src/video_core/renderer_opengl/renderer_opengl.cpp
+@@ -7,6 +7,7 @@
+ 
+ #include "common/logging/log.h"
+ #include "common/microprofile.h"
++#include "common/peel_runtime.h"
+ #include "common/settings.h"
+ #include "core/core.h"
+ #include "core/frontend/emu_window.h"
+@@ -184,6 +185,7 @@ RendererOpenGL::RendererOpenGL(Core::System& system, Pica::PicaCore& pica_,
+     }
+     frame_dumper.mailbox = std::make_unique<OGLVideoDumpingMailbox>();
+     InitOpenGLObjects();
++    Common::PeelMetrics::Add(Common::PeelMetrics::Renderers);
+ }
+ 
+ RendererOpenGL::~RendererOpenGL() {
+@@ -360,6 +362,8 @@ void RendererOpenGL::ComposeFrame(u64 vblank) {
+         bottom_checks += eligible;
+         bottom_hits += reuse;
+     }
++    Common::PeelMetrics::Add(Common::PeelMetrics::BottomChecks, eligible);
++    Common::PeelMetrics::Add(Common::PeelMetrics::BottomReused, reuse);
+     if (!reuse) glClear(GL_COLOR_BUFFER_BIT);
+     DrawScreens(layout, false, reuse);
+     const s64 tl_sync_start = VideoCore::Timeline::Enabled() ? VideoCore::Timeline::Now() : 0;
+diff --git a/src/video_core/shader/generator/glsl_fs_shader_gen.cpp b/src/video_core/shader/generator/glsl_fs_shader_gen.cpp
+index 786f85d6..ae3105b8 100644
+--- a/src/video_core/shader/generator/glsl_fs_shader_gen.cpp
++++ b/src/video_core/shader/generator/glsl_fs_shader_gen.cpp
+@@ -142,6 +142,7 @@ struct LightSrc {
+     vec3 specular_1;
+     vec3 diffuse;
+     vec3 ambient;
++    float spot_zero_below;
+     vec3 position;
+     float position_length;
+     vec3 spot_direction;
+@@ -234,6 +235,12 @@ for (int slot = 0; slot < PG_LIGHT_COUNT; slot++) {
+         attenuation = LookupLightingLUTUnsigned(16 + num, dist_coord);
+     }
+     spot_dir = PeelLight(num).spot_direction;
++#ifdef PEEL_SPOT_BOUNDS
++    if ((bits & 0x40u) != 0u && !fresnel && (PG_FLAGS & 0x40000u) != 0u && (PG_LUT(2).x & 0x1Eu) == 0x12u) {
++        float spot_coord = dot(light_vector, spot_dir);
++        if ((two_sided_input ? abs(spot_coord) : max(spot_coord, 0.0)) < PeelLight(num).spot_zero_below) continue;
++    }
++#endif
+     half_vector = normalize(view) + light_vector;
+     float ln = dot(light_vector, normal);
+     dot_product = (bits & 0x10u) != 0u ? abs(ln) : max(ln, 0.0);
+@@ -1036,6 +1043,9 @@ void FragmentModule::WriteLighting() {
+     };
+ 
+     if (general) {
++        if (profile.gl_spot_bounds) {
++            out += "\n#define PEEL_SPOT_BOUNDS\n";
++        }
+         out += GeneralLights;
+         if (lighting.enable_shadow) {
+             out += "if ((PG_FLAGS & 64u) != 0u) diffuse_sum.a *= shadow.a;\n"
+@@ -1083,6 +1093,20 @@ void FragmentModule::WriteLighting() {
+                                "{0}.dist_atten_bias, 0.0, 1.0);\n"
+                                "if (!(dist_coord >= {0}.dist_zero_from)) {{\n", light_src);
+         }
++        // The same for a spot table that starts with zeroes: outside of its cone the light adds
++        // nothing. Cones are narrow, most of the lights of a room miss most of its pixels.
++        const bool spot_bounded =
++            profile.gl_light_bounds && profile.gl_spot_bounds && !fresnel_alpha &&
++            light_config.spot_atten_enable && lighting.lut_sp.abs_input &&
++            lighting.lut_sp.type == LightingRegs::LightingLutInput::SP &&
++            LightingRegs::IsLightingSamplerSupported(
++                lighting.config, LightingRegs::LightingSampler::SpotlightAttenuation);
++        if (spot_bounded) {
++            const bool two_sided = lighting.lights[light_config.num].two_sided_diffuse;
++            out += fmt::format("{{ float spot_coord = {1}(dot(light_vector, {0}.spot_direction){2});\n"
++                               "if (!(spot_coord < {0}.spot_zero_below)) {{\n",
++                               light_src, two_sided ? "abs" : "max", two_sided ? "" : ", 0.0");
++        }
+         out += fmt::format("spot_dir = {}.spot_direction;\n", light_src);
+         out += "half_vector = normalize(view) + light_vector;\n";
+ 
+@@ -1111,9 +1135,12 @@ void FragmentModule::WriteLighting() {
+         if (light_used && light_config.spot_atten_enable &&
+             LightingRegs::IsLightingSamplerSupported(
+                 lighting.config, LightingRegs::LightingSampler::SpotlightAttenuation)) {
++            const auto sampler = LightingRegs::SpotlightAttenuationSampler(light_config.num);
+             const std::string value =
+-                get_lut_value(LightingRegs::SpotlightAttenuationSampler(light_config.num),
+-                              light_config.num, lighting.lut_sp.type, lighting.lut_sp.abs_input);
++                spot_bounded ? fmt::format("LookupLightingLUTUnsigned({}, spot_coord)",
++                                           static_cast<u32>(sampler))
++                             : get_lut_value(sampler, light_config.num, lighting.lut_sp.type,
++                                             lighting.lut_sp.abs_input);
+             spot_atten = fmt::format("({:#} * {})", lighting.lut_sp.GetScale(), value);
+         }
+ 
+@@ -1258,6 +1285,9 @@ void FragmentModule::WriteLighting() {
+             out += fmt::format("specular_sum.rgb += {} * (clamp_highlights * {} * {}){};\n", term,
+                                dist_atten, spot_atten, shadow_secondary);
+         }
++        if (spot_bounded) {
++            out += "} }\n";
++        }
+         if (bounded) {
+             out += "} }\n";
+         }
+@@ -1863,6 +1893,7 @@ static std::string DirectFSUniformBlock() {
+     result += light_value(offsetof(LightSrc, specular_1), 3) + ",";
+     result += light_value(offsetof(LightSrc, diffuse), 3) + ",";
+     result += light_value(offsetof(LightSrc, ambient), 3) + ",";
++    result += light_value(offsetof(LightSrc, spot_zero_below), 1) + ",";
+     result += light_value(offsetof(LightSrc, position), 3) + ",";
+     result += light_value(offsetof(LightSrc, position_length), 1) + ",";
+     result += light_value(offsetof(LightSrc, spot_direction), 3) + ",";
+diff --git a/src/video_core/shader/generator/profile.h b/src/video_core/shader/generator/profile.h
+index bbfdf6a5..eb1ac946 100644
+--- a/src/video_core/shader/generator/profile.h
++++ b/src/video_core/shader/generator/profile.h
+@@ -46,6 +46,8 @@ struct Profile {
+     /// lighting keep high precision.
+     u8 gl_half_combiners{};
+     u8 gl_light_bounds{};
++    /// With gl_light_bounds: a light is passed over where its spot table is zero as well
++    u8 gl_spot_bounds{};
+     u8 gl_direct_fs_uniforms{};
+     /// GLSL (full precision combiners only): skip a rounding to 1/255 where the configuration
+     /// already makes the value a rounded one (PEEL_GL_FS_CONFIG_HOIST=1). Same results.
+diff --git a/src/video_core/shader/generator/shader_uniforms.h b/src/video_core/shader/generator/shader_uniforms.h
+index feafdd0a..cd639da4 100644
+--- a/src/video_core/shader/generator/shader_uniforms.h
++++ b/src/video_core/shader/generator/shader_uniforms.h
+@@ -19,6 +19,9 @@ struct LightSrc {
+     alignas(16) Common::Vec3f specular_1;
+     alignas(16) Common::Vec3f diffuse;
+     alignas(16) Common::Vec3f ambient;
++    /// Below this cosine the spot table of the light (read unsigned) is zero, 0 if it starts
++    /// with something else.
++    f32 spot_zero_below;
+     /// Where the light is. For a directional light: the direction to it, of length one, with
+     /// the length it had in position_length (the same for every fragment, so it is worked
+     /// out when the light is set, not by the shader).

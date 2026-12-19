@@ -60,6 +60,7 @@
       <mousebind button="Left" action="Press">
         <action name="If">
           <query identifier="batocera-backglass-window" />
+          <query identifier="peel3ds-bottom" />
           <else>
             <action name="Focus" />
             <action name="Raise" />

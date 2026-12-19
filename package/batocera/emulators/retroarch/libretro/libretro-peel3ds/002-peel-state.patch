@@ -1,0 +1,405 @@
+Peel-3DS save states: the streaming state format on the Azahar RF serialization hooks.
+
+From https://github.com/ievy3/Peel-3DS/blob/0dc0967/test-device/state
+GPL-3.0-or-later, as the core. The Peel-3DS repository is offline since December 2026.
+
+diff --git a/src/citra_libretro/CMakeLists.txt b/src/citra_libretro/CMakeLists.txt
+index 1db506ac..83b20da5 100644
+--- a/src/citra_libretro/CMakeLists.txt
++++ b/src/citra_libretro/CMakeLists.txt
+@@ -105,3 +105,5 @@ else()
+ endif()
+ 
+ add_custom_target(azahar_libretro DEPENDS citra_libretro)
++
++target_include_directories(citra_libretro PRIVATE "${PROJECT_SOURCE_DIR}/externals/zstd/lib")
+diff --git a/src/citra_libretro/citra_libretro.cpp b/src/citra_libretro/citra_libretro.cpp
+index 68297cc6..a0417541 100644
+--- a/src/citra_libretro/citra_libretro.cpp
++++ b/src/citra_libretro/citra_libretro.cpp
+@@ -874,3 +874,5 @@ size_t retro_get_memory_size(unsigned id) {
+ void retro_cheat_reset() {}
+ 
+ void retro_cheat_set(unsigned index, bool enabled, const char* code) {}
++
++#include "peel_state_core.inc"
+diff --git a/src/citra_libretro/peel_state_core.inc b/src/citra_libretro/peel_state_core.inc
+new file mode 100644
+index 00000000..b9b90a99
+--- /dev/null
++++ b/src/citra_libretro/peel_state_core.inc
+@@ -0,0 +1,29 @@
++// Included at the end of r24u's citra_libretro.cpp. Only called between retro_run calls.
++#include "common/archives.h"
++#include "peel_state_stream.h"
++
++extern "C" int peel_state_v1(const char* dir, const char* rom, int load) noexcept {
++    auto& system = Core::System::GetInstance();
++    if (!dir || !rom || !system.IsPoweredOn() || !system.KernelRunning() ||
++        !emu_instance || !emu_instance->game_loaded) return PeelState::Busy;
++    try {
++        if (!system.GetAppLoader().SupportsSaveStates()) return PeelState::Unsupported;
++        if (!DrainAsyncOperations(system)) return PeelState::Busy;
++        return PeelState::transfer(dir, rom, load != 0,
++            [&](std::ostream& out) {
++                oarchive archive(out);
++                archive & system;
++            },
++            [&](std::istream& in) {
++                iarchive archive(in);
++                archive & system;
++                emu_instance->emu_window->UpdateLayout();
++                emu_instance->first_run_loop = true;
++            });
++    } catch (const std::exception& e) {
++        LOG_ERROR(Frontend, "Peel state failed: {}", e.what());
++        return load ? PeelState::Invalid : PeelState::WriteFailed;
++    } catch (...) {
++        return load ? PeelState::Invalid : PeelState::WriteFailed;
++    }
++}
+diff --git a/src/citra_libretro/peel_state_stream.h b/src/citra_libretro/peel_state_stream.h
+new file mode 100644
+index 00000000..0b5c58d9
+--- /dev/null
++++ b/src/citra_libretro/peel_state_stream.h
+@@ -0,0 +1,204 @@
++// Peel 3DS experimental r24u state format. Local, trusted states only.
++// 128 KiB independent Zstd frames. The bulk of FCRAM never enters a string/vector.
++#pragma once
++#include <algorithm>
++#include <array>
++#include <cstdint>
++#include <cstdio>
++#include <cstring>
++#include <fcntl.h>
++#include <istream>
++#include <memory>
++#include <ostream>
++#include <streambuf>
++#include <string>
++#include <sys/stat.h>
++#include <unistd.h>
++#include <xxhash.h>
++#include <zstd.h>
++
++namespace PeelState {
++enum Result { Ok, Missing, Invalid, Busy, WriteFailed, RestoreFailed, Unsupported };
++constexpr size_t Block = 128 * 1024;
++constexpr uint64_t Limit = 512ULL * 1024 * 1024;
++constexpr uint64_t Version = 0x50534C5200240001ULL; // bump for incompatible core changes
++struct Header {
++    uint64_t version, game, length, digest;
++};
++static_assert(sizeof(Header) == 32);
++
++struct File {
++    int fd = -1;
++    explicit File(int f) : fd(f) {}
++    File(const File&) = delete;
++    ~File() { if (fd >= 0) close(fd); }
++    bool read_all(void* data, size_t size) {
++        char* p = static_cast<char*>(data);
++        while (size) {
++            ssize_t n = read(fd, p, size);
++            if (n < 0 && errno == EINTR) continue;
++            if (n <= 0) return false;
++            size -= n;
++            p += n;
++        }
++        return true;
++    }
++    bool write_all(const void* data, size_t size) {
++        auto p = static_cast<const char*>(data);
++        while (size) {
++            ssize_t n = write(fd, p, size);
++            if (n < 0 && errno == EINTR) continue;
++            if (n <= 0) return false;
++            size -= n;
++            p += n;
++        }
++        return true;
++    }
++};
++
++// Keep homebrew with identical title IDs separate. Also detect replacement of a
++// ROM at the same path without hashing gigabytes on each pause.
++inline bool identify(const char* path, uint64_t& id) {
++    File rom(open(path, O_RDONLY | O_CLOEXEC));
++    struct stat st{};
++    if (rom.fd < 0 || fstat(rom.fd, &st) || !S_ISREG(st.st_mode) || st.st_size <= 0) return false;
++    id = XXH64(path, strlen(path), st.st_size);
++    std::array<char, 16384> sample;
++    const auto size = std::min<size_t>(st.st_size, sample.size());
++    for (off_t pos : {off_t(0), (st.st_size - off_t(size)) / 2, st.st_size - off_t(size)}) {
++        if (lseek(rom.fd, pos, SEEK_SET) < 0 || !rom.read_all(sample.data(), size)) return false;
++        id = XXH64(sample.data(), size, id);
++    }
++    return true;
++}
++
++struct Blocks {
++    std::array<char, Block> plain;
++    std::array<char, ZSTD_COMPRESSBOUND(Block)> packed;
++};
++
++class Writer final : public std::streambuf {
++    File& file;
++    std::unique_ptr<Blocks> blocks{new Blocks};
++    std::unique_ptr<ZSTD_CCtx, decltype(&ZSTD_freeCCtx)> ctx{ZSTD_createCCtx(), ZSTD_freeCCtx};
++    Header h;
++    bool failed = false;
++    void put_block() {
++        const size_t count = pptr() - pbase();
++        setp(blocks->plain.data(), blocks->plain.data() + Block);
++        if (!count || failed) return;
++        if (count > Limit - h.length) { failed = true; return; }
++        const size_t n = ZSTD_compressCCtx(ctx.get(), blocks->packed.data(), blocks->packed.size(),
++                                          blocks->plain.data(), count, 1);
++        if (ZSTD_isError(n)) { failed = true; return; }
++        const uint32_t stored = n;
++        failed = !file.write_all(&stored, sizeof stored) || !file.write_all(blocks->packed.data(), n);
++        h.digest = XXH64(blocks->plain.data(), count, h.digest);
++        h.length += count;
++    }
++    int_type overflow(int_type c) override {
++        put_block();
++        // Finish the core's save traversal even on ENOSPC, so it exits SAVING normally.
++        if (!traits_type::eq_int_type(c, traits_type::eof())) sputc(traits_type::to_char_type(c));
++        return traits_type::not_eof(c);
++    }
++public:
++    Writer(File& f, uint64_t id) : file(f), h{Version, id, 0, id ^ Version} {
++        setp(blocks->plain.data(), blocks->plain.data() + Block);
++    }
++    bool begin() { return ctx && file.write_all(&h, sizeof h); }
++    bool finish() {
++        put_block();
++        return !failed && h.length && lseek(file.fd, 0, SEEK_SET) == 0 && file.write_all(&h, sizeof h);
++    }
++};
++
++class Reader final : public std::streambuf {
++    File& file;
++    std::unique_ptr<Blocks> blocks{new Blocks};
++    std::unique_ptr<ZSTD_DCtx, decltype(&ZSTD_freeDCtx)> ctx{ZSTD_createDCtx(), ZSTD_freeDCtx};
++    Header h{};
++    uint64_t remaining = 0, digest = 0;
++    int_type underflow() override {
++        if (!remaining) return traits_type::eof();
++        uint32_t size;
++        if (!file.read_all(&size, sizeof size) || size == 0 || size > blocks->packed.size() ||
++            !file.read_all(blocks->packed.data(), size)) return traits_type::eof();
++        const size_t wanted = std::min<uint64_t>(remaining, Block);
++        char* data = blocks->plain.data();
++        if (ZSTD_decompressDCtx(ctx.get(), data, wanted, blocks->packed.data(), size) != wanted)
++            return traits_type::eof();
++        remaining -= wanted;
++        digest = XXH64(data, wanted, digest);
++        setg(data, data, data + wanted);
++        return traits_type::to_int_type(*data);
++    }
++public:
++    explicit Reader(File& f) : file(f) {}
++    bool complete() const { return !remaining && gptr() == egptr() && h.digest == digest; }
++    bool restart() {
++        remaining = h.length;
++        digest = h.game ^ Version;
++        setg(nullptr, nullptr, nullptr);
++        return lseek(file.fd, sizeof h, SEEK_SET) == sizeof h;
++    }
++    bool verify(uint64_t id) {
++        if (!ctx || !file.read_all(&h, sizeof h) || h.version != Version || h.game != id ||
++            !h.length || h.length > Limit || !restart()) return false;
++        while (remaining) {
++            if (underflow() == traits_type::eof()) return false;
++            gbump(int(egptr() - gptr()));
++        }
++        char extra;
++        return complete() && read(file.fd, &extra, 1) == 0 && restart();
++    }
++};
++
++struct Pending {
++    std::string path;
++    ~Pending() { if (!path.empty()) unlink(path.c_str()); }
++};
++
++template<class Save, class Load>
++Result transfer(const char* dir, const char* rom, bool load, Save save, Load restore) {
++    uint64_t id;
++    if (!identify(rom, id)) return Unsupported;
++    char basename[48];
++    snprintf(basename, sizeof basename, "/%016llx.ps1", (unsigned long long)id);
++    const std::string path = std::string(dir) + basename;
++    if (load) {
++        File input(open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
++        if (input.fd < 0) return errno == ENOENT ? Missing : Invalid;
++        struct stat st{};
++        if (fstat(input.fd, &st) || !S_ISREG(st.st_mode)) return Invalid;
++        Reader reader(input);
++        if (!reader.verify(id)) return Invalid;
++        std::istream stream(&reader);
++        // The archive can destroy the running system before decoding all fields.
++        // Once restoration starts, any error must return to the launcher.
++        try {
++            restore(stream);
++            return stream.good() && reader.complete() ? Ok : RestoreFailed;
++        } catch (...) { return RestoreFailed; }
++    }
++    if (mkdir(dir, 0755) && errno != EEXIST) return WriteFailed;
++    Pending tmp{path + ".tmp.XXXXXX"};
++    File output(mkstemp(tmp.path.data()));
++    if (output.fd < 0) { tmp.path.clear(); return WriteFailed; }
++    {
++        Writer writer(output, id);
++        if (!writer.begin()) return WriteFailed;
++        std::ostream stream(&writer);
++        save(stream);
++        if (!stream.good() || !writer.finish()) return WriteFailed;
++    }
++    if (fsync(output.fd)) return WriteFailed;
++    const int rc = close(output.fd);
++    output.fd = -1;
++    if (rc || rename(tmp.path.c_str(), path.c_str())) return WriteFailed;
++    tmp.path.clear();
++    File parent(open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC));
++    if (parent.fd >= 0) fsync(parent.fd);
++    return Ok;
++}
++} // namespace PeelState
+diff --git a/src/common/memory_view.cpp b/src/common/memory_view.cpp
+index ed0e433b..e7ddba8c 100644
+--- a/src/common/memory_view.cpp
++++ b/src/common/memory_view.cpp
+@@ -29,9 +29,20 @@ SharedBacking::SharedBacking(std::size_t size_) {
+         size_ % EMULATED_PAGE_SIZE != 0) {
+         return;
+     }
+-    // Shared, so that it can be mapped a second time, and of nothing that has a descriptor
+-    void* const memory =
+-        mmap(nullptr, size_, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
++    // Reading an untouched MAP_SHARED page through the mapping allocates RAM.
++    // Keep the sparse shmem descriptor so a state can pread holes as zeroes.
++    void* memory = MAP_FAILED;
++    state_fd = memfd_create("peel-ram", MFD_CLOEXEC);
++    if (state_fd >= 0) {
++        if (ftruncate(state_fd, size_) == 0)
++            memory = mmap(nullptr, size_, PROT_READ | PROT_WRITE, MAP_SHARED, state_fd, 0);
++        if (memory == MAP_FAILED) {
++            close(state_fd);
++            state_fd = -1;
++        }
++    }
++    if (memory == MAP_FAILED)
++        memory = mmap(nullptr, size_, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+     if (memory == MAP_FAILED) {
+         return;
+     }
+@@ -43,6 +54,7 @@ SharedBacking::~SharedBacking() {
+     if (base != nullptr) {
+         munmap(base, size);
+     }
++    if (state_fd >= 0) close(state_fd);
+ }
+ 
+ void SharedBacking::Zero(u8* pointer, std::size_t length, bool only_whole_pages) const {
+diff --git a/src/common/memory_view.h b/src/common/memory_view.h
+index e98227ac..79f04112 100644
+--- a/src/common/memory_view.h
++++ b/src/common/memory_view.h
+@@ -59,6 +59,10 @@ private:
+ 
+     u8* base = nullptr;
+     std::size_t size = 0;
++    int state_fd = -1;
++
++public:
++    int StateFd() const { return state_fd; }
+ };
+ 
+ /**
+diff --git a/src/core/hle/kernel/process.cpp b/src/core/hle/kernel/process.cpp
+index 987327c7..75ab4a4a 100644
+--- a/src/core/hle/kernel/process.cpp
++++ b/src/core/hle/kernel/process.cpp
+@@ -105,6 +105,11 @@ SERIALIZE_IMPL(CodeSet::Segment)
+ std::shared_ptr<Process> KernelSystem::CreateProcess(std::shared_ptr<CodeSet> code_set) {
+     auto process{std::make_shared<Process>(*this)};
+ 
++    // A fresh process still needs a table if a service starts it during restore.
++    if (!process->vm_manager.page_table) {
++        process->vm_manager.Reset();
++        memory.RegisterPageTable(process->vm_manager.page_table);
++    }
+     process->codeset = std::move(code_set);
+     process->flags.raw = 0;
+     process->flags.memory_region.Assign(MemoryRegion::APPLICATION);
+@@ -687,7 +692,7 @@ void Process::FreeAllMemory() {
+ 
+ Kernel::Process::Process(KernelSystem& kernel)
+     : Object(kernel), handle_table(kernel), vm_manager(kernel.memory, *this), kernel(kernel) {
+-    kernel.memory.RegisterPageTable(vm_manager.page_table);
++    if (vm_manager.page_table) kernel.memory.RegisterPageTable(vm_manager.page_table);
+ }
+ Kernel::Process::~Process() {
+     LOG_INFO(Kernel, "Cleaning up process {}", process_id);
+diff --git a/src/core/hle/kernel/vm_manager.cpp b/src/core/hle/kernel/vm_manager.cpp
+index b3306a42..79362fbf 100644
+--- a/src/core/hle/kernel/vm_manager.cpp
++++ b/src/core/hle/kernel/vm_manager.cpp
+@@ -54,14 +54,18 @@ void VirtualMemoryArea::serialize(Archive& ar, const unsigned int) {
+ SERIALIZE_IMPL(VirtualMemoryArea)
+ 
+ VMManager::VMManager(Memory::MemorySystem& memory, Kernel::Process& proc)
+-    : page_table(std::make_shared<Memory::PageTable>()), memory(memory), process(proc) {
+-    Reset();
++    : memory(memory), process(proc) {
++    // A restored process receives the page table already in MemorySystem's archive.
++    // Allocating another one here leaves a large, unused table in page_table_list.
++    if (Core::System::GetInstance().GetSaveStateStatus() != Core::System::SaveStateStatus::LOADING)
++        Reset();
+ }
+ 
+ VMManager::~VMManager() = default;
+ 
+ void VMManager::Reset() {
+     ASSERT(!is_locked);
++    if (!page_table) page_table = std::make_shared<Memory::PageTable>();
+ 
+     vma_map.clear();
+ 
+diff --git a/src/core/memory.cpp b/src/core/memory.cpp
+index a66aec2f..986f341c 100644
+--- a/src/core/memory.cpp
++++ b/src/core/memory.cpp
+@@ -1464,8 +1464,27 @@ private:
+         bool save_n3ds_ram = Settings::values.is_new_3ds.GetValue();
+         ar & save_n3ds_ram;
+         ar& boost::serialization::make_binary_object(vram.get(), Memory::VRAM_SIZE);
+-        ar& boost::serialization::make_binary_object(
+-            fcram.get(), save_n3ds_ram ? Memory::FCRAM_N3DS_SIZE : Memory::FCRAM_SIZE);
++        // Preserve the binary archive layout. Touch only nonzero FCRAM on restore.
++        constexpr std::size_t chunk = 64 * 1024;
++        static constexpr std::array<u8, chunk> zero{};
++        const auto bytes = save_n3ds_ram ? Memory::FCRAM_N3DS_SIZE : Memory::FCRAM_SIZE;
++        static_assert(Memory::FCRAM_N3DS_SIZE % chunk == 0 && Memory::FCRAM_SIZE % chunk == 0);
++        std::array<u8, chunk> block;
++        for (std::size_t offset = 0; offset < bytes; offset += chunk) {
++            u8* const ram = fcram.get() + offset;
++            if constexpr (Archive::is_saving::value) {
++                // Never assume a nonresident page is empty. pread also sees swapped data.
++                const bool read_ok = backing && backing->StateFd() >= 0 &&
++                    pread(backing->StateFd(), block.data(), chunk, BACKING_FCRAM + offset) == chunk;
++                ar & boost::serialization::make_binary_object(read_ok ? block.data() : ram, chunk);
++            } else {
++                ar & boost::serialization::make_binary_object(block.data(), chunk);
++                if (backing && std::memcmp(block.data(), zero.data(), chunk) == 0)
++                    backing->Zero(ram, chunk);
++                else
++                    std::memcpy(ram, block.data(), chunk);
++            }
++        }
+         ar& boost::serialization::make_binary_object(
+             n3ds_extra_ram.get(), save_n3ds_ram ? Memory::N3DS_EXTRA_RAM_SIZE : 0);
+         ar& boost::serialization::make_binary_object(dsp_ram.get(), Memory::DSP_RAM_SIZE);

@@ -1,0 +1,161 @@
+Peel-3DS r29: compiled vertex shaders reused across programs.
+
+From https://github.com/ievy3/Peel-3DS/blob/0dc0967/test-device/r29/core-r29.patch
+GPL-3.0-or-later, as the core. The Peel-3DS repository is offline since December 2026.
+
+diff --git a/src/video_core/renderer_opengl/gl_shader_manager.cpp b/src/video_core/renderer_opengl/gl_shader_manager.cpp
+index e487aead..30102e12 100644
+--- a/src/video_core/renderer_opengl/gl_shader_manager.cpp
++++ b/src/video_core/renderer_opengl/gl_shader_manager.cpp
+@@ -8,6 +8,7 @@
+ #include <sys/syscall.h>
+ #include <unistd.h>
+ #include <algorithm>
++#include <array>
+ #include <atomic>
+ #include <chrono>
+ #include <condition_variable>
+@@ -869,6 +870,9 @@ private:
+                     worked = false;
+                     last_trim = now;
+                     lock.unlock();
++                    if (AsyncMemAvailableKb() < KEPT_VS_FLOOR_KB) {
++                        DropKeptVertexShaders();
++                    }
+ #if defined(__GLIBC__)
+                     // The compiler's working memory, hundreds of times what a program keeps
+                     malloc_trim(0);
+@@ -933,9 +937,76 @@ private:
+         VideoCore::GlRenderThread::DestroyLoneContext(context);
+     }
+ 
++    /// r29: the vertex shaders this thread compiled, for the next programs: nearly all programs are
++    /// made with one of a few (the trivial one above all), and each compile of it was as much work
++    /// as the first. A shader object is only read by a link, so one serves any number of programs.
++    static bool KeepVertexShaders() {
++        static const bool keep = [] {
++            const char* const value = std::getenv("PEEL_GL_KEEP_VS");
++            return value == nullptr || value[0] != '0';
++        }();
++        return keep;
++    }
++    struct Kept {
++        Source text;
++        GLuint shader{};
++        u64 used{};
++    };
++    static std::array<Kept, 4>& KeptOfThread() {
++        thread_local std::array<Kept, 4> kept{};
++        return kept;
++    }
++    static void DropKeptVertexShaders() {
++        for (Kept& entry : KeptOfThread()) {
++            if (entry.shader != 0) {
++                glDeleteShader(entry.shader);
++            }
++            entry = Kept{};
++        }
++    }
++    static GLuint KeptVertexShader(const Source& text, bool& kept_out) {
++        std::array<Kept, 4>& kept = KeptOfThread();
++        thread_local u64 clock = 0;
++        kept_out = false;
++        for (Kept& entry : kept) {
++            if (entry.shader != 0 && entry.text == text) {
++                entry.used = ++clock;
++                kept_out = true;
++                return entry.shader;
++            }
++        }
++        const GLuint shader = LoadShader(text->Text(), GL_VERTEX_SHADER, "");
++        GLint compiled = GL_FALSE;
++        if (shader != 0) {
++            glGetShaderiv(shader, GL_COMPILE_STATUS, &compiled);
++        }
++        if (compiled != GL_TRUE) {
++            return shader;
++        }
++        Kept* slot = &kept[0];
++        for (Kept& entry : kept) {
++            if (entry.shader == 0 || entry.used < slot->used) {
++                slot = &entry;
++                if (entry.shader == 0) {
++                    break;
++                }
++            }
++        }
++        if (slot->shader != 0) {
++            glDeleteShader(slot->shader);
++        }
++        *slot = Kept{text, shader, ++clock};
++        kept_out = true;
++        return shader;
++    }
++
+     static void Compile(const Job& job, Result& result) {
+         // CAND3_TEST_HOOK
+-        const GLuint vs = job.vs ? LoadShader(job.vs->Text(), GL_VERTEX_SHADER, "") : 0;
++        bool vs_kept = false;
++        const GLuint vs = !job.vs ? 0
++                          : KeepVertexShaders()
++                              ? KeptVertexShader(job.vs, vs_kept)
++                              : LoadShader(job.vs->Text(), GL_VERTEX_SHADER, "");
+         const GLuint fs = job.fs ? LoadShader(job.fs->Text(), GL_FRAGMENT_SHADER, "") : 0;
+         result.stage = vs == 0 || fs == 0;
+         const GLuint program = LoadProgram(result.stage, std::array{vs, GLuint{0}, fs}, "");
+@@ -951,7 +1022,7 @@ private:
+             result.binary.resize(static_cast<std::size_t>(std::max(written, 0)));
+         }
+         glDeleteProgram(program);
+-        if (vs != 0) {
++        if (vs != 0 && !vs_kept) {
+             glDeleteShader(vs);
+         }
+         if (fs != 0) {
+@@ -961,6 +1032,7 @@ private:
+         glFlush();
+     }
+ 
++    static constexpr u32 KEPT_VS_FLOOR_KB = 200 * 1024;
+     static constexpr u32 URGENT_FLOOR_KB = 135 * 1024;
+     static constexpr u32 LAZY_FLOOR_KB = 120 * 1024;
+     std::chrono::steady_clock::time_point last_trim{};
+diff --git a/src/video_core/shader/generator/glsl_fs_shader_gen.cpp b/src/video_core/shader/generator/glsl_fs_shader_gen.cpp
+index ae3105b8..c9b44368 100644
+--- a/src/video_core/shader/generator/glsl_fs_shader_gen.cpp
++++ b/src/video_core/shader/generator/glsl_fs_shader_gen.cpp
+@@ -2,6 +2,7 @@
+ // Licensed under GPLv3 or any later version
+ // Refer to the LICENSE.txt file included.
+ 
++#include <cstdlib>
+ #include "video_core/peel_gles.h"
+ #include <cstddef>
+ #include <cstring>
+@@ -2434,6 +2435,16 @@ std::string GenerateFragmentShader(const FSConfig& config, const UserConfig& use
+     return code;
+ }
+ 
++/// r29: a pass that renders a shadow map gets a stand-in too: the general shader writes the shadow
++/// buffer the same way (WriteShadow follows the configuration, which keeps shadow_rendering)
++static bool GeneralShadowWanted() {
++    static const bool wanted = [] {
++        const char* const value = std::getenv("PEEL_GL_GENERAL_SHADOW");
++        return value != nullptr && value[0] == '1';
++    }();
++    return wanted;
++}
++
+ std::optional<std::pair<FSConfig, GeneralFsValues>> GeneralizeFSConfig(const FSConfig& config_,
+                                                                        const UserConfig& user,
+                                                                        const Profile& profile) {
+@@ -2448,7 +2459,8 @@ std::optional<std::pair<FSConfig, GeneralFsValues>> GeneralizeFSConfig(const FSC
+     if (user.raw != 0 || profile.is_vulkan || profile.gl_half_combiners ||
+         !profile.gl_direct_fs_uniforms || !profile.gl_light_bounds ||
+         !profile.has_custom_border_color || framebuffer.color_unused ||
+-        framebuffer.shadow_rendering || texture.fog_mode == TexturingRegs::FogMode::Gas ||
++        (framebuffer.shadow_rendering && !GeneralShadowWanted()) ||
++        texture.fog_mode == TexturingRegs::FogMode::Gas ||
+         framebuffer.alpha_test_func == FramebufferRegs::CompareFunc::Never ||
+         (Common::TraceMarkers::Experiments2() & Common::TraceMarkers::LegacyStageRounding) != 0) {
+         return std::nullopt;

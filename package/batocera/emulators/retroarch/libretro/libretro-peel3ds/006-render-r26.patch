@@ -1,0 +1,937 @@
+Peel-3DS r26: render counters.
+
+From https://github.com/ievy3/Peel-3DS/blob/0dc0967/test-device/r26/render-r26.patch
+GPL-3.0-or-later, as the core. The Peel-3DS repository is offline since December 2026.
+
+diff --git a/src/citra_libretro/peel_api.h b/src/citra_libretro/peel_api.h
+index 08357fa8..badb4600 100644
+--- a/src/citra_libretro/peel_api.h
++++ b/src/citra_libretro/peel_api.h
+@@ -142,6 +142,53 @@ struct peel_metrics {
+ /* 0, or PEEL_BAD_ARGUMENT. Reads two files in /proc: call it about once a second. */
+ int peel_metrics_v1(struct peel_metrics* out);
+ 
++/* ---- Where rendering waits, and render targets drawn at half size ---- */
++
++#define PEEL_RENDER_METRICS_VERSION 1
++
++/* Totals since the core was loaded; they only grow. The first 32 bytes are the part that was
++ * agreed on first; later versions only add fields at the end. Times are in microseconds and are
++ * the time a thread of the core stood still, which is not the time the GPU needed. The waits of
++ * different threads overlap, so a sum over a second can be more than a second. */
++struct peel_render_metrics {
++    uint32_t size;
++    uint32_t version;
++    uint64_t wait_us; /* waits for the GPU: present_wait + readback + stream_wait + behind_wait */
++    uint64_t scaled;  /* images of a render target drawn at half size */
++    uint64_t defects; /* ... that were then used at full size: lines are missing in them */
++
++    uint64_t presents;         /* retro_run calls that had an image to show */
++    uint64_t presents_late;    /* ... whose image the GPU had not finished: the last one again */
++    uint64_t present_waits;    /* ... that waited for it (emulation thread) */
++    uint64_t present_wait_us;
++    uint64_t readbacks;        /* pixels read back to guest memory (decoder thread) */
++    uint64_t readback_us;
++    uint64_t stream_waits;     /* stream buffers the GPU still read (decoder thread) */
++    uint64_t stream_wait_us;
++    uint64_t behind_waits;     /* an image more ahead of the GPU than allowed (decoder thread) */
++    uint64_t behind_wait_us;
++    uint64_t decoder_waits;    /* the emulation thread waited for the decoder thread */
++    uint64_t decoder_wait_us;  /* (not in wait_us: CPU work, and the GPU waits above) */
++    uint64_t images_drawn;     /* by the game's top screen; 0 without PEEL_GL_FRAMESKIP */
++    uint64_t images_skipped;
++    uint64_t unscaled;         /* images of targets that could be halved drawn at full size */
++    uint64_t texels_saved;     /* guest pixels not drawn because of `scaled` */
++    uint64_t checks;           /* pictures looked at, see PEEL_RENDER_CHECK in API.md; else 0 */
++    uint64_t check_doubled;    /* ... in which every second line repeats the one before */
++    uint64_t check_us;         /* what looking cost the threads of the core */
++
++    /* Only read if `size` reaches here. GPU time of this process, from the kernel. Stays 0 with
++     * gpu_valid 0 unless somebody has switched the kernel's job timing on; the core never does. */
++    uint64_t gpu_fragment_us;
++    uint64_t gpu_vertex_us;
++    uint32_t gpu_mhz;          /* clock as of the last job; 0: not known */
++    uint32_t gpu_valid;
++};
++
++/* 0, or PEEL_BAD_ARGUMENT (and nothing is written). Any size from 8 bytes on; `size` comes back
++ * as the number of bytes written. Same thread and times as peel_metrics_v1. */
++int peel_render_metrics_v1(struct peel_render_metrics* out);
++
+ /* ---- Why the core stopped ---- */
+ 
+ #define PEEL_EXIT_MAGIC 0x584c4550u /* "PELX" */
+diff --git a/src/citra_libretro/peel_metrics.inc b/src/citra_libretro/peel_metrics.inc
+index fad98235..faa1fe6d 100644
+--- a/src/citra_libretro/peel_metrics.inc
++++ b/src/citra_libretro/peel_metrics.inc
+@@ -67,6 +67,86 @@ extern "C" int peel_metrics_v1(struct peel_metrics* out) {
+     return PEEL_OK;
+ }
+ 
++namespace {
++
++/// GPU time of this process as the kernel counts it, from the fdinfo of its DRM file
++void ReadGpuTime(peel_render_metrics& now) {
++    static int drm_fd = -1; // (the one thread of peel_render_metrics_v1)
++    std::array<char, 1024> text;
++    const auto read = [&]() -> bool {
++        char path[40];
++        std::snprintf(path, sizeof(path), "/proc/self/fdinfo/%d", drm_fd);
++        const int fd = ::open(path, O_RDONLY | O_CLOEXEC);
++        if (fd < 0) {
++            return false;
++        }
++        const ssize_t got = ::read(fd, text.data(), text.size() - 1);
++        ::close(fd);
++        text[static_cast<std::size_t>(std::max<ssize_t>(got, 0))] = '\0';
++        return std::strstr(text.data(), "drm-engine-fragment:") != nullptr;
++    };
++    if (drm_fd < 0 || !read()) {
++        // The render node Mesa has open: a low number, opened with the context
++        drm_fd = 0;
++        while (drm_fd < 64 && !read()) {
++            ++drm_fd;
++        }
++        if (drm_fd == 64) {
++            drm_fd = -1;
++            return;
++        }
++    }
++    const auto field = [&](const char* name) -> u64 {
++        const char* const at = std::strstr(text.data(), name);
++        return at ? std::strtoull(at + std::strlen(name), nullptr, 10) : 0;
++    };
++    now.gpu_fragment_us = field("drm-engine-fragment:") / 1000;
++    now.gpu_vertex_us = field("drm-engine-vertex-tiler:") / 1000;
++    now.gpu_mhz = static_cast<u32>(field("drm-curfreq-fragment:") / 1000000);
++    now.gpu_valid = now.gpu_fragment_us != 0;
++}
++
++} // namespace
++
++extern "C" int peel_render_metrics_v1(struct peel_render_metrics* out) {
++    if (!out || out->size < 2 * sizeof(u32)) {
++        return PEEL_BAD_ARGUMENT;
++    }
++    namespace M = Common::PeelMetrics;
++    const auto& c = M::counters;
++    peel_render_metrics now{};
++    now.size = std::min<u32>(out->size, sizeof(now));
++    now.version = PEEL_RENDER_METRICS_VERSION;
++    now.scaled = c[M::HalfPasses];
++    now.defects = c[M::HalfDefects];
++    now.presents = c[M::Presents];
++    now.presents_late = c[M::PresentLate];
++    now.present_waits = c[M::PresentWaits];
++    now.present_wait_us = c[M::PresentWaitUs];
++    now.readbacks = c[M::Readbacks];
++    now.readback_us = c[M::ReadbackUs];
++    now.stream_waits = c[M::StreamWaits];
++    now.stream_wait_us = c[M::StreamWaitUs];
++    now.behind_waits = c[M::BehindWaits];
++    now.behind_wait_us = c[M::BehindWaitUs];
++    now.wait_us =
++        now.present_wait_us + now.readback_us + now.stream_wait_us + now.behind_wait_us;
++    now.decoder_waits = c[M::DecoderWaits];
++    now.decoder_wait_us = c[M::DecoderWaitUs];
++    now.images_drawn = c[M::ImagesDrawn];
++    now.images_skipped = c[M::ImagesSkipped];
++    now.unscaled = c[M::HalfPassesFull];
++    now.texels_saved = c[M::HalfTexelsSaved];
++    now.checks = c[M::Checks];
++    now.check_doubled = c[M::ChecksDoubled];
++    now.check_us = c[M::CheckUs];
++    if (now.size > offsetof(peel_render_metrics, gpu_fragment_us)) {
++        ReadGpuTime(now);
++    }
++    std::memcpy(out, &now, now.size);
++    return PEEL_OK;
++}
++
+ extern "C" int peel_exit_reason_v1(struct peel_exit* out) {
+     if (!out || out->size < 2 * sizeof(u32)) {
+         return PEEL_BAD_ARGUMENT;
+diff --git a/src/common/peel_runtime.h b/src/common/peel_runtime.h
+index 2cc7d1a3..658c4144 100644
+--- a/src/common/peel_runtime.h
++++ b/src/common/peel_runtime.h
+@@ -9,6 +9,7 @@
+ 
+ #include <algorithm>
+ #include <atomic>
++#include <chrono>
+ #include <cstddef>
+ #include <cstring>
+ #include <ctime>
+@@ -46,6 +47,28 @@ enum Counter : std::size_t {
+     BottomChecks,
+     BottomReused,
+     Renderers,
++    // peel_render_metrics_v1
++    PresentWaits,   // (emulation thread) an image the host GPU had not finished was waited for
++    PresentWaitUs,
++    PresentLate,    // ... was left, the one before shown again
++    Presents,
++    DecoderWaits,   // (emulation thread) waited for the thread that carries out GPU commands
++    DecoderWaitUs,
++    Readbacks,      // (decoder) pixels read back from the host GPU
++    ReadbackUs,
++    StreamWaits,    // (decoder) a part of a streaming buffer the host GPU still read
++    StreamWaitUs,
++    BehindWaits,    // (decoder) more than one image ahead of the host GPU
++    BehindWaitUs,
++    ImagesDrawn,    // (decoder) with PEEL_GL_FRAMESKIP
++    ImagesSkipped,
++    HalfPasses,     // (decoder) see DownscaledTarget
++    HalfPassesFull,
++    HalfDefects,
++    HalfTexelsSaved,
++    Checks, // (decoder) PEEL_RENDER_CHECK
++    ChecksDoubled,
++    CheckUs,
+     ProgramsLive, // (as it is now, not a total)
+     AsyncMode,
+     Count,
+@@ -66,6 +89,26 @@ inline void Max(Counter counter, u64 value) {
+     }
+ }
+ 
++/// Adds the time it lives for to one counter, and one to another
++class Timed {
++public:
++    Timed(Counter times_, Counter us_)
++        : times{times_}, us{us_}, start{std::chrono::steady_clock::now()} {}
++    ~Timed() {
++        Add(times);
++        Add(us, static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(
++                                     std::chrono::steady_clock::now() - start)
++                                     .count()));
++    }
++    Timed(const Timed&) = delete;
++    Timed& operator=(const Timed&) = delete;
++
++private:
++    Counter times;
++    Counter us;
++    std::chrono::steady_clock::time_point start;
++};
++
+ } // namespace Common::PeelMetrics
+ 
+ namespace Common::PeelExit {
+diff --git a/src/video_core/gpu.cpp b/src/video_core/gpu.cpp
+index b7042822..59229693 100644
+--- a/src/video_core/gpu.cpp
++++ b/src/video_core/gpu.cpp
+@@ -15,6 +15,7 @@
+ #include <utility>
+ #include <vector>
+ #include <boost/container/small_vector.hpp>
++#include "common/peel_runtime.h"
+ #include "video_core/gl_timeline.h"
+ #include "common/archives.h"
+ #include "common/hash.h"
+@@ -565,6 +566,9 @@ void GPU::DecoderLoop() {
+                                                   .count());
+             Common::FrameTrace::Add(Common::FrameTrace::Cat::GlBusy, busy);
+             vblank_busy_ns += busy;
++            if (!is_command && PeelSkip::Mode() != 0) {
++                PeelSkip::frame_skip.OnOther(busy);
++            }
+             if (next.is_present) {
+                 last_vblank_busy_ns = std::exchange(vblank_busy_ns, 0);
+                 mean_vblank_busy_ns = (mean_vblank_busy_ns * 7 + last_vblank_busy_ns) / 8;
+@@ -1083,6 +1087,11 @@ void GPU::WaitForPresent() {
+         std::unique_lock lock{impl->decoder_mutex};
+         impl->decoder_idle.wait(lock, done);
+     }
++    Common::PeelMetrics::Add(Common::PeelMetrics::DecoderWaits);
++    Common::PeelMetrics::Add(Common::PeelMetrics::DecoderWaitUs,
++                             static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(
++                                                  std::chrono::steady_clock::now() - start)
++                                                  .count()));
+     Impl::Waited& waited = impl->waited[static_cast<std::size_t>(WaitReason::VBlank)];
+     waited.times.fetch_add(1, std::memory_order_relaxed);
+     waited.nanoseconds.fetch_add(std::chrono::duration_cast<std::chrono::nanoseconds>(
+@@ -1123,6 +1132,12 @@ void GPU::WaitIdle(WaitReason reason) {
+             std::unique_lock lock{impl->decoder_mutex};
+             impl->decoder_idle.wait(lock, [this] { return impl->pending == 0; });
+         }
++        Common::PeelMetrics::Add(Common::PeelMetrics::DecoderWaits);
++        Common::PeelMetrics::Add(Common::PeelMetrics::DecoderWaitUs,
++                                 static_cast<u64>(
++                                     std::chrono::duration_cast<std::chrono::microseconds>(
++                                         std::chrono::steady_clock::now() - start)
++                                         .count()));
+         Impl::Waited& waited = impl->waited[static_cast<std::size_t>(reason)];
+         waited.times.fetch_add(1, std::memory_order_relaxed);
+         waited.nanoseconds.fetch_add(std::chrono::duration_cast<std::chrono::nanoseconds>(
+diff --git a/src/video_core/peel_frameskip.h b/src/video_core/peel_frameskip.h
+index 4e3b1792..0f34024c 100755
+--- a/src/video_core/peel_frameskip.h
++++ b/src/video_core/peel_frameskip.h
+@@ -12,6 +12,7 @@
+ #include <string>
+ #include <vector>
+ #include <fmt/format.h>
++#include "common/peel_runtime.h"
+ #include "common/common_types.h"
+ #include "common/logging/log.h"
+ #include "video_core/pica/regs_external.h"
+@@ -19,12 +20,13 @@
+ 
+ /**
+  * PEEL_GL_FRAMESKIP=1 (2: always, for testing): while the host is behind, every other image of
+- * the top screen is not rendered. The whole chain of work that ends on the top screen is left
+- * out: the draws of its scene and the transfers and copies between its intermediate buffers.
+- * Each of its transfers to the screen becomes a copy of what the same transfer of the last
+- * rendered image put there. The bottom screen and everything else that is not part of that
+- * chain is carried out as ever. Nothing the game can time changes: the delays of lists, fills
+- * and transfers are worked out as before.
++ * the top screen is left out (with PEEL_GL_FRAMESKIP_PACED=1, for testing: only as many as it
++ * takes to make up for the time the others take too long). The whole chain of work that ends on
++ * the top screen is left out: the draws of its scene and the transfers and copies between its
++ * intermediate buffers. Each of its transfers to the screen becomes a copy of what the same
++ * transfer of the last rendered image put there. The bottom screen and everything else that is
++ * not part of that chain is carried out as ever. Nothing the game can time changes: the delays
++ * of lists, fills and transfers are worked out as before.
+  *
+  * Fills of the chain in VRAM that the chain draws or transfers over later in the image, and
+  * nothing outside it reads, are left out too, so that such a buffer keeps exactly what the last
+@@ -73,6 +75,15 @@ inline int Mode() {
+     return mode;
+ }
+ 
++/// Leave out only as many images as needed
++inline bool Paced() {
++    static const bool paced = [] {
++        const char* const value = std::getenv("PEEL_GL_FRAMESKIP_PACED");
++        return Mode() != 2 && value && std::atoi(value) != 0;
++    }();
++    return paced;
++}
++
+ enum class Action { Run, LeaveOut, CopyPrevious };
+ 
+ /// Set while images are being skipped (one was within the last VBlanks): the emulation thread
+@@ -161,6 +172,8 @@ class FrameSkip {
+     static constexpr u32 DEVIATED = 60; ///< images, after a skipped image that was not as planned
+     static constexpr u32 LONGEST = 8;   ///< VBlanks a skipped image may take
+     static constexpr u32 LATELY = 12;   ///< VBlanks since the last skipped image, still skipping
++    static constexpr double ROOM = 0.95; ///< of the time of an image, what may be used
++    static constexpr double OWED = 0.35; ///< images: about half of what leaving one out gives back
+     static constexpr std::size_t MOST_STEPS = 128;
+     static constexpr std::size_t NONE = static_cast<std::size_t>(-1);
+ 
+@@ -610,6 +623,12 @@ public:
+         }
+     }
+ 
++    /// Host time the same thread spent on other things than the game's commands: composing what
++    /// is shown, swaps
++    void OnOther(u64 ns) {
++        other_ns += ns;
++    }
++
+     /// Host time a command took
+     void OnBusy(u64 ns) {
+         busy_ns += ns;
+@@ -924,12 +943,25 @@ private:
+         const bool was_skipped = marked;
+         const double vblanks =
+             std::clamp(static_cast<double>(ticks - last_ticks) / vblank_ticks, 1.0, 4.0);
+-        if (!was_skipped && last_ticks != 0) {
++        if (last_ticks != 0) {
+             // (60 VBlanks a second: 16.74 ms each)
+-            const double now = busy_ns / (vblanks * 16.74e6);
+-            load += (std::min(now, 4.0) - load) / 8;
+-        }
++            const double now = std::min(busy_ns / (vblanks * 16.74e6), 4.0);
++            if (!was_skipped) {
++                load += (now - load) / 8;
++            }
++            // What this image took too long, or left over for the ones after it
++            // (an image that is done early leaves nothing over: the next is not there yet. One
++            // that was left out gives the decoder a head start, of one VBlank at most)
++            const double all = std::min((busy_ns + other_ns) / (vblanks * 16.74e6), 4.0);
++            owed = std::min(std::max(owed + all - ROOM, was_skipped ? -1.0 / vblanks
++                                                                    : std::min(owed, 0.0)),
++                            1.0);
++        }
++        other_ns = 0;
+         behind = Mode() == 2 || load > (behind ? 0.85 : 1.05);
++        if (!behind) {
++            owed = 0.0;
++        }
+         if (stereo) {
+             Unsafe("two eyes in stereo");
+         }
+@@ -972,6 +1004,9 @@ private:
+             stale.Sub({VRAM_END, ~PAddr{0}});
+         }
+         (was_skipped ? skipped : rendered)++;
++        // (One that turned out not to be as planned before anything was left out was drawn)
++        Common::PeelMetrics::Add(was_skipped && holed ? Common::PeelMetrics::ImagesSkipped
++                                                      : Common::PeelMetrics::ImagesDrawn);
+         if (!was_skipped) {
+             if (backoff != 0) {
+                 why_backoff++;
+@@ -987,7 +1022,11 @@ private:
+         if (backoff != 0) {
+             backoff--;
+         }
+-        skipping = !forced && !was_skipped && backoff == 0 && stable >= STABLE && behind;
++        const bool ready = backoff == 0 && stable >= STABLE && behind;
++        if (Paced() && ready && skipping_lately.load()) {
++            since_skip = 0; // still skipping, if not every other image
++        }
++        skipping = !forced && !was_skipped && ready && (!Paced() || owed >= OWED);
+         marked = skipping;
+         if (Tracing()) {
+             // One letter a step (fill, pass, transfer, screen), in capitals if part of the chain
+@@ -1149,8 +1188,10 @@ private:
+     u32 backoff{};
+     u32 penalty{BACKOFF};
+     u64 busy_ns{};
++    u64 other_ns{};
+     u64 last_ticks{};
+     double load{};
++    double owed{}; ///< images' worth of time that the host is late
+     u64 report_ticks{};
+     u64 vblanks_seen{};
+     u32 marked_vblanks{}; ///< since the skipped image was decided on
+diff --git a/src/video_core/rasterizer_cache/rasterizer_cache.h b/src/video_core/rasterizer_cache/rasterizer_cache.h
+index 90929d56..5cea12c4 100644
+--- a/src/video_core/rasterizer_cache/rasterizer_cache.h
++++ b/src/video_core/rasterizer_cache/rasterizer_cache.h
+@@ -4,6 +4,7 @@
+ 
+ #pragma once
+ 
++#include "common/peel_runtime.h"
+ #include "video_core/gl_timeline.h"
+ #include <bit>
+ #include <cstdlib>
+@@ -1360,24 +1361,26 @@ void RasterizerCache<T>::NoteDisplayTransferSource(const SurfaceParams& src_para
+     DownscaledTarget* target = FindDownscaledTarget(src_params);
+     if (!half_x && !half_y) {
+         if (target) {
+-            target->used_at_full_size = true;
++            NoteUsedAtFullSize(*target);
+         }
+         return;
+     }
+     if (!target) {
+         // Games have a handful of render targets at most. Should one keep making up new ones,
+         // forget the oldest.
+-        static constexpr std::size_t MAX_DOWNSCALED_TARGETS = 8;
++        static constexpr std::size_t MAX_DOWNSCALED_TARGETS = 16;
+         last_target.valid = false;
+         surface_set_epoch++;
+         if (downscaled_targets.size() == MAX_DOWNSCALED_TARGETS) {
+-            downscaled_targets.erase(downscaled_targets.begin());
++            downscaled_targets.erase(
++                std::ranges::min_element(downscaled_targets, {}, &DownscaledTarget::needed));
+         }
+         target = &downscaled_targets.emplace_back(DownscaledTarget{
+             .addr = src_params.addr,
+             .width = src_params.width,
+             .height = src_params.height,
+             .pixel_format = src_params.pixel_format,
++            .needed = HALF_SCALE_AFTER,
+         });
+     }
+     bool& shrunk = half_y ? target->shrunk_xy : target->shrunk_x;
+@@ -1395,11 +1398,48 @@ void RasterizerCache<T>::NoteFullSizeUse(const SurfaceParams& params) {
+         return;
+     }
+     if (DownscaledTarget* target = FindDownscaledTarget(params)) {
+-        if (!target->used_at_full_size) {
+-            target->used_at_full_size = true;
+-            last_target.valid = false;
+-            surface_set_epoch++;
+-        }
++        NoteUsedAtFullSize(*target);
++    }
++}
++
++template <class T>
++void RasterizerCache<T>::NoteUsedAtFullSize(DownscaledTarget& target) {
++    if (!target.used_at_full_size) {
++        // The next draw is not to go by what the last one found
++        target.used_at_full_size = true;
++        last_target.valid = false;
++        surface_set_epoch++;
++    }
++    target.only_shrunk = 0;
++    if ((!target.applied_x && !target.applied_y) || target.half_lost) {
++        return;
++    }
++    // The last image was drawn at half scale and is shown or sampled at full size all the same:
++    // every second line of it is missing. It cannot be had back, but it takes ever more images
++    // that are only shrunk until this target is drawn at half scale again.
++    target.half_lost = true;
++    // (Unless something else has been written there since: that is not at half scale)
++    bool held = false;
++    ForEachSurfaceInRegion(target.addr, 1, [&](SurfaceId, Surface& surface) {
++        held = held ||
++               (surface.addr == target.addr && surface.width == target.width &&
++                surface.height == target.height && surface.pixel_format == target.pixel_format &&
++                (surface.half_scale_x || surface.half_scale_y) &&
++                !boost::icl::is_empty(SurfaceRegions{surface.GetInterval()} -
++                                      surface.invalid_regions));
++    });
++    if (!held) {
++        return;
++    }
++    target.since_defect = 0;
++    target.needed = std::min(target.needed * 8, HALF_SCALE_AFTER_MOST);
++    Common::PeelMetrics::Add(Common::PeelMetrics::HalfDefects);
++    static u32 logged = 0;
++    if (++logged <= 16 || logged % 256 == 0) {
++        LOG_INFO(HW_GPU,
++                 "Half scale target {:08X} {}x{} used at full size after all ({} times): full "
++                 "scale for the next {} images",
++                 target.addr, target.width, target.height, logged, target.needed);
+     }
+ }
+ 
+@@ -1424,15 +1464,36 @@ void RasterizerCache<T>::ApplyDownscaledTargetScale(SurfaceParams& color_params,
+     // happen in the middle of a frame, the contents move to the half scale surface from here
+     // on, as they do on any change of scale.
+     target->with_depth = target->with_depth || using_depth_fb;
++    bool new_image = false;
+     if (target->shrunk_x || target->shrunk_xy || target->used_at_full_size) {
+         // First draw since the target was last used, which shows what this draw will be used
+         // for. Anything that showed the contents at full size (a plain display transfer, a
+         // texture, a copy) means the target is not only an oversized version of what gets
+         // displayed, and it keeps the full scale.
+-        target->half_x = !target->used_at_full_size;
+-        target->half_y = !target->used_at_full_size && !target->shrunk_x;
++        if (late_frame - target->last_drawn > HALF_SCALE_PAUSE) {
++            target->only_shrunk = 0;
++        } else if (!target->used_at_full_size) {
++            ++target->only_shrunk;
++        }
++        if (!target->used_at_full_size && target->needed > HALF_SCALE_AFTER &&
++            ++target->since_defect >= HALF_SCALE_FORGET) {
++            // Minutes of images that were only shrunk: what went wrong was an exception
++            target->needed = std::max(target->needed / 8, HALF_SCALE_AFTER);
++            target->since_defect = 0;
++        }
++        const bool half = !target->used_at_full_size && target->only_shrunk >= target->needed;
++        target->half_x = half;
++        target->half_y = half && !target->shrunk_x;
+         target->shrunk_x = target->shrunk_xy = target->used_at_full_size = false;
++        target->half_lost = false;
++        new_image = true;
++    } else if (late_frame - target->last_drawn > HALF_SCALE_PAUSE) {
++        // Left alone for a while without having been used since: no telling what it is now
++        target->only_shrunk = 0;
++        target->half_x = target->half_y = false;
++        new_image = true;
+     }
++    target->last_drawn = late_frame;
+ 
+     // With no upscaling, or too little of it to halve, the target keeps its size, unless the
+     // runtime can also render below the guest size (half of 1x): the shrink that the game
+@@ -1463,6 +1524,14 @@ void RasterizerCache<T>::ApplyDownscaledTargetScale(SurfaceParams& color_params,
+                      target->with_depth ? "with depth" : "colour only", half_x, half_y, changes);
+         }
+     }
++    if (new_image) {
++        const bool half = half_x || half_y;
++        Common::PeelMetrics::Add(Common::PeelMetrics::HalfPasses, half);
++        Common::PeelMetrics::Add(Common::PeelMetrics::HalfPassesFull, eligible && !half);
++        const u64 texels = u64{target->width} * target->height;
++        Common::PeelMetrics::Add(Common::PeelMetrics::HalfTexelsSaved,
++                                 texels - texels / ((half_x ? 2 : 1) * (half_y ? 2 : 1)));
++    }
+     color_params.half_scale_x = depth_params.half_scale_x = half_x;
+     color_params.half_scale_y = depth_params.half_scale_y = half_y;
+ }
+diff --git a/src/video_core/rasterizer_cache/rasterizer_cache_base.h b/src/video_core/rasterizer_cache/rasterizer_cache_base.h
+index 72a150e4..cb4fc8ae 100644
+--- a/src/video_core/rasterizer_cache/rasterizer_cache_base.h
++++ b/src/video_core/rasterizer_cache/rasterizer_cache_base.h
+@@ -517,6 +517,16 @@ private:
+     u8 sample_count;
+     FramebufferParams fb_params;
+ 
++    /// Images in a row that must have been used shrunk and in no other way before the next one
++    /// is drawn at half scale, and the VBlanks without a draw that end such a row
++    static constexpr u32 HALF_SCALE_AFTER = 4;
++    static constexpr u32 HALF_SCALE_PAUSE = 12;
++    /// Each image that was drawn at half scale and then used at full size makes it eight times as
++    /// many, up to this (about a minute); this many images that were only shrunk, pauses or not,
++    /// without another take one such step back
++    static constexpr u32 HALF_SCALE_AFTER_MOST = 1 << 11;
++    static constexpr u32 HALF_SCALE_FORGET = 3600;
++
+     /// A render target that the guest has shrunk to half size with a display transfer
+     struct DownscaledTarget {
+         PAddr addr;
+@@ -535,7 +545,17 @@ private:
+         // The half scale last given to draws (for the log)
+         bool applied_x;
+         bool applied_y;
++        // Peel: images in a row that were only ever shrunk, up to the number it takes to draw
++        // the next one at half scale. Taken back to 0 by any other use and by a pause (another
++        // scene may use the same memory in another way)
++        u32 only_shrunk;
++        u32 needed;
++        u32 since_defect{}; ///< images only shrunk since the last defect or step back
++        u64 last_drawn; // late_frame
++        bool half_lost; // what was drawn at half scale has been used at full size already
+     };
++    /// Contents of the target are about to be used at full size
++    void NoteUsedAtFullSize(DownscaledTarget& target);
+     DownscaledTarget* FindDownscaledTarget(const SurfaceParams& params);
+     /// Remembers how the source of a display transfer was scaled
+     void NoteDisplayTransferSource(const SurfaceParams& src_params, bool half_x, bool half_y);
+diff --git a/src/video_core/renderer_opengl/gl_stream_buffer.cpp b/src/video_core/renderer_opengl/gl_stream_buffer.cpp
+index 2776d5fa..11a65083 100644
+--- a/src/video_core/renderer_opengl/gl_stream_buffer.cpp
++++ b/src/video_core/renderer_opengl/gl_stream_buffer.cpp
+@@ -8,6 +8,7 @@
+ #include <cstdlib>
+ #include <string>
+ #include <fmt/format.h>
++#include "common/peel_runtime.h"
+ #include "common/alignment.h"
+ #include "common/assert.h"
+ #include "common/logging/log.h"
+@@ -106,6 +107,8 @@ bool WaitFence(GLsync fence) {
+         }
+         return false;
+     }
++    const Common::PeelMetrics::Timed timed{Common::PeelMetrics::StreamWaits,
++                                           Common::PeelMetrics::StreamWaitUs};
+     do {
+         result = glClientWaitSync(fence, GL_SYNC_FLUSH_COMMANDS_BIT, 1'000'000'000);
+     } while (result == GL_TIMEOUT_EXPIRED);
+diff --git a/src/video_core/renderer_opengl/gl_texture_runtime.cpp b/src/video_core/renderer_opengl/gl_texture_runtime.cpp
+index 88e6bb91..9aab29cd 100644
+--- a/src/video_core/renderer_opengl/gl_texture_runtime.cpp
++++ b/src/video_core/renderer_opengl/gl_texture_runtime.cpp
+@@ -3,6 +3,7 @@
+ // Refer to the LICENSE.txt file included.
+ 
+ #include <cstdlib>
++#include "common/peel_runtime.h"
+ #include "common/scope_exit.h"
+ #include "common/settings.h"
+ #include "video_core/custom_textures/material.h"
+@@ -631,6 +632,8 @@ void Surface::Download(const VideoCore::BufferTextureCopy& download,
+                        const VideoCore::StagingData& staging, [[maybe_unused]] bool wait) {
+     const DebugScope scope(*runtime, Common::Vec4f{}, "Surface::Download");
+     PassStats::Note(PassStats::Pass::Download, download.texture_rect.GetArea());
++    const Common::PeelMetrics::Timed timed{Common::PeelMetrics::Readbacks,
++                                           Common::PeelMetrics::ReadbackUs};
+ 
+     ASSERT(stride * GetFormatBytesPerPixel(pixel_format) % 4 == 0);
+ 
+diff --git a/src/video_core/renderer_opengl/peel_render_check.h b/src/video_core/renderer_opengl/peel_render_check.h
+new file mode 100644
+index 00000000..a6978120
+--- /dev/null
++++ b/src/video_core/renderer_opengl/peel_render_check.h
+@@ -0,0 +1,221 @@
++// Copyright 2026 Peel 3DS contributors, based on Azahar Emulator Project
++// Licensed under GPLv3 or any later version
++// Refer to the LICENSE.txt file included.
++
++#pragma once
++
++// PEEL_RENDER_CHECK=N (off without it): looks at the top screen of every Nth image composed. A
++// picture drawn at half size and shown at full size consists of pairs of equal lines. Lines that
++// are equal by themselves (a plain background, a letterbox) do not count: a pair tells something
++// only where the next line differs.
++
++#include <algorithm>
++#include <array>
++#include <chrono>
++#include <cmath>
++#include <cstdlib>
++#include <cstring>
++#include <span>
++#include <vector>
++#include <glad/glad.h>
++#include "common/common_types.h"
++#include "common/logging/log.h"
++#include "common/math_util.h"
++#include "common/peel_runtime.h"
++
++namespace OpenGL {
++
++class PeelRenderCheck {
++public:
++    struct Verdict {
++        u32 inside;  ///< neighbours (2n, 2n+1) that differ
++        u32 between; ///< neighbours (2n+1, 2n+2) that differ
++        /// Detail there is, and next to none of it inside of the pairs
++        bool Doubled() const {
++            return between >= 512 && u64{inside} * 64 <= between;
++        }
++    };
++
++    /// Pixels that differ from their neighbour, counted by where the pair of the two begins.
++    static Verdict Compare(std::span<const u32> pixels, u32 width, u32 height, bool along_x) {
++        Verdict out{};
++        for (u32 y = 0; y + (along_x ? 0 : 1) < height; y += along_x ? 2 : 1) {
++            const u32* const row = pixels.data() + std::size_t{y} * width;
++            if (along_x) {
++                for (u32 x = 0; x + 2 < width; x += 2) {
++                    out.inside += row[x] != row[x + 1];
++                    out.between += row[x + 1] != row[x + 2];
++                }
++            } else {
++                u32 differ = 0;
++                for (u32 x = 0; x < width; x += 2) {
++                    differ += row[x] != row[x + width];
++                }
++                (y % 2 == 0 ? out.inside : out.between) += differ;
++            }
++        }
++        return out;
++    }
++
++    static u32 Every() {
++        static const u32 every = [] {
++            const char* const value = std::getenv("PEEL_RENDER_CHECK");
++            return value ? static_cast<u32>(std::strtoul(value, nullptr, 10)) : 0u;
++        }();
++        return every;
++    }
++
++    ~PeelRenderCheck() {
++        Forget();
++    }
++
++    /// With the renderer's context, its state saved and put back by the caller as far as
++    /// OpenGLState knows it; what it does not know is left as found.
++    /// `coords`: the part of the texture shown, as ScreenInfo::display_texcoords has it (left and
++    /// right are along the height of the texture, the display is turned by 90 degrees).
++    void Run(GLuint texture, const Common::Rectangle<float>& coords) {
++        const auto start = std::chrono::steady_clock::now();
++        if (fence) {
++            Look();
++        } else if (++frames >= Every() && texture != 0) {
++            frames = 0;
++            Copy(texture, coords);
++        }
++        Common::PeelMetrics::Add(
++            Common::PeelMetrics::CheckUs,
++            static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(
++                                 std::chrono::steady_clock::now() - start)
++                                 .count()));
++    }
++
++private:
++    void Forget() {
++        if (fence) {
++            glDeleteSync(fence);
++            fence = nullptr;
++        }
++        if (copy) {
++            glDeleteTextures(1, &copy);
++            glDeleteFramebuffers(2, framebuffers.data());
++            copy = 0;
++        }
++        width = height = 0;
++    }
++
++    void Copy(GLuint texture, const Common::Rectangle<float>& coords) {
++        GLint bound = 0;
++        GLint full_w = 0;
++        GLint full_h = 0;
++        glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
++        glBindTexture(GL_TEXTURE_2D, texture);
++        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &full_w);
++        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &full_h);
++        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(bound));
++        const auto part = [](float a, float b, GLint whole, GLint& from) {
++            const GLint first = static_cast<GLint>(std::lround(std::min(a, b) * whole));
++            const GLint last = static_cast<GLint>(std::lround(std::max(a, b) * whole));
++            from = std::clamp(first, 0, whole);
++            return static_cast<GLint>(std::clamp(last, 0, whole) - from);
++        };
++        GLint x = 0;
++        GLint y = 0;
++        const GLint w = part(coords.top, coords.bottom, full_w, x);
++        const GLint h = part(coords.left, coords.right, full_h, y);
++        if (w < 64 || h < 64 || w > 2048 || h > 2048) {
++            return;
++        }
++        if (copy && (w != width || h != height)) {
++            Forget();
++        }
++        GLint read = 0;
++        GLint draw = 0;
++        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
++        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
++        const GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
++        if (!copy) {
++            glGenTextures(1, &copy);
++            glBindTexture(GL_TEXTURE_2D, copy);
++            glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, w, h);
++            glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(bound));
++            glGenFramebuffers(2, framebuffers.data());
++            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffers[1]);
++            glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, copy,
++                                   0);
++            width = w;
++            height = h;
++        }
++        glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffers[0]);
++        glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture,
++                               0);
++        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffers[1]);
++        if (glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE &&
++            glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
++            glDisable(GL_SCISSOR_TEST);
++            // (Reading the picture itself would stop this thread until the GPU has drawn it)
++            glBlitFramebuffer(x, y, x + w, y + h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
++            fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
++            if (scissor) {
++                glEnable(GL_SCISSOR_TEST);
++            }
++        }
++        glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
++        glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(read));
++        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(draw));
++    }
++
++    void Look() {
++        const GLenum done = glClientWaitSync(fence, 0, 0);
++        if (done == GL_TIMEOUT_EXPIRED) {
++            return;
++        }
++        glDeleteSync(fence);
++        fence = nullptr;
++        if (done == GL_WAIT_FAILED) {
++            return;
++        }
++        GLint read = 0;
++        GLint pack = 0;
++        GLint row_length = 0;
++        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
++        glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &pack);
++        glGetIntegerv(GL_PACK_ROW_LENGTH, &row_length);
++        glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffers[1]);
++        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
++        glPixelStorei(GL_PACK_ROW_LENGTH, 0);
++        static thread_local std::vector<u32> pixels;
++        pixels.resize(static_cast<std::size_t>(width) * height);
++        while (glGetError() != GL_NO_ERROR) {
++        }
++        glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
++        const bool got = glGetError() == GL_NO_ERROR;
++        glPixelStorei(GL_PACK_ROW_LENGTH, row_length);
++        glBindBuffer(GL_PIXEL_PACK_BUFFER, static_cast<GLuint>(pack));
++        glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(read));
++        if (got) {
++            const Verdict x = Compare(pixels, static_cast<u32>(width), static_cast<u32>(height), true);
++            const Verdict y = Compare(pixels, static_cast<u32>(width), static_cast<u32>(height), false);
++            const bool doubled = x.Doubled() || y.Doubled();
++            Common::PeelMetrics::Add(Common::PeelMetrics::Checks);
++            Common::PeelMetrics::Add(Common::PeelMetrics::ChecksDoubled, doubled);
++            if (doubled != last_doubled || ++looks % 64 == 1) {
++                last_doubled = doubled;
++                LOG_INFO(Render_OpenGL,
++                         "Render check: {}x{}, pixels that differ inside of / between pairs: "
++                         "x {} / {}, y {} / {}{}",
++                         width, height, x.inside, x.between, y.inside, y.between,
++                         doubled ? ": every second line repeats" : "");
++            }
++        }
++    }
++
++    GLuint copy{};
++    std::array<GLuint, 2> framebuffers{}; ///< of the picture, of the copy
++    GLsync fence{};
++    GLint width{};
++    GLint height{};
++    u32 frames{};
++    u32 looks{};
++    bool last_doubled{};
++};
++
++} // namespace OpenGL
+diff --git a/src/video_core/renderer_opengl/renderer_opengl.cpp b/src/video_core/renderer_opengl/renderer_opengl.cpp
+index a360ae33..7121e0d7 100644
+--- a/src/video_core/renderer_opengl/renderer_opengl.cpp
++++ b/src/video_core/renderer_opengl/renderer_opengl.cpp
+@@ -366,6 +366,9 @@ void RendererOpenGL::ComposeFrame(u64 vblank) {
+     Common::PeelMetrics::Add(Common::PeelMetrics::BottomReused, reuse);
+     if (!reuse) glClear(GL_COLOR_BUFFER_BIT);
+     DrawScreens(layout, false, reuse);
++    if (PeelRenderCheck::Every() != 0) [[unlikely]] {
++        render_check.Run(screen_infos[0].display_texture, screen_infos[0].display_texcoords);
++    }
+     const s64 tl_sync_start = VideoCore::Timeline::Enabled() ? VideoCore::Timeline::Now() : 0;
+     const int nodrain_mode = PeelSwitch::ComposeNoDrain();
+     const auto nd_start = nodrain_mode != 0 ? std::chrono::steady_clock::now()
+@@ -417,6 +420,7 @@ void RendererOpenGL::PresentComposed() {
+         return;
+     }
+     VideoCore::Timeline::PcScope tl_scope;
++    Common::PeelMetrics::Add(Common::PeelMetrics::Presents);
+     static int tl_left_run = 0; // images left in a row (test knob LATE_MAX; 1 = the rule as shipped)
+     // The emulation thread, with the frontend's context: nothing of the renderer's own is
+     // used here but the image, and no state is kept track of (OpenGLState is the worker's)
+@@ -446,6 +450,7 @@ void RendererOpenGL::PresentComposed() {
+             const bool leave = want_leave && unfinished;
+             tl_scope.flags |= (unfinished ? 2u : 0u) | (leave ? 1u : 0u);
+             thread_frame_left_last = leave;
++            Common::PeelMetrics::Add(Common::PeelMetrics::PresentLate, leave);
+             tl_left_run = leave ? tl_left_run + 1 : 0;
+             if (!leave) {
+                 thread_frame_shown = std::exchange(thread_frame_ready, -1);
+@@ -486,7 +491,11 @@ void RendererOpenGL::PresentComposed() {
+             while (frame.tl_ready_at != 0 && VideoCore::Timeline::Now() < frame.tl_ready_at) {
+                 std::this_thread::sleep_for(std::chrono::microseconds{50}); // test GL tail
+             }
+-            glClientWaitSync(frame.fence, GL_SYNC_FLUSH_COMMANDS_BIT, 1'000'000'000);
++            if (glClientWaitSync(frame.fence, 0, 0) == GL_TIMEOUT_EXPIRED) {
++                const Common::PeelMetrics::Timed timed{Common::PeelMetrics::PresentWaits,
++                                                       Common::PeelMetrics::PresentWaitUs};
++                glClientWaitSync(frame.fence, GL_SYNC_FLUSH_COMMANDS_BIT, 1'000'000'000);
++            }
+             if (tl_wait_start != 0) {
+                 tl_scope.fence_wait = VideoCore::Timeline::Now() - tl_wait_start;
+             }
+@@ -584,7 +593,11 @@ void RendererOpenGL::LimitFramesAheadOfGpu() {
+     const GLsync game_frame_fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+     glFlush();
+     if (previous_game_frame_fence) {
+-        glClientWaitSync(previous_game_frame_fence, 0, GL_TIMEOUT_IGNORED);
++        if (glClientWaitSync(previous_game_frame_fence, 0, 0) == GL_TIMEOUT_EXPIRED) {
++            const Common::PeelMetrics::Timed timed{Common::PeelMetrics::BehindWaits,
++                                                   Common::PeelMetrics::BehindWaitUs};
++            glClientWaitSync(previous_game_frame_fence, 0, GL_TIMEOUT_IGNORED);
++        }
+         glDeleteSync(previous_game_frame_fence);
+     }
+     previous_game_frame_fence = game_frame_fence;
+diff --git a/src/video_core/renderer_opengl/renderer_opengl.h b/src/video_core/renderer_opengl/renderer_opengl.h
+index 0d10b7dd..bb91ff65 100644
+--- a/src/video_core/renderer_opengl/renderer_opengl.h
++++ b/src/video_core/renderer_opengl/renderer_opengl.h
+@@ -8,6 +8,7 @@
+ #include <array>
+ #include "video_core/renderer_base.h"
+ #include "video_core/renderer_opengl/frame_dumper_opengl.h"
++#include "video_core/renderer_opengl/peel_render_check.h"
+ #include "video_core/renderer_opengl/gl_driver.h"
+ #include "video_core/renderer_opengl/gl_rasterizer.h"
+ #include "video_core/renderer_opengl/gl_resource_manager.h"
+@@ -115,6 +116,7 @@ private:
+ 
+     // Display information for top and bottom screens respectively
+     std::array<ScreenInfo, 3> screen_infos;
++    PeelRenderCheck render_check;
+ 
+     // Shader uniform location indices
+     GLuint uniform_modelview_matrix;

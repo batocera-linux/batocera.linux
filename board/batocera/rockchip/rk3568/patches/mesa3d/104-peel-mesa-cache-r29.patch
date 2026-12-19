@@ -1,0 +1,111 @@
+Peel-3DS mesa-cache-r29
+From https://github.com/ievy3/Peel-3DS/blob/0dc0967/test-device/r29/mesa-cache-r29.patch
+MIT, as the files it changes.
+
+--- a/src/util/mesa_cache_db.c
++++ b/src/util/mesa_cache_db.c
+@@ -760,6 +760,25 @@
+    return sizeof(struct mesa_cache_db_file_entry);
+ }
+ 
++/* rgds-plus: the in-memory index holds every entry of the files when they were opened and every entry
++ * this disk cache wrote since. Meant for one process with one screen using the cache directory (as the
++ * emulator does): an entry another process or another disk_cache instance adds to a part this one
++ * does not write to stays unseen until the next start. Such a miss only costs a compile, while the
++ * full check opens, locks and reads two files per DB part (50 parts by default). */
++bool
++mesa_cache_db_may_have_entry(struct mesa_cache_db *db,
++                             const uint8_t *cache_key_160bit)
++{
++   uint64_t hash = to_mesa_cache_db_hash(cache_key_160bit);
++   bool found;
++
++   simple_mtx_lock(&db->flock_mtx);
++   found = db->alive && _mesa_hash_table_u64_search(db->index_db, hash) != NULL;
++   simple_mtx_unlock(&db->flock_mtx);
++
++   return found;
++}
++
+ void *
+ mesa_cache_db_read_entry(struct mesa_cache_db *db,
+                          const uint8_t *cache_key_160bit,
+--- a/src/util/mesa_cache_db.h
++++ b/src/util/mesa_cache_db.h
+@@ -43,6 +43,11 @@
+ bool
+ mesa_cache_db_open(struct mesa_cache_db *db, const char *cache_path);
+ 
++/* rgds-plus: false if the entry is known not to be in this DB (its in-memory index) */
++bool
++mesa_cache_db_may_have_entry(struct mesa_cache_db *db,
++                             const uint8_t *cache_key_160bit);
++
+ void
+ mesa_cache_db_close(struct mesa_cache_db *db);
+ 
+@@ -87,6 +92,13 @@
+ {
+ }
+ 
++static inline bool
++mesa_cache_db_may_have_entry(struct mesa_cache_db *db,
++                             const uint8_t *cache_key_160bit)
++{
++   return false;
++}
++
+ static inline void
+ mesa_cache_db_set_size_limit(struct mesa_cache_db *db,
+                              uint64_t max_cache_size)
+--- a/src/util/mesa_cache_db_multipart.c
++++ b/src/util/mesa_cache_db_multipart.c
+@@ -129,6 +129,10 @@
+                                    size_t *size)
+ {
+    unsigned last_read_part = db->last_read_part;
++   static int probe = -1;
++
++   if (probe < 0)
++      probe = debug_get_bool_option("RGDS_DB_PROBE", true);
+ 
+    for (unsigned int i = 0; i < db->num_parts; i++) {
+       unsigned int part = (last_read_part + i) % db->num_parts;
+@@ -136,6 +140,10 @@
+       if (!mesa_cache_db_multipart_init_part(db, part))
+          break;
+ 
++      /* rgds-plus: skip the parts that do not hold the entry without touching their files */
++      if (probe && !mesa_cache_db_may_have_entry(db->parts[part], cache_key_160bit))
++         continue;
++
+       void *cache_item = mesa_cache_db_read_entry(db->parts[part],
+                                                   cache_key_160bit, size);
+       if (cache_item) {
+--- a/src/util/compress.c
++++ b/src/util/compress.c
+@@ -39,6 +39,7 @@
+ #endif
+ 
+ #include "util/compress.h"
++#include "util/u_debug.h"
+ #include "util/perf/cpu_trace.h"
+ #include "macros.h"
+ 
+@@ -96,7 +97,15 @@
+    strm.avail_in = in_data_size;
+    strm.avail_out = out_buff_size;
+ 
+-   int ret = deflateInit(&strm, Z_BEST_COMPRESSION);
++   /* rgds-plus: fastest level (the cache writer competes with shader compiles for the CPU); any level
++    * inflates the same, so entries written before stay readable */
++   static int level = -100;
++   if (level == -100) {
++      int wanted = debug_get_num_option("RGDS_ZLIB_LEVEL", Z_BEST_SPEED);
++      level = wanted >= Z_NO_COMPRESSION && wanted <= Z_BEST_COMPRESSION ? wanted : Z_BEST_SPEED;
++   }
++   strm.state = Z_NULL;
++   int ret = deflateInit(&strm, level);
+    if (ret != Z_OK) {
+        (void) deflateEnd(&strm);
+        return 0;
