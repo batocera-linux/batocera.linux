@@ -289,6 +289,7 @@
 - Python Pyxel to v3.0.3
 - Raze to Nov 1, 2026 build
 - RPCS3 to v0.0.44
+- Ruffle to 19th of December 2026 nightly build
 - ScummVM to v2026.4.0
 - ShadPS4 to v.0.21.0
 - Snes9x to Sep 24, 2026 build
@@ -343,7 +344,7 @@
 - Rockchip RK3562 device kernel updated to 7.3.5
 - Rockchip RK3568 device kernel updated to 7.3.7
 - Rockchip RK3588 mainline kernel updated to 7.3.5
-- Rust to 1.99.1
+- Rust to 1.100.1
 - SDL3 to 3.4.20
 - Sound Open Firmware to 2026.09.2
 - Steam Deck DSP to 1.04-1
