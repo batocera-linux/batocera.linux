@@ -1,0 +1,133 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Daniel Martin <dmanlfc@gmail.com>
+Date: Sat, 19 Dec 2026 20:00:53 +1000
+Subject: [PATCH] Drop the FFmpeg 7.x pin and use the FFmpeg 8+ supported-config API
+
+---
+ CMakeLists.txt                      |  2 --
+ src/core/dumping/ffmpeg_backend.cpp | 47 ++++++++++++++++++-----------
+ 2 files changed, 29 insertions(+), 20 deletions(-)
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 5d20265..cc4c0b3 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -408,8 +408,6 @@ find_package(Threads REQUIRED)
+ 
+ if (ENABLE_FFMPEG)
+     include(FindFFmpeg)
+-    # Currently, specifically FFmpeg 7.x is required. No older, no newer.
+-    find_package(FFmpeg 59 REQUIRED COMPONENTS AVUTIL) # 58 is FFmpeg 6.x, 60 is FFmpeg 8.x
+     find_package(FFmpeg REQUIRED COMPONENTS AVCODEC AVFORMAT AVFILTER SWRESAMPLE)
+ endif()
+ 
+diff --git a/src/core/dumping/ffmpeg_backend.cpp b/src/core/dumping/ffmpeg_backend.cpp
+index a3b0105..6f6e09e 100644
+--- a/src/core/dumping/ffmpeg_backend.cpp
++++ b/src/core/dumping/ffmpeg_backend.cpp
+@@ -114,6 +114,14 @@ FFmpegVideoStream::~FFmpegVideoStream() {
+     Free();
+ }
+ 
++static const AVPixelFormat* GetSupportedPixelFormats(const AVCodecContext* avctx,
++                                                     const AVCodec* codec) {
++    const AVPixelFormat* pix_fmts = nullptr;
++    avcodec_get_supported_config(avctx, codec, AV_CODEC_CONFIG_PIX_FORMAT, 0,
++                                 reinterpret_cast<const void**>(&pix_fmts), nullptr);
++    return pix_fmts;
++}
++
+ // This is modified from libavcodec/decode.c
+ // The original version was broken
+ static AVPixelFormat GetPixelFormat(AVCodecContext* avctx, const AVPixelFormat* fmt) {
+@@ -182,10 +190,11 @@ bool FFmpegVideoStream::Init(FFmpegMuxer& muxer, const Layout::FramebufferLayout
+     // Get pixel format for codec
+     auto options = ToAVDictionary(Settings::values.video_encoder_options);
+     auto pixel_format_opt = av_dict_get(options, "pixel_format", nullptr, 0);
++    const AVPixelFormat* pix_fmts = GetSupportedPixelFormats(codec_context.get(), codec);
+     if (pixel_format_opt) {
+         sw_pixel_format = av_get_pix_fmt(pixel_format_opt->value);
+-    } else if (codec->pix_fmts) {
+-        sw_pixel_format = GetPixelFormat(codec_context.get(), codec->pix_fmts);
++    } else if (pix_fmts) {
++        sw_pixel_format = GetPixelFormat(codec_context.get(), pix_fmts);
+     } else {
+         sw_pixel_format = AV_PIX_FMT_YUV420P;
+     }
+@@ -293,11 +302,12 @@ void FFmpegVideoStream::ProcessFrame(VideoFrame& frame) {
+ }
+ 
+ bool FFmpegVideoStream::InitHWContext(const AVCodec* codec) {
+-    for (std::size_t i = 0; codec->pix_fmts[i] != AV_PIX_FMT_NONE; ++i) {
++    const AVPixelFormat* pix_fmts = GetSupportedPixelFormats(codec_context.get(), codec);
++    for (std::size_t i = 0; pix_fmts[i] != AV_PIX_FMT_NONE; ++i) {
+         const AVCodecHWConfig* config;
+         for (int j = 0;; ++j) {
+             config = avcodec_get_hw_config(codec, j);
+-            if (!config || config->pix_fmt == codec->pix_fmts[i]) {
++            if (!config || config->pix_fmt == pix_fmts[i]) {
+                 break;
+             }
+         }
+@@ -311,7 +321,7 @@ bool FFmpegVideoStream::InitHWContext(const AVCodec* codec) {
+             continue;
+         }
+ 
+-        codec_context->pix_fmt = codec->pix_fmts[i];
++        codec_context->pix_fmt = pix_fmts[i];
+ 
+         // Create HW device context
+         AVBufferRef* hw_device_context;
+@@ -359,7 +369,7 @@ bool FFmpegVideoStream::InitHWContext(const AVCodec* codec) {
+ 
+         AVHWFramesContext* hw_frames_context =
+             reinterpret_cast<AVHWFramesContext*>(hw_frames_context_ref->data);
+-        hw_frames_context->format = codec->pix_fmts[i];
++        hw_frames_context->format = pix_fmts[i];
+         hw_frames_context->sw_format = sw_pixel_format;
+         hw_frames_context->width = codec_context->width;
+         hw_frames_context->height = codec_context->height;
+@@ -407,13 +417,8 @@ bool FFmpegVideoStream::InitFilters() {
+         return false;
+     }
+ 
+-    // Point av_opt_set_int_list to correct functions.
+-#define av_int_list_length_for_size av_int_list_length_for_size
+-#define av_opt_set_bin av_opt_set_bin
+-
+-    const AVPixelFormat pix_fmts[] = {sw_pixel_format, AV_PIX_FMT_NONE};
+-    if (av_opt_set_int_list(sink_context, "pix_fmts", pix_fmts, AV_PIX_FMT_NONE,
+-                            AV_OPT_SEARCH_CHILDREN) < 0) {
++    if (av_opt_set_array(sink_context, "pixel_formats", AV_OPT_SEARCH_CHILDREN, 0, 1,
++                         AV_OPT_TYPE_PIXEL_FMT, &sw_pixel_format) < 0) {
+         LOG_ERROR(Render, "Could not set output pixel format");
+         return false;
+     }
+@@ -475,16 +480,22 @@ bool FFmpegAudioStream::Init(FFmpegMuxer& muxer) {
+     // Configure audio codec context
+     codec_context->codec_type = AVMEDIA_TYPE_AUDIO;
+     codec_context->bit_rate = Settings::values.audio_bitrate;
+-    if (codec->sample_fmts) {
+-        codec_context->sample_fmt = codec->sample_fmts[0];
++    const AVSampleFormat* sample_fmts = nullptr;
++    avcodec_get_supported_config(codec_context.get(), codec, AV_CODEC_CONFIG_SAMPLE_FORMAT, 0,
++                                 reinterpret_cast<const void**>(&sample_fmts), nullptr);
++    if (sample_fmts) {
++        codec_context->sample_fmt = sample_fmts[0];
+     } else {
+         codec_context->sample_fmt = AV_SAMPLE_FMT_S16P;
+     }
+ 
+-    if (codec->supported_samplerates) {
+-        codec_context->sample_rate = codec->supported_samplerates[0];
++    const int* supported_samplerates = nullptr;
++    avcodec_get_supported_config(codec_context.get(), codec, AV_CODEC_CONFIG_SAMPLE_RATE, 0,
++                                 reinterpret_cast<const void**>(&supported_samplerates), nullptr);
++    if (supported_samplerates) {
++        codec_context->sample_rate = supported_samplerates[0];
+         // Prefer native sample rate if supported
+-        const int* ptr = codec->supported_samplerates;
++        const int* ptr = supported_samplerates;
+         while ((*ptr)) {
+             if ((*ptr) == AudioCore::native_sample_rate) {
+                 codec_context->sample_rate = AudioCore::native_sample_rate;
