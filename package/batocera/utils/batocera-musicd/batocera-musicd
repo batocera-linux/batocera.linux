@@ -15,7 +15,7 @@
 #
 
 # Streaming music for EmulationStation, played by mpv : internet radio (radio-browser.info),
-# Plex and Jellyfin. Serves the same local REST subset as the spotify service (go-librespot) so ES
+# Plex, Jellyfin and Audius. Serves the same local REST subset as the spotify service (go-librespot) so ES
 # drives every service the same way :
 #   GET  /status, /auth/code, /library/playlists
 #   POST /player/play {uri}, /player/pause, /player/resume, /player/next, /player/prev, /player/volume {volume}
@@ -23,7 +23,7 @@
 #
 #   POST /auth/fields {server, username, password} : what /auth/code asked for in its fields
 #
-# usage : batocera-musicd radio|plex|jellyfin
+# usage : batocera-musicd radio|plex|jellyfin|audius
 
 import json
 import os
@@ -836,6 +836,103 @@ class Jellyfin:
     def played(self, item):
         pass
 
+# Audius (audius.co) : free, no account. The genres are the ones Audius files the uploads under.
+class Audius:
+    CONFIG_DIR = Path("/userdata/system/configs/audius")
+    API = "https://api.audius.co/v1"
+    APP_NAME = "batocera"
+    PORT = 3682
+    LIVE = False
+
+    PERIODS = [("week", "this week"), ("month", "this month"), ("year", "this year"), ("allTime", "all time")]
+    GENRES = ["Electronic", "Rock", "Metal", "Alternative", "Hip-Hop/Rap", "Experimental", "Punk", "Folk", "Pop",
+              "Ambient", "Soundtrack", "World", "Jazz", "Acoustic", "Funk", "R&B/Soul", "Devotional", "Classical",
+              "Reggae", "Country", "Blues", "Latin", "Lo-Fi", "Hyperpop", "Dancehall", "Techno", "Trap", "House",
+              "Tech House", "Deep House", "Disco", "Electro", "Jungle", "Progressive House", "Hardstyle", "Glitch Hop",
+              "Trance", "Future Bass", "Future House", "Tropical House", "Downtempo", "Drum & Bass", "Dubstep",
+              "Jersey Club", "Vaporwave", "Moombahton", "Kids"]
+    # not an Audius genre, the uploaders put it in their titles and tags. The search is fuzzy :
+    # keep the tracks that say it.
+    CHIPTUNE = ["chiptune", "8bit", "lsdj"]
+    CHIPTUNE_MATCH = re.compile(r"chip ?tune|8.?bit|lsdj|famitracker|game ?boy", re.IGNORECASE)
+    PLAYLISTS = 10
+
+    def __init__(self):
+        self.port = self.PORT
+
+    def api(self, path, params=None):
+        return fetch_json(f"{self.API}{path}?" + urllib.parse.urlencode({**(params or {}), "app_name": self.APP_NAME}))["data"]
+
+    def account(self):
+        return "audius.co"
+
+    def available(self):
+        try:
+            socket.getaddrinfo("api.audius.co", 443)
+            return True
+        except Exception:
+            return False
+
+    def fixed_playlists(self):
+        items = [{"uri": "audius:trending:" + period, "name": "Trending " + name} for period, name in self.PERIODS]
+        items.append({"uri": "audius:underground", "name": "Underground trending"})
+        items.append({"uri": "audius:chiptune", "name": "Chiptune"})
+        return items + [{"uri": "audius:genre:" + genre, "name": genre} for genre in self.GENRES]
+
+    def playlists(self):
+        items = self.fixed_playlists()
+        try:
+            for playlist in self.api("/playlists/trending", {"limit": self.PLAYLISTS}):
+                if playlist.get("track_count"):
+                    items.append({"uri": "audius:playlist:" + playlist["id"], "name": playlist.get("playlist_name", "").strip(),
+                                  "length": playlist["track_count"]})
+        except Exception as e:
+            print(f"audius : no trending playlists ({e})", flush=True)
+        return items
+
+    def playlist_name(self, uri):
+        if uri.startswith("audius:playlist:"):
+            return self.api("/playlists/" + uri[len("audius:playlist:"):])[0].get("playlist_name", "").strip()
+        return next((p["name"] for p in self.fixed_playlists() if p["uri"] == uri), "")
+
+    def items(self, uri):
+        if uri.startswith("audius:trending:"):
+            tracks = self.api("/tracks/trending", {"time": uri[len("audius:trending:"):], "limit": 100})
+        elif uri == "audius:underground":
+            tracks = self.api("/tracks/trending/underground", {"limit": 100})
+        elif uri.startswith("audius:genre:"):
+            tracks = self.api("/tracks/trending", {"genre": uri[len("audius:genre:"):], "time": "month", "limit": 100})
+        elif uri == "audius:chiptune":
+            found = {}
+            with ThreadPoolExecutor(max_workers=len(self.CHIPTUNE)) as pool:
+                for result in pool.map(lambda query: self.api("/tracks/search", {"query": query, "sort_method": "popular",
+                                                                                 "limit": 100}), self.CHIPTUNE):
+                    for track in result:
+                        text = " ".join(track.get(key) or "" for key in ("title", "tags", "genre", "description"))
+                        if self.CHIPTUNE_MATCH.search(text):
+                            found[track["id"]] = track
+            tracks = list(found.values())
+        elif uri.startswith("audius:playlist:"):
+            tracks = self.api(f"/playlists/{uri[len('audius:playlist:'):]}/tracks")
+        else:
+            tracks = []
+
+        items = []
+        for track in tracks:
+            # paid, follow or token gated tracks only play for the users allowed to
+            if not track.get("is_streamable", True) or track.get("is_stream_gated"):
+                continue
+            artist = (track.get("user") or {}).get("name", "")
+            items.append({"uri": "audius:" + track["id"], "name": track.get("title", ""),
+                          "artists": [artist] if artist else [], "album": "",
+                          "url": f"{self.API}/tracks/{track['id']}/stream?app_name={self.APP_NAME}",
+                          "cover": (track.get("artwork") or {}).get("480x480", "")})
+        random.shuffle(items)
+        return items
+
+    def played(self, item):
+        pass
+
 backend = None
 player = None
 
@@ -927,7 +1024,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     global backend, player
-    backends = {"radio": Radio, "plex": Plex, "jellyfin": Jellyfin}
+    backends = {"radio": Radio, "plex": Plex, "jellyfin": Jellyfin, "audius": Audius}
     if len(sys.argv) != 2 or sys.argv[1] not in backends:
         print("usage : batocera-musicd " + "|".join(backends), file=sys.stderr)
         sys.exit(1)
