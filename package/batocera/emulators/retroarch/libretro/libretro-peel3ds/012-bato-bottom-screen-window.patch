@@ -1,0 +1,851 @@
+Show the bottom screen on a second display
+
+A Separate Windows layout for the libretro core: the bottom screen goes to a Wayland
+window of its own, drawn into dma-bufs the compositor shows as they are, with its
+touches on the emulated touchscreen. Without a second display the core keeps the
+default layout.
+
+diff --git a/src/citra_libretro/CMakeLists.txt b/src/citra_libretro/CMakeLists.txt
+index 3dcac66d..9c48a133 100644
+--- a/src/citra_libretro/CMakeLists.txt
++++ b/src/citra_libretro/CMakeLists.txt
+@@ -65,6 +65,34 @@ endif()
+ set_target_properties(citra_libretro PROPERTIES PREFIX "")
+ target_compile_definitions(citra_libretro PRIVATE HAVE_LIBRETRO)
+ 
++# The bottom screen in a window of its own on a second Wayland display (Separate Windows layout)
++option(LIBRETRO_BOTTOM_WINDOW "Show the bottom screen on a second Wayland display" OFF)
++if(LIBRETRO_BOTTOM_WINDOW)
++  find_package(PkgConfig REQUIRED)
++  pkg_check_modules(WAYLAND_CLIENT REQUIRED IMPORTED_TARGET wayland-client)
++  pkg_get_variable(WAYLAND_PROTOCOLS_DIR wayland-protocols pkgdatadir)
++  find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
++  set(BOTTOM_WINDOW_PROTOCOLS
++    stable/xdg-shell/xdg-shell.xml
++    stable/viewporter/viewporter.xml
++    unstable/linux-dmabuf/linux-dmabuf-unstable-v1.xml)
++  foreach(protocol ${BOTTOM_WINDOW_PROTOCOLS})
++    get_filename_component(name ${protocol} NAME_WE)
++    set(xml ${WAYLAND_PROTOCOLS_DIR}/${protocol})
++    set(header ${CMAKE_CURRENT_BINARY_DIR}/${name}-client-protocol.h)
++    set(code ${CMAKE_CURRENT_BINARY_DIR}/${name}-protocol.c)
++    add_custom_command(OUTPUT ${header} COMMAND ${WAYLAND_SCANNER} client-header ${xml} ${header} DEPENDS ${xml})
++    add_custom_command(OUTPUT ${code} COMMAND ${WAYLAND_SCANNER} private-code ${xml} ${code} DEPENDS ${xml})
++    target_sources(citra_libretro_common PRIVATE ${header} ${code})
++  endforeach()
++  target_sources(citra_libretro_common PRIVATE emu_window/bottom_window.cpp emu_window/bottom_window.h)
++  target_include_directories(citra_libretro_common PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
++  target_link_libraries(citra_libretro_common PRIVATE PkgConfig::WAYLAND_CLIENT)
++  target_link_libraries(citra_libretro PRIVATE PkgConfig::WAYLAND_CLIENT)
++  target_compile_definitions(citra_libretro_common PRIVATE HAVE_BOTTOM_WINDOW)
++  target_compile_definitions(citra_libretro PRIVATE HAVE_BOTTOM_WINDOW)
++endif()
++
+ option(LIBRETRO_GLES "Use OpenGL ES in the libretro core" OFF)
+ if(LIBRETRO_GLES AND NOT ANDROID)
+   target_compile_definitions(citra_libretro_common PRIVATE USING_GLES)
+diff --git a/src/citra_libretro/citra_libretro.cpp b/src/citra_libretro/citra_libretro.cpp
+index e1a9f67f..d39d0d9d 100644
+--- a/src/citra_libretro/citra_libretro.cpp
++++ b/src/citra_libretro/citra_libretro.cpp
+@@ -33,6 +33,9 @@
+ #include "video_core/video_core.h"
+ 
+ #include "citra_libretro/citra_libretro.h"
++#ifdef HAVE_BOTTOM_WINDOW
++#include "citra_libretro/emu_window/bottom_window.h"
++#endif
+ #include "citra_libretro/core_settings.h"
+ #include "citra_libretro/environment.h"
+ #include "citra_libretro/input/input_factory.h"
+@@ -71,6 +74,9 @@ public:
+ 
+     Common::Log::Filter log_filter;
+     std::unique_ptr<EmuWindow_LibRetro> emu_window;
++#ifdef HAVE_BOTTOM_WINDOW
++    std::unique_ptr<BottomWindow> bottom_window;
++#endif
+     bool game_loaded = false;
+     bool first_run_loop = true;
+     bool governing_video_clock = false;
+@@ -79,6 +85,14 @@ public:
+ 
+ CitraLibRetro* emu_instance;
+ 
++static Frontend::EmuWindow* SecondaryWindow() {
++#ifdef HAVE_BOTTOM_WINDOW
++    return emu_instance->bottom_window.get();
++#else
++    return nullptr;
++#endif
++}
++
+ void retro_init() {
+     Common::PeelExit::Open(std::getenv("PEEL_EXIT_RECORD"));
+     emu_instance = new CitraLibRetro();
+@@ -243,6 +257,23 @@ static void UpdateSettings() {
+         emu_instance->emu_window = std::make_unique<EmuWindow_LibRetro>();
+     }
+ 
++    if (Settings::values.layout_option.GetValue() == Settings::LayoutOption::SeparateWindows) {
++#ifdef HAVE_BOTTOM_WINDOW
++        // The window is the renderer's from the start (System::Load)
++        if (!emu_instance->bottom_window && !emu_instance->game_loaded &&
++            Settings::values.graphics_api.GetValue() == Settings::GraphicsAPI::OpenGL) {
++            emu_instance->bottom_window = BottomWindow::Open();
++        }
++        if (emu_instance->bottom_window) {
++            emu_instance->bottom_window->UpdateLayout();
++        } else
++#endif
++        {
++            // Without a second display both screens stay on the one there is
++            Settings::values.layout_option = Settings::LayoutOption::Default;
++        }
++    }
++
+     // Update the framebuffer sizing.
+     emu_instance->emu_window->UpdateLayout();
+ 
+@@ -450,7 +481,8 @@ static bool do_load_game() {
+         FileSys::PeelMods::status = FileSys::PeelMods::started = {};
+     }
+     const Core::System::ResultStatus load_result{
+-        Core::System::GetInstance().Load(*emu_instance->emu_window, LibRetro::settings.file_path)};
++        Core::System::GetInstance().Load(*emu_instance->emu_window, LibRetro::settings.file_path,
++                                         SecondaryWindow())};
+     if (load_result != Core::System::ResultStatus::Success) {
+         const auto refusal = FileSys::PeelMods::Refusal();
+         NoteLoadError(load_result, refusal.empty()
+@@ -611,7 +643,8 @@ static void context_reset() {
+     } else {
+         // Game is already loaded, just recreate the renderer for the new GL context
+         if (Settings::values.graphics_api.GetValue() == Settings::GraphicsAPI::OpenGL) {
+-            Core::System::GetInstance().GPU().RecreateRenderer(*emu_instance->emu_window, nullptr);
++            Core::System::GetInstance().GPU().RecreateRenderer(*emu_instance->emu_window,
++                                                               SecondaryWindow());
+         }
+     }
+ }
+@@ -622,6 +655,11 @@ static void context_destroy() {
+         Settings::values.graphics_api.GetValue() == Settings::GraphicsAPI::OpenGL) {
+         // Release the renderer's OpenGL resources
+         Core::System::GetInstance().GPU().ReleaseRenderer();
++#ifdef HAVE_BOTTOM_WINDOW
++        if (emu_instance->bottom_window) {
++            emu_instance->bottom_window->ReleaseBuffers();
++        }
++#endif
+     }
+ #ifdef ENABLE_VULKAN
+     if (LibRetro::VkBridge::Active()) {
+diff --git a/src/citra_libretro/core_settings.cpp b/src/citra_libretro/core_settings.cpp
+index a13a819b..a4c6c135 100644
+--- a/src/citra_libretro/core_settings.cpp
++++ b/src/citra_libretro/core_settings.cpp
+@@ -507,6 +507,7 @@ static constexpr retro_core_option_v2_definition option_definitions[] = {
+             { "single_screen", "Single Screen Only" },
+             { "large_screen", "Large Screen, Small Screen" },
+             { "side_by_side", "Side by Side" },
++            { "separate_windows", "Separate Windows (bottom screen on the second display)" },
+             { nullptr, nullptr }
+         },
+         "default"
+@@ -1065,6 +1066,8 @@ static Settings::LayoutOption GetLayoutOption(const std::string& name) {
+         return Settings::LayoutOption::LargeScreen;
+     if (name == "side_by_side" || name == "Side by Side")
+         return Settings::LayoutOption::SideScreen;
++    if (name == "separate_windows")
++        return Settings::LayoutOption::SeparateWindows;
+     return Settings::LayoutOption::Default;
+ }
+ 
+diff --git a/src/citra_libretro/emu_window/bottom_window.cpp b/src/citra_libretro/emu_window/bottom_window.cpp
+new file mode 100644
+index 00000000..f373abbb
+--- /dev/null
++++ b/src/citra_libretro/emu_window/bottom_window.cpp
+@@ -0,0 +1,493 @@
++// Copyright 2026 The Batocera Team
++// Licensed under GPLv2 or any later version
++// Refer to the misc/licenses/gplv2.txt file included.
++
++#include <algorithm>
++#include <climits>
++#include <dlfcn.h>
++#include <poll.h>
++#include <sys/mman.h>
++#include <unistd.h>
++#include <glad/glad.h>
++#include <wayland-client.h>
++#include "citra_libretro/emu_window/bottom_window.h"
++#include "common/logging/log.h"
++#include "common/settings.h"
++#include "core/3ds.h"
++#include "linux-dmabuf-unstable-v1-client-protocol.h"
++#include "viewporter-client-protocol.h"
++#include "xdg-shell-client-protocol.h"
++
++namespace {
++
++using EglDisplay = void*;
++using EglImage = void*;
++constexpr int EGL_NONE_ = 0x3038;
++constexpr int EGL_GL_TEXTURE_2D_ = 0x30B1;
++
++// The frontend has libEGL loaded already; the functions are found the way the render thread finds
++// its own
++struct Egl {
++    EglDisplay (*GetCurrentDisplay)();
++    void* (*GetCurrentContext)();
++    void* (*GetProcAddress)(const char*);
++    EglImage (*CreateImage)(EglDisplay, void*, unsigned, void*, const int*);
++    unsigned (*DestroyImage)(EglDisplay, EglImage);
++    unsigned (*ExportQuery)(EglDisplay, EglImage, int*, int*, uint64_t*);
++    unsigned (*Export)(EglDisplay, EglImage, int*, int*, int*);
++
++    bool Load() {
++        const auto get = [](auto& fn, const char* name) {
++            fn = reinterpret_cast<std::decay_t<decltype(fn)>>(dlsym(RTLD_DEFAULT, name));
++            return fn != nullptr;
++        };
++        const auto ext = [this](auto& fn, const char* name) {
++            fn = reinterpret_cast<std::decay_t<decltype(fn)>>(GetProcAddress(name));
++            return fn != nullptr;
++        };
++        return get(GetCurrentDisplay, "eglGetCurrentDisplay") &&
++               get(GetCurrentContext, "eglGetCurrentContext") &&
++               get(GetProcAddress, "eglGetProcAddress") && ext(CreateImage, "eglCreateImageKHR") &&
++               ext(DestroyImage, "eglDestroyImageKHR") &&
++               ext(ExportQuery, "eglExportDMABUFImageQueryMESA") &&
++               ext(Export, "eglExportDMABUFImageMESA");
++    }
++};
++
++Egl egl;
++
++constexpr uint32_t Fourcc(char a, char b, char c, char d) {
++    return uint32_t(a) | uint32_t(b) << 8 | uint32_t(c) << 16 | uint32_t(d) << 24;
++}
++
++// The bottom screen is opaque: the alpha channel of the buffer is not for the compositor
++uint32_t Opaque(uint32_t format) {
++    if (format == Fourcc('A', 'B', '2', '4')) {
++        return Fourcc('X', 'B', '2', '4');
++    }
++    if (format == Fourcc('A', 'R', '2', '4')) {
++        return Fourcc('X', 'R', '2', '4');
++    }
++    return format;
++}
++
++const wl_registry_listener registry_listener{
++    .global =
++        [](void* data, wl_registry* registry, uint32_t name, const char* interface,
++           uint32_t version) {
++            static_cast<BottomWindow*>(data)->OnGlobal(registry, name, interface, version);
++        },
++    .global_remove = [](void*, wl_registry*, uint32_t) {},
++};
++
++const xdg_wm_base_listener wm_base_listener{
++    .ping = [](void*, xdg_wm_base* wm_base, uint32_t serial) { xdg_wm_base_pong(wm_base, serial); },
++};
++
++const xdg_surface_listener surface_listener{
++    .configure = [](void*, xdg_surface* xdg, uint32_t serial) {
++        xdg_surface_ack_configure(xdg, serial);
++    },
++};
++
++const xdg_toplevel_listener toplevel_listener{
++    .configure =
++        [](void* data, xdg_toplevel*, int32_t width, int32_t height, wl_array*) {
++            static_cast<BottomWindow*>(data)->OnConfigure(width, height);
++        },
++    .close = [](void*, xdg_toplevel*) {},
++};
++
++const wl_buffer_listener buffer_listener{
++    .release =
++        [](void* data, wl_buffer* buffer) { static_cast<BottomWindow*>(data)->OnRelease(buffer); },
++};
++
++const wl_touch_listener touch_listener{
++    .down =
++        [](void* data, wl_touch*, uint32_t, uint32_t, wl_surface*, int32_t, wl_fixed_t x,
++           wl_fixed_t y) {
++            static_cast<BottomWindow*>(data)->OnTouch(true, false, wl_fixed_to_double(x),
++                                                      wl_fixed_to_double(y));
++        },
++    .up = [](void* data, wl_touch*, uint32_t, uint32_t,
++             int32_t) { static_cast<BottomWindow*>(data)->OnTouch(false, true, 0, 0); },
++    .motion =
++        [](void* data, wl_touch*, uint32_t, int32_t, wl_fixed_t x, wl_fixed_t y) {
++            static_cast<BottomWindow*>(data)->OnTouch(false, false, wl_fixed_to_double(x),
++                                                      wl_fixed_to_double(y));
++        },
++    .frame = [](void*, wl_touch*) {},
++    .cancel = [](void* data,
++                 wl_touch*) { static_cast<BottomWindow*>(data)->OnTouch(false, true, 0, 0); },
++};
++
++const wl_pointer_listener pointer_listener{
++    .enter = [](void*, wl_pointer*, uint32_t, wl_surface*, wl_fixed_t, wl_fixed_t) {},
++    .leave = [](void*, wl_pointer*, uint32_t, wl_surface*) {},
++    .motion =
++        [](void* data, wl_pointer*, uint32_t, wl_fixed_t x, wl_fixed_t y) {
++            static_cast<BottomWindow*>(data)->OnPointerMotion(wl_fixed_to_double(x),
++                                                              wl_fixed_to_double(y));
++        },
++    .button =
++        [](void* data, wl_pointer*, uint32_t, uint32_t, uint32_t button, uint32_t state) {
++            constexpr uint32_t BTN_LEFT_ = 0x110;
++            if (button == BTN_LEFT_) {
++                static_cast<BottomWindow*>(data)->OnPointerButton(
++                    state == WL_POINTER_BUTTON_STATE_PRESSED);
++            }
++        },
++    .axis = [](void*, wl_pointer*, uint32_t, uint32_t, wl_fixed_t) {},
++    .frame = [](void*, wl_pointer*) {},
++    .axis_source = [](void*, wl_pointer*, uint32_t) {},
++    .axis_stop = [](void*, wl_pointer*, uint32_t, uint32_t) {},
++    .axis_discrete = [](void*, wl_pointer*, uint32_t, int32_t) {},
++};
++
++const wl_seat_listener seat_listener{
++    .capabilities =
++        [](void* data, wl_seat*, uint32_t capabilities) {
++            static_cast<BottomWindow*>(data)->OnSeatCapabilities(capabilities);
++        },
++    .name = [](void*, wl_seat*, const char*) {},
++};
++
++} // Anonymous namespace
++
++BottomWindow::BottomWindow() : Frontend::EmuWindow(true) {
++    SetVisible(false);
++}
++
++std::unique_ptr<BottomWindow> BottomWindow::Open() {
++    std::unique_ptr<BottomWindow> window{new BottomWindow()};
++    if (!window->Connect()) {
++        return nullptr;
++    }
++    return window;
++}
++
++bool BottomWindow::Connect() {
++    display = wl_display_connect(nullptr);
++    if (!display) {
++        return false;
++    }
++    registry = wl_display_get_registry(display);
++    wl_registry_add_listener(registry, &registry_listener, this);
++    wl_display_roundtrip(display);
++    if (!compositor || !wm_base || !dmabuf || outputs < 2) {
++        LOG_INFO(Frontend, "Bottom screen window: no second display ({} outputs)", outputs);
++        return false;
++    }
++
++    surface = wl_compositor_create_surface(compositor);
++    xdg = xdg_wm_base_get_xdg_surface(wm_base, surface);
++    xdg_surface_add_listener(xdg, &surface_listener, this);
++    toplevel = xdg_surface_get_toplevel(xdg);
++    xdg_toplevel_add_listener(toplevel, &toplevel_listener, this);
++    // The compositor's window rules put this one fullscreen on the second display
++    xdg_toplevel_set_app_id(toplevel, "peel3ds-bottom");
++    xdg_toplevel_set_title(toplevel, "Peel-3DS bottom screen");
++    if (viewporter) {
++        viewport = wp_viewporter_get_viewport(viewporter, surface);
++    }
++    // GL rows go from the bottom up
++    wl_surface_set_buffer_transform(surface, WL_OUTPUT_TRANSFORM_FLIPPED_180);
++    wl_surface_commit(surface);
++    while (!configured && wl_display_roundtrip(display) >= 0) {
++    }
++    if (configured) {
++        MapEarly();
++    }
++    return configured;
++}
++
++void BottomWindow::MapEarly() {
++    // The compositor gives the keyboard to the window mapped last, and RetroArch reads its hotkeys
++    // only with the keyboard: this window is mapped (black) before RetroArch opens its own
++    if (!shm) {
++        return;
++    }
++    const int fd = memfd_create("peel3ds-bottom", MFD_CLOEXEC);
++    if (fd < 0 || ftruncate(fd, 4) < 0) {
++        if (fd >= 0) {
++            close(fd);
++        }
++        return;
++    }
++    void* pixel = mmap(nullptr, 4, PROT_WRITE, MAP_SHARED, fd, 0);
++    if (pixel != MAP_FAILED) {
++        *static_cast<uint32_t*>(pixel) = 0xff000000;
++        munmap(pixel, 4);
++    }
++    wl_shm_pool* pool = wl_shm_create_pool(shm, fd, 4);
++    placeholder = wl_shm_pool_create_buffer(pool, 0, 1, 1, 4, WL_SHM_FORMAT_XRGB8888);
++    wl_shm_pool_destroy(pool);
++    close(fd);
++    wl_surface_attach(surface, placeholder, 0, 0);
++    wl_surface_commit(surface);
++    wl_display_roundtrip(display);
++}
++
++BottomWindow::~BottomWindow() {
++    ReleaseBuffers();
++    const auto destroy = [](auto* object, auto fn) {
++        if (object) {
++            fn(object);
++        }
++    };
++    destroy(viewport, wp_viewport_destroy);
++    destroy(toplevel, xdg_toplevel_destroy);
++    destroy(xdg, xdg_surface_destroy);
++    destroy(surface, wl_surface_destroy);
++    destroy(touch, wl_touch_destroy);
++    destroy(pointer, wl_pointer_destroy);
++    destroy(seat, wl_seat_destroy);
++    destroy(placeholder, wl_buffer_destroy);
++    destroy(shm, wl_shm_destroy);
++    destroy(viewporter, wp_viewporter_destroy);
++    destroy(dmabuf, zwp_linux_dmabuf_v1_destroy);
++    destroy(wm_base, xdg_wm_base_destroy);
++    destroy(compositor, wl_compositor_destroy);
++    destroy(registry, wl_registry_destroy);
++    if (display) {
++        wl_display_disconnect(display);
++    }
++}
++
++void BottomWindow::OnGlobal(wl_registry* reg, uint32_t name, const char* interface,
++                            uint32_t version) {
++    const std::string_view id{interface};
++    if (id == wl_compositor_interface.name) {
++        compositor = static_cast<wl_compositor*>(
++            wl_registry_bind(reg, name, &wl_compositor_interface, std::min(version, 4u)));
++    } else if (id == xdg_wm_base_interface.name) {
++        wm_base = static_cast<xdg_wm_base*>(
++            wl_registry_bind(reg, name, &xdg_wm_base_interface, std::min(version, 2u)));
++        xdg_wm_base_add_listener(wm_base, &wm_base_listener, this);
++    } else if (id == zwp_linux_dmabuf_v1_interface.name && version >= 2) {
++        dmabuf = static_cast<zwp_linux_dmabuf_v1*>(
++            wl_registry_bind(reg, name, &zwp_linux_dmabuf_v1_interface, std::min(version, 3u)));
++    } else if (id == wp_viewporter_interface.name) {
++        viewporter = static_cast<wp_viewporter*>(
++            wl_registry_bind(reg, name, &wp_viewporter_interface, 1));
++    } else if (id == wl_seat_interface.name && !seat) {
++        seat = static_cast<wl_seat*>(
++            wl_registry_bind(reg, name, &wl_seat_interface, std::min(version, 5u)));
++        wl_seat_add_listener(seat, &seat_listener, this);
++    } else if (id == wl_shm_interface.name) {
++        shm = static_cast<wl_shm*>(wl_registry_bind(reg, name, &wl_shm_interface, 1));
++    } else if (id == wl_output_interface.name) {
++        outputs++;
++    }
++}
++
++void BottomWindow::OnSeatCapabilities(uint32_t capabilities) {
++    if ((capabilities & WL_SEAT_CAPABILITY_TOUCH) && !touch) {
++        touch = wl_seat_get_touch(seat);
++        wl_touch_add_listener(touch, &touch_listener, this);
++    }
++    if ((capabilities & WL_SEAT_CAPABILITY_POINTER) && !pointer) {
++        pointer = wl_seat_get_pointer(seat);
++        wl_pointer_add_listener(pointer, &pointer_listener, this);
++    }
++}
++
++void BottomWindow::OnConfigure(int32_t w, int32_t h) {
++    window_width = w;
++    window_height = h;
++    configured = true;
++}
++
++void BottomWindow::OnRelease(wl_buffer* released) {
++    for (auto& buffer : buffers) {
++        if (buffer.buffer == released) {
++            buffer.busy = false;
++        }
++    }
++}
++
++void BottomWindow::OnTouch(bool down, bool up, double x, double y) {
++    if (up) {
++        touching = false;
++        TouchReleased();
++        return;
++    }
++    // Window (surface) to framebuffer coordinates: the viewport stretches the screen over it
++    const unsigned fx = screen_left + (window_width > 0 ? unsigned(x * screen_width / window_width)
++                                                        : unsigned(x));
++    const unsigned fy = screen_top + (window_height > 0 ? unsigned(y * screen_height / window_height)
++                                                         : unsigned(y));
++    if (down || !touching) {
++        touching = TouchPressed(fx, fy);
++    } else {
++        TouchMoved(fx, fy);
++    }
++}
++
++void BottomWindow::OnPointerMotion(double x, double y) {
++    pointer_x = x;
++    pointer_y = y;
++    if (touching) {
++        OnTouch(false, false, x, y);
++    }
++}
++
++void BottomWindow::OnPointerButton(bool pressed) {
++    OnTouch(pressed, !pressed, pointer_x, pointer_y);
++}
++
++void BottomWindow::UpdateLayout() {
++    // 0.75x only draws the 3D scenes smaller, as in the main window
++    const float scale = std::max(1.f, Settings::values.resolution_factor.GetValue());
++    UpdateCurrentFramebufferLayout(static_cast<unsigned>(Core::kScreenBottomWidth * scale),
++                                   static_cast<unsigned>(Core::kScreenBottomHeight * scale));
++    // The layout can be wider than asked for, with the screen in the middle
++    const auto& layout = GetFramebufferLayout();
++    const auto& screen = layout.bottom_screen_enabled ? layout.bottom_screen : layout.top_screen;
++    screen_left = screen.left;
++    screen_top = screen.top;
++    screen_width = screen.GetWidth();
++    screen_height = screen.GetHeight();
++    wanted_width = layout.width;
++    wanted_height = layout.height;
++    SetVisible(configured);
++}
++
++bool BottomWindow::CreateBuffers() {
++    if (!egl.GetCurrentDisplay && !egl.Load()) {
++        LOG_ERROR(Frontend, "Bottom screen window: no EGL dma-buf export");
++        return false;
++    }
++    egl_display = egl.GetCurrentDisplay();
++    void* const egl_context = egl.GetCurrentContext();
++
++    GLint texture_binding{};
++    glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture_binding);
++    for (auto& buffer : buffers) {
++        glGenTextures(1, &buffer.texture);
++        glBindTexture(GL_TEXTURE_2D, buffer.texture);
++        glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, width, height);
++        glGenFramebuffers(1, &buffer.framebuffer);
++        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, buffer.framebuffer);
++        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
++                               buffer.texture, 0);
++
++        const int attributes[] = {EGL_NONE_};
++        buffer.image = egl.CreateImage(egl_display, egl_context, EGL_GL_TEXTURE_2D_,
++                                       reinterpret_cast<void*>(uintptr_t{buffer.texture}),
++                                       attributes);
++        int format{}, planes{};
++        uint64_t modifier{};
++        if (!buffer.image || !egl.ExportQuery(egl_display, buffer.image, &format, &planes,
++                                              &modifier) || planes > 4) {
++            break;
++        }
++        std::array<int, 4> fds{-1, -1, -1, -1}, strides{}, offsets{};
++        if (!egl.Export(egl_display, buffer.image, fds.data(), strides.data(), offsets.data())) {
++            break;
++        }
++        auto* params = zwp_linux_dmabuf_v1_create_params(dmabuf);
++        for (int plane = 0; plane < planes; plane++) {
++            zwp_linux_buffer_params_v1_add(params, fds[plane], plane, offsets[plane],
++                                           strides[plane], uint32_t(modifier >> 32),
++                                           uint32_t(modifier));
++        }
++        buffer.buffer = zwp_linux_buffer_params_v1_create_immed(params, width, height,
++                                                                Opaque(format), 0);
++        zwp_linux_buffer_params_v1_destroy(params);
++        for (const int fd : fds) {
++            if (fd >= 0) {
++                close(fd);
++            }
++        }
++        wl_buffer_add_listener(buffer.buffer, &buffer_listener, this);
++    }
++    glBindTexture(GL_TEXTURE_2D, texture_binding);
++
++    if (std::any_of(buffers.begin(), buffers.end(), [](const Buffer& b) { return !b.buffer; })) {
++        LOG_ERROR(Frontend, "Bottom screen window: dma-buf export failed");
++        ReleaseBuffers();
++        return false;
++    }
++    LOG_INFO(Frontend, "Bottom screen window: {}x{} on a {}x{} window", width, height,
++             window_width, window_height);
++    return true;
++}
++
++void BottomWindow::ReleaseBuffers() {
++    for (auto& buffer : buffers) {
++        if (buffer.buffer) {
++            wl_buffer_destroy(buffer.buffer);
++        }
++        if (buffer.image) {
++            egl.DestroyImage(egl_display, buffer.image);
++        }
++        // The GL objects go with their context
++        buffer = {};
++    }
++    current = nullptr;
++}
++
++void BottomWindow::SetupFramebuffer() {
++    // Buffers come back as events, so they are read every frame, also while none is free
++    Dispatch();
++    if (width != wanted_width || height != wanted_height) {
++        ReleaseBuffers();
++        width = wanted_width;
++        height = wanted_height;
++        failed = false;
++    }
++    if (failed || (!buffers[0].buffer && !CreateBuffers())) {
++        failed = true;
++        SetVisible(false);
++        return;
++    }
++    // A frame is drawn only into a buffer the compositor has given back
++    const auto idle = std::find_if(buffers.begin(), buffers.end(), [](const Buffer& b) { return !b.busy; });
++    SetVisible(idle != buffers.end());
++    if (idle == buffers.end()) {
++        return;
++    }
++    current = &*idle;
++    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, current->framebuffer);
++    glClear(GL_COLOR_BUFFER_BIT);
++}
++
++void BottomWindow::SwapBuffers() {
++    if (!current) {
++        return;
++    }
++    // Implicit sync: the compositor's reads wait for the GPU work flushed here
++    glFlush();
++    wl_surface_attach(surface, current->buffer, 0, 0);
++    wl_surface_damage_buffer(surface, 0, 0, INT32_MAX, INT32_MAX);
++    if (viewport && window_width > 0 && window_height > 0) {
++        wp_viewport_set_source(viewport, wl_fixed_from_int(screen_left),
++                               wl_fixed_from_int(screen_top), wl_fixed_from_int(screen_width),
++                               wl_fixed_from_int(screen_height));
++        wp_viewport_set_destination(viewport, window_width, window_height);
++    }
++    wl_surface_commit(surface);
++    current->busy = true;
++    current = nullptr;
++    Dispatch();
++}
++
++void BottomWindow::PollEvents() {
++    Dispatch();
++}
++
++void BottomWindow::Dispatch() {
++    while (wl_display_prepare_read(display) != 0) {
++        wl_display_dispatch_pending(display);
++    }
++    wl_display_flush(display);
++    pollfd fd{wl_display_get_fd(display), POLLIN, 0};
++    if (poll(&fd, 1, 0) > 0) {
++        wl_display_read_events(display);
++    } else {
++        wl_display_cancel_read(display);
++    }
++    wl_display_dispatch_pending(display);
++}
+diff --git a/src/citra_libretro/emu_window/bottom_window.h b/src/citra_libretro/emu_window/bottom_window.h
+new file mode 100644
+index 00000000..ed57dea8
+--- /dev/null
++++ b/src/citra_libretro/emu_window/bottom_window.h
+@@ -0,0 +1,117 @@
++// Copyright 2026 The Batocera Team
++// Licensed under GPLv2 or any later version
++// Refer to the misc/licenses/gplv2.txt file included.
++
++#pragma once
++
++#include <array>
++#include <atomic>
++#include <memory>
++#include "core/frontend/emu_window.h"
++
++struct wl_buffer;
++struct wl_compositor;
++struct wl_display;
++struct wl_pointer;
++struct wl_registry;
++struct wl_seat;
++struct wl_shm;
++struct wl_surface;
++struct wl_touch;
++struct wp_viewport;
++struct wp_viewporter;
++struct xdg_surface;
++struct xdg_toplevel;
++struct xdg_wm_base;
++struct zwp_linux_dmabuf_v1;
++
++/**
++ * The bottom screen in a window of its own on a second display, for the Separate Windows layout.
++ * The renderer draws it into GPU buffers that go to the compositor as dma-bufs, so nothing is
++ * copied; touches on the window reach the emulated touchscreen.
++ */
++class BottomWindow : public Frontend::EmuWindow {
++public:
++    /// A window on the Wayland display, or nullptr when there is no second display
++    static std::unique_ptr<BottomWindow> Open();
++    ~BottomWindow() override;
++
++    /// Sizes the window's framebuffer from the current resolution factor
++    void UpdateLayout();
++
++    /// Forgets the GL buffers, for a new GL context
++    void ReleaseBuffers();
++
++    void SetupFramebuffer() override;
++    void SwapBuffers() override;
++    void PollEvents() override;
++    void MakeCurrent() override {}
++    void DoneCurrent() override {}
++
++    // Wayland listeners
++    void OnGlobal(wl_registry* registry, uint32_t name, const char* interface, uint32_t version);
++    void OnSeatCapabilities(uint32_t capabilities);
++    void OnConfigure(int32_t width, int32_t height);
++    void OnRelease(wl_buffer* buffer);
++    void OnTouch(bool down, bool up, double x, double y);
++    void OnPointerMotion(double x, double y);
++    void OnPointerButton(bool pressed);
++
++private:
++    BottomWindow();
++
++    bool Connect();
++    void MapEarly();
++    bool CreateBuffers();
++    void Dispatch();
++
++    struct Buffer {
++        unsigned texture{};
++        unsigned framebuffer{};
++        void* image{};
++        wl_buffer* buffer{};
++        bool busy{};
++    };
++
++    wl_display* display{};
++    wl_registry* registry{};
++    wl_compositor* compositor{};
++    xdg_wm_base* wm_base{};
++    zwp_linux_dmabuf_v1* dmabuf{};
++    wp_viewporter* viewporter{};
++    wl_seat* seat{};
++    wl_shm* shm{};
++    wl_buffer* placeholder{};
++    wl_touch* touch{};
++    wl_pointer* pointer{};
++    int outputs{};
++
++    wl_surface* surface{};
++    xdg_surface* xdg{};
++    xdg_toplevel* toplevel{};
++    wp_viewport* viewport{};
++    int32_t window_width{};
++    int32_t window_height{};
++    bool configured{};
++    // The buffers could not be made for the current size
++    bool failed{};
++
++    // Set from the emulation thread; the buffers are made (and drawn, and sent) on the thread
++    // that presents
++    std::atomic<unsigned> wanted_width{};
++    std::atomic<unsigned> wanted_height{};
++    // Where the bottom screen is in the framebuffer: all the window shows
++    std::atomic<unsigned> screen_left{};
++    std::atomic<unsigned> screen_top{};
++    std::atomic<unsigned> screen_width{};
++    std::atomic<unsigned> screen_height{};
++    unsigned width{};
++    unsigned height{};
++    std::array<Buffer, 3> buffers{};
++    Buffer* current{};
++    void* egl_display{};
++
++    double pointer_x{};
++    double pointer_y{};
++    bool touching{};
++};
+diff --git a/src/citra_libretro/emu_window/libretro_window.cpp b/src/citra_libretro/emu_window/libretro_window.cpp
+index 06c66811..2f117336 100644
+--- a/src/citra_libretro/emu_window/libretro_window.cpp
++++ b/src/citra_libretro/emu_window/libretro_window.cpp
+@@ -309,6 +309,7 @@ LayoutGeometry ComputeLayoutGeometry() {
+ 
+     switch (Settings::values.layout_option.GetValue()) {
+     case Settings::LayoutOption::SingleScreen:
++    case Settings::LayoutOption::SeparateWindows:
+         if (swapped) { // Bottom screen visible
+             baseX = Core::kScreenBottomWidth;
+             baseY = Core::kScreenBottomHeight;
+diff --git a/src/video_core/renderer_opengl/renderer_opengl.cpp b/src/video_core/renderer_opengl/renderer_opengl.cpp
+index f9fc77fd..49625162 100644
+--- a/src/video_core/renderer_opengl/renderer_opengl.cpp
++++ b/src/video_core/renderer_opengl/renderer_opengl.cpp
+@@ -223,6 +223,7 @@ void RendererOpenGL::SwapBuffers() {
+     RenderScreenshot();
+ #ifdef HAVE_LIBRETRO
+     DrawScreens(render_window.GetFramebufferLayout(), false);
++    DrawSecondaryWindow();
+     render_window.SwapBuffers();
+ #else
+ 
+@@ -382,6 +383,7 @@ void RendererOpenGL::ComposeFrame(u64 vblank) {
+     if (PeelRenderCheck::Every() != 0) [[unlikely]] {
+         render_check.Run(screen_infos[0].display_texture, screen_infos[0].display_texcoords);
+     }
++    DrawSecondaryWindow();
+     const s64 tl_sync_start = VideoCore::Timeline::Enabled() ? VideoCore::Timeline::Now() : 0;
+     const int nodrain_mode = PeelSwitch::ComposeNoDrain();
+     const auto nd_start = nodrain_mode != 0 ? std::chrono::steady_clock::now()
+@@ -1173,6 +1175,21 @@ void RendererOpenGL::DrawSingleScreenStereo(const ScreenInfo& screen_info_l,
+ /**
+  * Draws the emulated screens to the emulator window.
+  */
++void RendererOpenGL::DrawSecondaryWindow() {
++#ifdef HAVE_LIBRETRO
++    if (!secondary_window ||
++        Settings::values.layout_option.GetValue() != Settings::LayoutOption::SeparateWindows) {
++        return;
++    }
++    secondary_window->SetupFramebuffer();
++    if (secondary_window->IsVisible()) {
++        DrawScreens(secondary_window->GetFramebufferLayout(), false);
++        secondary_window->SwapBuffers();
++    }
++    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, OpenGLState::GetCurState().draw.draw_framebuffer);
++#endif
++}
++
+ void RendererOpenGL::DrawScreens(const Layout::FramebufferLayout& layout, bool flipped, bool reuse) {
+     screen_quad_next = 0;
+     if (settings.bg_color_update_requested.exchange(false)) {
+diff --git a/src/video_core/renderer_opengl/renderer_opengl.h b/src/video_core/renderer_opengl/renderer_opengl.h
+index bb91ff65..dda7eaf7 100644
+--- a/src/video_core/renderer_opengl/renderer_opengl.h
++++ b/src/video_core/renderer_opengl/renderer_opengl.h
+@@ -77,6 +77,8 @@ private:
+                                      const Pica::FramebufferConfig& framebuffer,
+                                      const Pica::ColorFill& color_fill);
+     void DrawScreens(const Layout::FramebufferLayout& layout, bool flipped, bool reuse = false);
++    /// Draws the secondary window of the Separate Windows layout, where the frontend has one
++    void DrawSecondaryWindow();
+     void ApplySecondLayerOpacity(float opacity = 1.0f);
+     void ResetSecondLayerOpacity();
+     void DrawBottomScreen(const Layout::FramebufferLayout& layout,

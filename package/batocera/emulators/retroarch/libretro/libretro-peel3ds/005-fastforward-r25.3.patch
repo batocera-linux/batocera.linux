@@ -1,0 +1,289 @@
+Peel-3DS r25.3: audio timing during fast-forward, repeated guest faults and log entries.
+
+From https://github.com/ievy3/Peel-3DS/blob/0dc0967/test-device/r25.3/fastforward-r25.3.patch
+GPL-3.0-or-later, as the core. The Peel-3DS repository is offline since December 2026.
+
+diff --git a/src/audio_core/dsp_interface.cpp b/src/audio_core/dsp_interface.cpp
+index c5dd5d87..2eb33ebd 100644
+--- a/src/audio_core/dsp_interface.cpp
++++ b/src/audio_core/dsp_interface.cpp
+@@ -163,9 +163,50 @@ void DspInterface::OutputFrame(StereoFrame16 frame) {
+ void DspInterface::OutputFrameLocked(StereoFrame16 frame, bool ahead) {
+     std::scoped_lock lock{csnd_mutex};
+     MixCsnd(frame);
++    if (!ahead && !KeepInFastForward(frame)) {
++        return;
++    }
+     PushSamples(frame, ahead);
+ }
+ 
++bool DspInterface::KeepInFastForward(StereoFrame16& frame) {
++    // Pieces of at least this many samples are left out at a time: a seam is heard less than
++    // many of them are
++    constexpr double PIECE = 4.0 * samples_per_frame;
++    const bool fast = system.frame_limiter.IsFastForward() && sink && sink->ImmediateSubmission();
++    if (!fast) {
++        fast_forward_surplus = 0.0;
++        if (!fast_forward_skipping) {
++            return true;
++        }
++    } else {
++        const double speed = std::max(1.0, system.frame_limiter.GetEmulationSpeed());
++        fast_forward_surplus += samples_per_frame * (1.0 - 1.0 / speed);
++        if (!fast_forward_skipping) {
++            if (fast_forward_surplus < PIECE) {
++                return true;
++            }
++            fast_forward_skipping = true;
++            fast_forward_tail = frame;
++        }
++        if (fast_forward_surplus >= samples_per_frame) {
++            fast_forward_surplus -= samples_per_frame;
++            return false;
++        }
++    }
++    // Goes on from here: from what would have come next to what does
++    fast_forward_skipping = false;
++    for (std::size_t i = 0; i < frame.size(); i++) {
++        const float in = static_cast<float>(i + 1) / static_cast<float>(frame.size());
++        for (std::size_t side = 0; side < 2; side++) {
++            frame[i][side] =
++                static_cast<s16>(static_cast<float>(frame[i][side]) * in +
++                                 static_cast<float>(fast_forward_tail[i][side]) * (1.0f - in));
++        }
++    }
++    return true;
++}
++
+ void DspInterface::OutputSample(std::array<s16, 2> sample) {
+     std::scoped_lock lock{production_mutex, csnd_mutex};
+     MixCsnd({&sample, 1});
+@@ -216,9 +257,21 @@ void DspInterface::OutputCsndFrame(const StereoFrame16& frame) {
+ 
+     if (csnd_frames_without_dsp >= CsndFramesBeforeDspIdle) {
+         // The DSP is not running, CSND is the only output.
+-        const std::vector<std::array<s16, 2>> samples(csnd_pending.begin(), csnd_pending.end());
++        std::vector<std::array<s16, 2>> samples;
++        samples.reserve(csnd_pending.size());
++        while (csnd_pending.size() >= samples_per_frame) {
++            StereoFrame16 piece;
++            std::copy_n(csnd_pending.begin(), piece.size(), piece.begin());
++            csnd_pending.erase(csnd_pending.begin(), csnd_pending.begin() + piece.size());
++            if (KeepInFastForward(piece)) {
++                samples.insert(samples.end(), piece.begin(), piece.end());
++            }
++        }
++        samples.insert(samples.end(), csnd_pending.begin(), csnd_pending.end());
+         csnd_pending.clear();
+-        PushSamples(samples);
++        if (!samples.empty()) {
++            PushSamples(samples);
++        }
+         return;
+     }
+ 
+diff --git a/src/audio_core/dsp_interface.h b/src/audio_core/dsp_interface.h
+index 27c310b0..014c5b7c 100644
+--- a/src/audio_core/dsp_interface.h
++++ b/src/audio_core/dsp_interface.h
+@@ -187,6 +187,13 @@ private:
+     std::unique_ptr<Sink> sink;
+     /// Whether frames may be mixed ahead of the emulation, as the emulation thread last found
+     std::atomic<bool> ahead_allowed = false;
++
++    /// Makes `frame` one that can follow the sound handed over last, or returns false if it is
++    /// to be left out: in fast-forward, so that what is left takes as long as real time does
++    bool KeepInFastForward(StereoFrame16& frame);
++    double fast_forward_surplus = 0.0; ///< samples handed over too many
++    bool fast_forward_skipping = false;
++    StereoFrame16 fast_forward_tail{}; ///< what would have followed the sound handed over last
+     /// Frames the output stage has too many of, for the source to leave out
+     std::atomic<u32> spare_frames = 0;
+     /// What the sink was made for, to tell whether settings that were applied anew ask for
+diff --git a/src/citra_libretro/citra_libretro.cpp b/src/citra_libretro/citra_libretro.cpp
+index 68e161b5..15790b4b 100644
+--- a/src/citra_libretro/citra_libretro.cpp
++++ b/src/citra_libretro/citra_libretro.cpp
+@@ -333,10 +333,12 @@ void retro_run() {
+         return value && std::string_view{value} == "1";
+     }();
+     auto& system = Core::System::GetInstance();
++    const bool fast_forward = LibRetro::IsFastForwarding();
++    system.frame_limiter.SetFastForward(fast_forward);
+     const auto emulated = use_clock_governor ? system.CoreTiming().GetGlobalTimeUs()
+                                              : std::chrono::microseconds::zero();
+     const bool external_frame = use_clock_governor && system.frame_limiter.HasVideoStream(emulated) &&
+-                                !LibRetro::IsFastForwarding();
++                                !fast_forward;
+     if (external_frame) {
+         system.frame_limiter.BeginExternalFrame(emulated);
+     } else if (emu_instance->governing_video_clock) {
+diff --git a/src/common/bounded_threadsafe_queue.h b/src/common/bounded_threadsafe_queue.h
+index 38b2e080..f666e089 100644
+--- a/src/common/bounded_threadsafe_queue.h
++++ b/src/common/bounded_threadsafe_queue.h
+@@ -94,8 +94,10 @@ private:
+         // Determine the position to write to.
+         const std::size_t pos = write_index % Capacity;
+ 
+-        // Emplace into the queue.
+-        new (std::addressof(m_data[pos])) T(std::forward<Args>(args)...);
++        // Put it into the queue. By assignment: the slot holds an object already, and one made
++        // in its place would leave behind what that one holds. (After a move out of the slot
++        // that can be the memory of the object moved to: strings trade theirs.)
++        m_data[pos] = T(std::forward<Args>(args)...);
+ 
+         // Increment the write index.
+         ++m_write_index;
+@@ -140,6 +142,9 @@ private:
+ 
+         // Pop the data off the queue, moving it.
+         t = std::move(m_data[pos]);
++        // (Not by assigning an empty one: a string keeps its memory then)
++        std::destroy_at(std::addressof(m_data[pos]));
++        std::construct_at(std::addressof(m_data[pos]));
+ 
+         // Increment the read index.
+         ++m_read_index;
+diff --git a/src/core/arm/dynarmic/arm_dynarmic.cpp b/src/core/arm/dynarmic/arm_dynarmic.cpp
+index 06b516fe..28ac53c1 100644
+--- a/src/core/arm/dynarmic/arm_dynarmic.cpp
++++ b/src/core/arm/dynarmic/arm_dynarmic.cpp
+@@ -35,6 +35,7 @@
+ #include "core/hle/kernel/kernel.h"
+ #include "core/hle/kernel/process.h"
+ #include "core/hle/kernel/svc.h"
++#include "core/hle/kernel/thread.h"
+ #include "core/hle/kernel/vm_manager.h"
+ #include "core/memory.h"
+ 
+@@ -221,6 +222,13 @@ public:
+                 break;
+             }
+             Core::LogException(parent.system, exc_type);
++            // The console would end the program here. Set back to the place it came from, the
++            // thread would meet the same exception again and again for all of its time, with a
++            // report written each time: no frame would be finished any more, and neither the
++            // menu nor the way out would answer. So it stays where it is instead. Time goes
++            // on, and with it the display, the menu and the way out.
++            parent.system.Kernel().GetCurrentThreadManager().WaitCurrentThread_Sleep();
++            parent.PrepareReschedule();
+         }
+     }
+ 
+diff --git a/src/core/core.cpp b/src/core/core.cpp
+index eff966da..f1e22204 100644
+--- a/src/core/core.cpp
++++ b/src/core/core.cpp
+@@ -664,7 +664,16 @@ double System::GetStableFrameTimeScale() {
+         std::chrono::duration<double>(now - audio_time_scale_updated).count(), LONGEST_STEP);
+     audio_time_scale_updated = now;
+ 
+-    const double wanted = std::clamp(1.0 / frame_limiter.GetEmulationSpeed(), 0.1, HIGHEST);
++    double wanted = std::clamp(1.0 / frame_limiter.GetEmulationSpeed(), 0.1, HIGHEST);
++    if (frame_limiter.IsFastForward()) {
++        // More than real time is what was asked for. Sound kept to real time would pass more
++        // slowly than everything else in the console does. A video player that goes by the
++        // sound then falls ever further behind what it reads and shows, until its buffers run
++        // over, some seconds in: what one did next was write through a pointer it had never
++        // been given. The sound too much for the device is left out on the way there instead
++        // (see DspInterface::KeepInFastForward).
++        wanted = std::max(wanted, 1.0);
++    }
+     double scale = audio_time_scale.load(std::memory_order_relaxed);
+     scale = wanted > scale ? std::min(wanted, scale + RISE_PER_SECOND * elapsed) : wanted;
+     audio_time_scale.store(scale, std::memory_order_relaxed);
+diff --git a/src/core/memory.cpp b/src/core/memory.cpp
+index 84b8f48c..ae8cc558 100644
+--- a/src/core/memory.cpp
++++ b/src/core/memory.cpp
+@@ -5,6 +5,7 @@
+ #include <algorithm>
+ #include <array>
+ #include <atomic>
++#include <bit>
+ #include <csignal>
+ #include <cstdlib>
+ #include <cstring>
+@@ -1806,6 +1807,17 @@ void MemorySystem::UnregisterPageTable(std::shared_ptr<PageTable> page_table) {
+ 
+ template <typename T>
+ void MemorySystem::UnmappedAccess(const VAddr vaddr, const T value, bool read) {
++    // A program that has lost its way makes millions of them
++    static std::atomic<u64> count{};
++    const u64 number = count.fetch_add(1, std::memory_order_relaxed) + 1;
++    if (number > 64 && !std::has_single_bit(number) && !Settings::values.enable_exception_handler) {
++#ifdef ENABLE_GDBSTUB
++        if (GDBStub::IsConnected()) {
++            GDBStub::Break(SIGSEGV);
++        }
++#endif
++        return;
++    }
+     const std::string mode = (read ? "Read" : "Write");
+     const std::string value_str = read ? std::string("") : fmt::format(" 0x{:08X}", value);
+     const std::string message = fmt::format("unmapped {}{}{} @ 0x{:08X} at PC 0x{:08X}", mode,
+@@ -1816,6 +1828,10 @@ void MemorySystem::UnmappedAccess(const VAddr vaddr, const T value, bool read) {
+     }
+ #endif
+     LOG_ERROR(HW_Memory, "{}", message);
++    if (number >= 64) {
++        LOG_ERROR(HW_Memory, "{} accesses to unmapped memory so far, not all of them listed",
++                  number);
++    }
+     if (Settings::values.enable_exception_handler) {
+         Core::LogException(impl->system, read ? Core::ExceptionType::UnmappedRead
+                                               : Core::ExceptionType::UnmappedWrite);
+diff --git a/src/core/perf_stats.cpp b/src/core/perf_stats.cpp
+index 65990c6e..14eb2f88 100644
+--- a/src/core/perf_stats.cpp
++++ b/src/core/perf_stats.cpp
+@@ -400,6 +400,18 @@ void FrameLimiter::DoFrameLimiting(microseconds current_system_time_us) {
+     previous_walltime = now;
+ }
+ 
++void FrameLimiter::SetFastForward(bool value) {
++    if (value == fast_forward.load(std::memory_order_relaxed)) {
++        return;
++    }
++    fast_forward.store(value, std::memory_order_relaxed);
++    speed_stretch_start = {};
++    speed_stretch_count = 0;
++    speed_frame_times = {};
++    speed_frame_count = 0;
++    emulation_speed.store(1.0, std::memory_order_relaxed);
++}
++
+ void FrameLimiter::MeasureSpeed(Clock::time_point now, microseconds emulated_time, bool on_schedule,
+                                 double limit) {
+     using Seconds = std::chrono::duration<double>;
+diff --git a/src/core/perf_stats.h b/src/core/perf_stats.h
+index ba888760..1343b8e3 100644
+--- a/src/core/perf_stats.h
++++ b/src/core/perf_stats.h
+@@ -264,6 +264,16 @@ public:
+         return emulation_speed.load(std::memory_order_relaxed);
+     }
+ 
++    /**
++     * Tells that the user has asked for more than real time (or no longer does). The speed
++     * measured before such a change says nothing about the time after it and is forgotten.
++     * Emulation thread only.
++     */
++    void SetFastForward(bool value);
++    bool IsFastForward() const {
++        return fast_forward.load(std::memory_order_relaxed);
++    }
++
+ private:
+     std::chrono::microseconds previous_conversion{-1};
+     bool consecutive_conversions = false;
+@@ -290,6 +300,8 @@ private:
+     /// Whether to use frame advancing (i.e. frame by frame)
+     std::atomic_bool frame_advancing_enabled;
+ 
++    std::atomic<bool> fast_forward{false};
++
+     /// Factor on the speed limit, see SetPacingScale
+     std::atomic<double> pacing_scale{1.0};
+ 

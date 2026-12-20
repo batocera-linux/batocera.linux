@@ -1,0 +1,103 @@
+Peel-3DS mesa-draw-link-r28
+From https://github.com/ievy3/Peel-3DS/blob/0dc0967/test-device/r28/mesa-draw-link-r28.patch
+MIT, as the files it changes.
+
+--- a/src/gallium/drivers/panfrost/pan_context.h
++++ b/src/gallium/drivers/panfrost/pan_context.h
+@@ -185,6 +185,10 @@
+    struct panfrost_vertex_state *vertex;
+ 
+    struct panfrost_uncompiled_shader *uncompiled[MESA_SHADER_STAGES];
++
++   /* rgds-plus: fragment variant to be chosen at the next draw (pan_shader.c) */
++   bool rgds_fs_pending;
++   bool rgds_at_draw;
+    struct panfrost_compiled_shader *prog[MESA_SHADER_STAGES];
+ 
+    struct pipe_vertex_buffer vertex_buffers[PIPE_MAX_ATTRIBS];
+--- a/src/gallium/drivers/panfrost/pan_cmdstream.c
++++ b/src/gallium/drivers/panfrost/pan_cmdstream.c
+@@ -3529,6 +3529,14 @@
+    struct panfrost_context *ctx = pan_context(pipe);
+    struct panfrost_device *dev = pan_device(pipe->screen);
+ 
++   /* rgds-plus: both shaders of the draw are bound now (pan_shader.c) */
++   if (ctx->rgds_fs_pending) {
++      ctx->rgds_fs_pending = false;
++      ctx->rgds_at_draw = true;
++      panfrost_update_shader_variant(ctx, MESA_SHADER_FRAGMENT);
++      ctx->rgds_at_draw = false;
++   }
++
+    /* Do some common setup */
+    struct panfrost_batch *batch = panfrost_get_render_batch(ctx);
+    if (!batch)
+--- a/src/gallium/drivers/panfrost/pan_shader.c
++++ b/src/gallium/drivers/panfrost/pan_shader.c
+@@ -273,7 +273,9 @@
+       bool use_layout = uncompiled->nir->info.stage != MESA_SHADER_FRAGMENT ||
+                         state->key.fs.vs_varying_layout.known != 0;
+       const struct pan_varying_layout *varying_layout =
+-         use_layout ? &uncompiled->vs_varying_layout : NULL;
++         !use_layout ? NULL :
++         uncompiled->nir->info.stage == MESA_SHADER_FRAGMENT ?
++            &state->key.fs.vs_varying_layout : &uncompiled->vs_varying_layout;
+       panfrost_shader_compile(screen, uncompiled->nir, dbg, varying_layout,
+                               &state->key, req_local_mem, &res);
+ 
+@@ -344,8 +346,32 @@
+          key->line_smooth = rast->line_smooth;
+    }
+ 
+-   if (!key->clip_plane_enable)
+-      key->vs_varying_layout = uncompiled->vs_varying_layout;
++   /* rgds-plus. A program loaded with glProgramBinary is never linked
++    * (st calls link_shader only after compiling GLSL), so its fragment shader
++    * does not know the varying layout of its vertex shader. Its variants were
++    * then keyed with no layout, unlike the one made when the program was
++    * linked (on another context, and kept in the disk cache), and compiled
++    * again at the first draw, on the drawing thread. Key them with the layout
++    * of the vertex shader bound with them instead, as linking does. Which one
++    * that is is only certain at a draw: Mesa binds the fragment shader of the
++    * next program while the previous vertex shader is still bound, so a
++    * variant missing at bind time is made at the next draw (prepare_draw).
++    * PAN_DRAW_LINK=0: as before.
++    */
++   static int rgds_draw_link = -1;
++   if (rgds_draw_link < 0) {
++      const char *env = getenv("PAN_DRAW_LINK");
++      rgds_draw_link = !(env && env[0] == '0');
++   }
++   struct panfrost_uncompiled_shader *rgds_vs = ctx->uncompiled[MESA_SHADER_VERTEX];
++   if (!key->clip_plane_enable) {
++      if (rgds_draw_link && !nir->info.separate_shader &&
++          !uncompiled->vs_varying_layout.known && rgds_vs &&
++          rgds_vs->vs_varying_layout.known)
++         key->vs_varying_layout = rgds_vs->vs_varying_layout;
++      else
++         key->vs_varying_layout = uncompiled->vs_varying_layout;
++   }
+ 
+    if (dev->arch <= 5) {
+       u_foreach_bit(i, (nir->info.outputs_read >> FRAG_RESULT_DATA0)) {
+@@ -451,8 +477,19 @@
+       }
+    }
+ 
+-   if (compiled == NULL)
++   if (compiled == NULL && type == MESA_SHADER_FRAGMENT && !ctx->rgds_at_draw &&
++       key.fs.vs_varying_layout.known && !uncompiled->vs_varying_layout.known) {
++      /* Keyed with the bound vertex shader, which may not be this program's
++       * yet: wait for the draw (prepare_draw). */
++      ctx->rgds_fs_pending = true;
++      ctx->prog[type] = NULL;
++      simple_mtx_unlock(&uncompiled->lock);
++      return;
++   }
++
++   if (compiled == NULL) {
+       compiled = panfrost_new_variant_locked(ctx, uncompiled, &key);
++   }
+ 
+    ctx->prog[type] = compiled;
+ 

@@ -67,8 +67,14 @@ class Core:
     force_slang_shaders: ClassVar[bool] = False
     supports_retroachievements: ClassVar[bool] = False
     gun_mapping: ClassVar[Mapping[str, CoreGunMappingItem] | None] = None
+    # labwc rules of the core's info file (labwc: window_rules) to apply at launch
+    has_window_rules: ClassVar[bool] = False
 
     emulator: Libretro
+
+    @property
+    def command_env(self) -> Mapping[str, str]:
+        return {}
 
     @cached_property
     def library_prefix(self) -> str:

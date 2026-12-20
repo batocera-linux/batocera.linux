@@ -1,0 +1,34 @@
+# Software Information
+display_name = "Nintendo - 3DS (Peel-3DS)"
+authors = "Azahar Emulator, rfandango, Noctil Patchworks"
+supported_extensions = "3ds|3dsx|z3dsx|elf|axf|cci|zcci|cxi|zcxi|app"
+corename = "Peel-3DS"
+categories = "Emulator"
+license = "GPLv3+"
+permissions = ""
+display_version = "r29"
+
+# Hardware Information
+manufacturer = "Nintendo"
+systemname = "3DS"
+systemid = "3ds"
+
+# Libretro Information
+database = "Nintendo - Nintendo 3DS"
+supports_no_game = "false"
+savestate = "true"
+savestate_features = "basic"
+cheats = "false"
+input_descriptors = "true"
+memory_descriptors = "false"
+libretro_saves = "true"
+core_options = "true"
+core_options_version = "1.0"
+load_subsystem = "false"
+hw_render = "true"
+required_hw_api = "OpenGL ES >= 3.1"
+needs_fullpath = "true"
+disk_control = "false"
+is_experimental = "false"
+
+description = "Peel-3DS, the Azahar RF libretro core tuned for Panfrost OpenGL ES on the Anbernic RG DS. The core requires decrypted ROMs."

@@ -38,22 +38,30 @@ class EmulatorInfo(TypedDict):
     labwc: NotRequired[LabWCEmulatorInfo]
 
 
+def _rule_set_name(info_file: Path, /) -> str | None:
+    match info_file.stem.split('.'):
+        case [emulator, 'emulator']:
+            return emulator
+        case [core, emulator, 'core']:
+            return f'{emulator}.{core}'
+        case _:
+            return None
+
+
 def _main(info_path_file: Path, destination_dir: Path, /) -> None:
-    for info_file in (
-        Path(str_path)
+    for info_file, rule_set in (
+        (info_file, rule_set)
         for str_path in info_path_file.read_text().strip().split()
         if (info_file := Path(str_path))
-        and info_file.name.endswith(('.emulator.yml', '.emulator.yaml'))
-        and (parts := info_file.stem.split('.'))
-        and len(parts) == 2
-        and parts[-1] == 'emulator'
+        and info_file.suffix in ('.yml', '.yaml')
+        and (rule_set := _rule_set_name(info_file)) is not None
     ):
         emulator_info = safe_load_yaml12(info_file, EmulatorInfo) or {}
 
         if 'labwc' in emulator_info and 'window_rules' in emulator_info['labwc']:
             safe_dump_yaml12(
                 emulator_info['labwc']['window_rules'],
-                destination_dir / f'{info_file.stem.removesuffix(".emulator")}.labwc-rules.yml',
+                destination_dir / f'{rule_set}.labwc-rules.yml',
             )
 
 

@@ -1,0 +1,14 @@
+Include <vector> in memory_view.h for GCC 15
+
+diff --git a/src/common/memory_view.h b/src/common/memory_view.h
+index 79f04112..4f69f889 100644
+--- a/src/common/memory_view.h
++++ b/src/common/memory_view.h
+@@ -5,6 +5,7 @@
+ #pragma once
+ 
+ #include <cstddef>
++#include <vector>
+ #include "common/common_types.h"
+ 
+ namespace Common {

@@ -54,6 +54,7 @@
 - Libretro-ZEsarPCW for the Amstrad PCW, default as it needs no BIOS
 - OpenCDI as the default Philips CD-i emulator, with Digital Video Cartridge (FMV) support and save states
 - OpenRaven for Halo: Fireteam Raven on x86_64, in the new Raw Thrills system, with light gun support
+- Peel-3DS 3DS core on RK3568 devices with its Panfrost patches, and a Separate Windows layout that puts the bottom screen on the second display (default on the RG DS)
 - RetroAchievements hardcore mode can be set per system and per game
 - Retroid Pocket Flip 2 internal microphone
 - RomM PS3 games and DLC install

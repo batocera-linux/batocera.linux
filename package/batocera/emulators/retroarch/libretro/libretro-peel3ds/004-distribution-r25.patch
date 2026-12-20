@@ -1,0 +1,151 @@
+Peel-3DS r25.2: no HTTP credential fallback; DLC needs a matching ticket and content hashes.
+
+From https://github.com/ievy3/Peel-3DS/blob/0dc0967/test-device/r25.2/distribution.patch
+GPL-3.0-or-later, as the core. The Peel-3DS repository is offline since December 2026.
+
+diff --git a/src/citra_libretro/peel_api.h b/src/citra_libretro/peel_api.h
+index a291750d..08357fa8 100644
+--- a/src/citra_libretro/peel_api.h
++++ b/src/citra_libretro/peel_api.h
+@@ -41,9 +41,7 @@ enum peel_status {
+ 
+ enum peel_kind { PEEL_KIND_APP = 1, PEEL_KIND_DEMO = 2, PEEL_KIND_UPDATE = 3, PEEL_KIND_DLC = 4 };
+ 
+-enum peel_install_flags {
+-    PEEL_INSTALL_NO_VERIFY = 1 /* accept contents whose SHA-256 is not that of the TMD */
+-};
++/* Install flags are reserved. Pass zero. SHA-256 checks are mandatory. */
+ 
+ struct peel_cia_info {
+     uint32_t size;
+diff --git a/src/citra_libretro/peel_titles.inc b/src/citra_libretro/peel_titles.inc
+index e5d5be22..a47d40cf 100644
+--- a/src/citra_libretro/peel_titles.inc
++++ b/src/citra_libretro/peel_titles.inc
+@@ -516,8 +516,7 @@ static void LoadCia(const std::string& path, Cia& cia, peel_cia_info& info) {
+     info.kind = KindOf(cia.tmd.title_id);
+     info.content_count = static_cast<u32>(chunks.size());
+ 
+-    // The ticket is stored as it is, and nothing but the core's rights check reads it. Without
+-    // one the core grants everything.
++    // Require a parseable, matching ticket for DLC. This is not signature verification.
+     FileSys::Ticket ticket;
+     if (ticket_size == 0 ||
+         ticket.Load(std::span<const u8>{cia.ticket_raw}) != Loader::ResultStatus::Success ||
+@@ -526,7 +525,7 @@ static void LoadCia(const std::string& path, Cia& cia, peel_cia_info& info) {
+     }
+     info.ticket_ok = !cia.ticket_raw.empty();
+ 
+-    if (info.kind == 0) {
++    if (info.kind == 0 || (info.kind == PEEL_KIND_DLC && !info.ticket_ok)) {
+         Throw(PEEL_UNSUPPORTED);
+     }
+ 
+@@ -1197,12 +1196,12 @@ int peel_cia_inspect_v1(const char* path, struct peel_cia_info* out) {
+ 
+ int peel_cia_install_v1(const char* path, int flags,
+                         int (*progress)(void* ctx, uint64_t done, uint64_t total), void* ctx) {
+-    if (!path || (flags & ~PEEL_INSTALL_NO_VERIFY)) {
++    if (!path || flags != 0) {
+         return PEEL_BAD_ARGUMENT;
+     }
+     return PeelTitles::Guard([&] {
+         PeelTitles::RequireSession();
+-        PeelTitles::Install(path, !(flags & PEEL_INSTALL_NO_VERIFY), [&](u64 done, u64 total) {
++        PeelTitles::Install(path, true, [&](u64 done, u64 total) {
+             return progress != nullptr && progress(ctx, done, total) != 0;
+         });
+     });
+diff --git a/src/core/hle/service/am/am.cpp b/src/core/hle/service/am/am.cpp
+index a7b88ff4..458859f8 100644
+--- a/src/core/hle/service/am/am.cpp
++++ b/src/core/hle/service/am/am.cpp
+@@ -2234,9 +2234,7 @@ void Module::Interface::FindDLCContentInfos(Kernel::HLERequestContext& ctx) {
+                 FileSys::TitleMetadata tmd =
+                     GetTitleMetadata(async_data->media_type, async_data->title_id);
+ 
+-                // In normal circumstances, if there is no ticket we shouldn't be able to have
+-                // any contents either. However to keep compatibility with older emulator builds,
+-                // we give rights anyway if the ticket is not installed.
++                // Missing DLC tickets do not imply ownership.
+                 bool has_ticket = false;
+                 FileSys::Ticket ticket;
+                 std::scoped_lock lock(am->am_lists_mutex);
+@@ -2268,7 +2266,7 @@ void Module::Interface::FindDLCContentInfos(Kernel::HLERequestContext& ctx) {
+                         content_info.content_id = tmd.GetContentIDByIndex(index);
+                         content_info.size = tmd.GetContentSizeByIndex(index);
+                         content_info.ownership =
+-                            (!has_ticket || ticket.HasRights(index)) ? OWNERSHIP_OWNED : 0;
++                            (has_ticket && ticket.HasRights(index)) ? OWNERSHIP_OWNED : 0;
+ 
+                         if (TitleContentExists(async_data->media_type, async_data->title_id,
+                                                index)) {
+@@ -2402,9 +2400,7 @@ void Module::Interface::ListDLCContentInfos(Kernel::HLERequestContext& ctx) {
+                 FileSys::TitleMetadata tmd =
+                     GetTitleMetadata(async_data->media_type, async_data->title_id);
+ 
+-                // In normal circumstances, if there is no ticket we shouldn't be able to have
+-                // any contents either. However to keep compatibility with older emulator builds,
+-                // we give rights anyway if the ticket is not installed.
++                // Missing DLC tickets do not imply ownership.
+                 bool has_ticket = false;
+                 FileSys::Ticket ticket;
+                 std::scoped_lock lock(am->am_lists_mutex);
+@@ -2426,7 +2422,7 @@ void Module::Interface::ListDLCContentInfos(Kernel::HLERequestContext& ctx) {
+                         content_info.content_id = tmd.GetContentIDByIndex(i);
+                         content_info.size = tmd.GetContentSizeByIndex(i);
+                         content_info.ownership =
+-                            (!has_ticket || ticket.HasRights(static_cast<u16>(i))) ? OWNERSHIP_OWNED
++                            (has_ticket && ticket.HasRights(static_cast<u16>(i))) ? OWNERSHIP_OWNED
+                                                                                    : 0;
+ 
+                         if (TitleContentExists(async_data->media_type, async_data->title_id, i)) {
+@@ -3798,7 +3794,8 @@ void Module::Interface::CheckContentRights(Kernel::HLERequestContext& ctx) {
+         }
+     }
+ 
+-    bool has_rights = (!has_ticket || ticket.HasRights(content_index));
++    const bool has_rights = has_ticket ? ticket.HasRights(content_index)
++                                       : (tid >> 32) != TID_HIGH_DLC;
+ 
+     IPC::RequestBuilder rb = rp.MakeBuilder(2, 0);
+     rb.Push(ResultSuccess); // No error
+@@ -3823,7 +3820,8 @@ void Module::Interface::CheckContentRightsIgnorePlatform(Kernel::HLERequestConte
+         }
+     }
+ 
+-    bool has_rights = (!has_ticket || ticket.HasRights(content_index));
++    const bool has_rights = has_ticket ? ticket.HasRights(content_index)
++                                       : (tid >> 32) != TID_HIGH_DLC;
+ 
+     IPC::RequestBuilder rb = rp.MakeBuilder(2, 0);
+     rb.Push(ResultSuccess); // No error
+diff --git a/src/core/hle/service/http/http_c.cpp b/src/core/hle/service/http/http_c.cpp
+index 1240ccbd..a0f1d65b 100644
+--- a/src/core/hle/service/http/http_c.cpp
++++ b/src/core/hle/service/http/http_c.cpp
+@@ -34,8 +34,6 @@ SERIALIZE_EXPORT_IMPL(Service::HTTP::SessionData)
+ 
+ namespace Service::HTTP {
+ 
+-#include "ctr-common-1-cert.h"
+-#include "ctr-common-1-key.h"
+ 
+ namespace ErrCodes {
+ enum {
+@@ -2309,13 +2307,8 @@ void HTTP_C::DecryptClCertA() {
+     open_mode.read_flag.Assign(1);
+     auto file_result = archive.OpenFile(file_path, open_mode, 0);
+     if (file_result.Failed()) {
+-        LOG_ERROR(Service_HTTP, "ClCertA file missing, using default");
+-
+-        cert_file_data.resize(ctr_common_1_cert_bin_size);
+-        memcpy(cert_file_data.data(), ctr_common_1_cert_bin, cert_file_data.size());
+-
+-        key_file_data.resize(ctr_common_1_key_bin_size);
+-        memcpy(key_file_data.data(), ctr_common_1_key_bin, key_file_data.size());
++        LOG_ERROR(Service_HTTP, "ClCertA file missing");
++        return;
+     } else {
+         auto romfs = std::move(file_result).Unwrap();
+         std::vector<u8> romfs_buffer(romfs->GetSize());
