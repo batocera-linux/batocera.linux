@@ -57,7 +57,6 @@
 - Peel-3DS 3DS core on RK3568 devices with its Panfrost patches, and a Separate Windows layout that puts the bottom screen on the second display (default on the RG DS)
 - RetroAchievements hardcore mode can be set per system and per game
 - Retroid Pocket Flip 2 internal microphone
-- RomM PS3 games and DLC install
 - Save state manager for standalone emulators: states are saved, listed and loaded from EmulationStation and the BCC, loading live in game where the emulator allows it (e.g. PCSX2, PPSSPP and Mupen64Plus)
 - Trackball and spinner support in MAME and libretro MAME 2003-Plus, used for games flagged as trackball or spinner games
 - Trackball and spinner configuration menu from es for unknown devices
@@ -65,6 +64,7 @@
 - Lightguns color attribution when possible (sinden)
 - Xenia Edge 2x and 3x vertical resolution choices (1280x1440 and 1280x2160), lighter upscales than 2x for mid-range GPUs
 - Xbased, a new original Xbox emulator
+- Gopher64, a highly compatible N64 emulator
 - RomM support: libraries can be synced, with roms, bios, saves and metadata transparently downloaded to Batocera. Saves require at least RomM 5.5 as they're following the channels/snapshots model.
 ### Fixed
 - 8BitDo M30, Pro 2 and other wired controllers for Xbox were taken by the xpad driver instead of xone, losing their LED and profiles
@@ -223,7 +223,7 @@
 - Libretro-Atari800 to Nov 28, 2026 build
 - Libretro-Beetle-PCE to Nov 22, 2026 build
 - Libretro-Beetle-PCE-Fast to Nov 27, 2026 build
-- Libretro-Beetle-PSX to Dec 9, 2026 build
+- Libretro-Beetle-PSX to Dec 21, 2026 build
 - Libretro-Beetle-Saturn to Dec 8, 2026 build
 - Libretro-Beetle-SuperGrafx to Oct 6, 2026 build
 - Libretro-Beetle-VB to Dec 3, 2026 build
@@ -258,6 +258,7 @@
 - Libretro-Mupen64plus-Next to Nov 24, 2026 build
 - Libretro-NeoCD to Oct 3, 2026 build
 - Libretro-Nestopia to Dec 9, 2026 build
+- Libretro-O2EM to Dec 13, 2026 build
 - Libretro-Opera to Nov 30, 2026 build
 - Libretro-Parallel-N64 to Dec 10, 2026 build
 - Libretro-PC88 to Nov 20, 2026 build
