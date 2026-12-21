@@ -2385,9 +2385,14 @@ config BR2_PACKAGE_BATOCERA_WAYLAND_LABWC
 	select BR2_PACKAGE_WLR_RANDR
 
 	# Nested compositor for the gamescope game option
+	# Bifrost panvk (Mali-G52) lacks VK_EXT_robustness2, which gamescope requires
 	select BR2_PACKAGE_GAMESCOPE	if BR2_PACKAGE_BATOCERA_XWAYLAND && \
 					   BR2_PACKAGE_BATOCERA_VULKAN && \
-					   BR2_PACKAGE_BATOCERA_LUAJIT_ARCH_SUPPORTS
+					   BR2_PACKAGE_BATOCERA_LUAJIT_ARCH_SUPPORTS && \
+					   !BR2_PACKAGE_BATOCERA_TARGET_RK3562 && \
+					   !BR2_PACKAGE_BATOCERA_TARGET_RK3568 && \
+					   !BR2_PACKAGE_BATOCERA_TARGET_RK3576 && \
+					   !BR2_PACKAGE_BATOCERA_TARGET_A3GEN2
 
 config BR2_PACKAGE_BATOCERA_XWAYLAND
 	bool "batocera.linux xwayland packages selection"
