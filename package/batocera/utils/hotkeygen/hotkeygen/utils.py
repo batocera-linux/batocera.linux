@@ -33,6 +33,7 @@ from .paths import (
     CONFIG_SYSTEMDIR,
     CONFIG_USERDIR,
     DEVICE_NAME,
+    ES_INPUT_FILES,
 )
 
 if TYPE_CHECKING:
@@ -65,6 +66,87 @@ def get_input_device(udev_device: pyudev.Device, /) -> evdev.InputDevice[str] | 
                 input_device.close()
 
     return None
+
+
+def _guid_ids(guid: str, /) -> str:
+    # bus, vendor and product of an SDL GUID, the name CRC and driver bytes vary between SDL versions
+    return guid[0:4] + guid[8:12] + guid[16:20]
+
+
+def _device_guid_ids(device: evdev.InputDevice[str], /) -> str:
+    return ''.join(
+        f'{value & 0xFF:02x}{value >> 8:02x}'
+        for value in (device.info.bustype, device.info.vendor, device.info.product)
+    )
+
+
+# parsed per file, until its mtime changes
+_es_hotkey_cache: dict[Path, tuple[int, list[tuple[str, str, int]]]] = {}
+
+
+def _es_file_hotkey_codes(path: Path, /) -> list[tuple[str, str, int]]:
+    import xml.etree.ElementTree as ET
+
+    try:
+        mtime = path.stat().st_mtime_ns
+    except OSError:
+        return []
+
+    if (cached := _es_hotkey_cache.get(path)) is not None and cached[0] == mtime:
+        return cached[1]
+
+    try:
+        root = ET.parse(path).getroot()
+    except OSError, ET.ParseError:
+        return []
+
+    codes: list[tuple[str, str, int]] = []
+
+    for config in root.iterfind('./inputConfig[@type="joystick"]'):
+        hotkey = config.find('./input[@name="hotkey"][@type="button"]')
+
+        if hotkey is not None and (code := hotkey.get('code')) is not None:
+            codes.append((_guid_ids(config.get('deviceGUID', '')), config.get('deviceName', ''), int(code)))
+
+    _es_hotkey_cache[path] = (mtime, codes)
+    return codes
+
+
+def _es_hotkey_codes() -> list[tuple[str, str, int]]:
+    return [code for path in ES_INPUT_FILES for code in _es_file_hotkey_codes(path)]
+
+
+def is_hotkey_held(udev_context: pyudev.Context, /) -> bool:
+    """Whether a joystick holds the button ES has configured as its hotkey."""
+    held: list[tuple[str, str, set[int]]] = []
+
+    for udev_device in udev_context.list_devices(subsystem='input', ID_INPUT_JOYSTICK='1'):
+        if (input_device := get_input_device(udev_device)) is None:
+            continue
+
+        try:
+            if active_keys := set(input_device.active_keys()):
+                held.append((_device_guid_ids(input_device), input_device.name, active_keys))
+        finally:
+            input_device.close()
+
+    if not held:
+        return False
+
+    codes = _es_hotkey_codes()
+
+    for ids, name, active_keys in held:
+        # same precedence as the launcher: GUID and name, then GUID, then name
+        matches = (
+            [code for c_ids, c_name, code in codes if c_ids == ids and c_name == name]
+            or [code for c_ids, _, code in codes if c_ids == ids]
+            or [code for _, c_name, code in codes if c_name == name]
+        )
+
+        if matches and matches[0] in active_keys:
+            return True
+
+    return False
 
 
 def get_device_config_filename(device: evdev.InputDevice[str]) -> str:

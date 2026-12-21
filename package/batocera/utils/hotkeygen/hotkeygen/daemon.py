@@ -59,6 +59,7 @@ from .utils import (
     get_device_mapping_path,
     get_hotkeys_context,
     get_input_device,
+    is_hotkey_held,
     print_mapping,
     reset_pointer_position,
 )
@@ -451,6 +452,9 @@ class Daemon:
             self.__add_udev_device(device)
 
     async def __begin_hotkey(self, hotkey: str, /) -> HotkeyActivation | None:
+        if f'{hotkey}-hotkey' in self.context['keys'] and is_hotkey_held(self.udev_context):
+            hotkey = f'{hotkey}-hotkey'
+
         if (keys := self.context['keys'].get(hotkey)) is None:
             return None
 

@@ -37,4 +37,9 @@ CONFIG_DEFAULTDIR: Final = Path('/etc/hotkeygen')
 
 SYSTEM_DEFAULT_MAPPING: Final = CONFIG_DEFAULTDIR / 'default_mapping.conf'
 
+ES_INPUT_FILES: Final = (
+    CONFIGS / 'emulationstation' / 'es_input.cfg',
+    Path('/usr/share/emulationstation/es_input.cfg'),
+)
+
 DEVICE_NAME: Final = 'batocera hotkeys'
