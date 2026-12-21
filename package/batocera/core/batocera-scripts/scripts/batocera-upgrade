@@ -228,7 +228,7 @@ do_upgradecheck_0() {
         return 2
     fi
     echo "${available}"
-    [ "$available" != "$G_CURRENT_VERSION" ] && return 0 || return 12
+    [[ $(do_version_update "${G_CURRENT_VERSION}") -lt $(do_version_update "${available}") ]] && return 0 || return 12
 }
 
 # Upgrade Check for CLI, get updated url
