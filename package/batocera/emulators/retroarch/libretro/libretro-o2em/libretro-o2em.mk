@@ -3,8 +3,8 @@
 # libretro-o2em
 #
 ################################################################################
-# Version: Commits on Jul 21, 2026
-LIBRETRO_O2EM_VERSION = 679d6fec04963f6e70a7ec217e3d0ebb1fe472fc
+# Version: Commits on Dec 13, 2026
+LIBRETRO_O2EM_VERSION = 14629e951febf3ff15d3ecb47cc8b4d010e8f535
 LIBRETRO_O2EM_SITE = $(call github,libretro,libretro-o2em,$(LIBRETRO_O2EM_VERSION))
 LIBRETRO_O2EM_LICENSE = Artistic License
 LIBRETRO_O2EM_DEPENDENCIES += retroarch
