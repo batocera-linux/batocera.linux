@@ -31,12 +31,12 @@ import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final, cast
-
-import evdev
-from evdev import ecodes
+from typing import TYPE_CHECKING, Any, Final, cast
 
 from batocera_common.asyncio import cancel_all
+
+if TYPE_CHECKING:
+    import evdev
 
 _logger = logging.getLogger(__name__)
 _input_re: Final = re.compile(r'^/dev/input/event([0-9]*)$')
@@ -581,6 +581,8 @@ def main_unregister_device(device_key: str) -> None:
 
 
 async def _detect_device_loop(device: evdev.InputDevice[str], axis: list[int], flash_on_move: int) -> int:
+    from evdev import ecodes
+
     n = 0
 
     try:
@@ -602,6 +604,7 @@ async def _detect_device_loop(device: evdev.InputDevice[str], axis: list[int], f
 async def do_detection(
     device_pathes: list[tuple[str, list[int]]], duration: int, flash_on_move: int = 50
 ) -> tuple[str, list[int]] | None:
+    import evdev
 
     input_devices: list[evdev.InputDevice[str]] = []
     device_tasks: list[asyncio.Task[int]] = []
