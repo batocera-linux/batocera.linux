@@ -4,7 +4,7 @@
 #
 ################################################################################
 
-XBASED_VERSION = v1.3.10
+XBASED_VERSION = v1.4.3
 XBASED_SITE = $(call github,crazyriddler,xbased,$(XBASED_VERSION))
 XBASED_LICENSE = GPL-3.0+
 XBASED_LICENSE_FILES = COPYING LICENSE
