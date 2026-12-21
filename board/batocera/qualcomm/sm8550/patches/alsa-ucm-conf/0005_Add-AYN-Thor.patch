@@ -5,56 +5,75 @@ Subject: [PATCH] Add AYN Thor
 
 Add a Thor UCM profile with the verified built-in microphone route.
 Thor's internal mic uses the WCD938x DMIC3 path through SWR_MIC7.
----
- ucm2/AYN/Thor/AYN-Thor.conf        |  33 ++++++++++++
- ucm2/AYN/Thor/HiFi.conf            | 100 ++++++++++++++++++++++++++++++++++++
- ucm2/conf.d/sm8550/AYN-Thor.conf   |   1 +
- ucm2/conf.d/sm8550/ayn-AYNThor-.conf | 1 +
- 4 files changed, 135 insertions(+)
- create mode 100644 ucm2/AYN/Thor/AYN-Thor.conf
- create mode 100644 ucm2/AYN/Thor/HiFi.conf
- create mode 120000 ucm2/conf.d/sm8550/AYN-Thor.conf
- create mode 120000 ucm2/conf.d/sm8550/ayn-AYNThor-.conf
 
-diff --git a/ucm2/AYN/Thor/AYN-Thor.conf b/ucm2/AYN/Thor/AYN-Thor.conf
-new file mode 100644
-index 0000000..ecba163
---- /dev/null
-+++ b/ucm2/AYN/Thor/AYN-Thor.conf
-@@ -0,0 +1,33 @@
-+# Use case configuration for AYN Thor
-+
-+Syntax 4
-+
-+SectionUseCase."HiFi" {
-+	File "/AYN/Thor/HiFi.conf"
-+	Comment "HiFi quality Music."
-+}
-+
-+BootSequence [
-+	cset "name='RX_RX0 Digital Volume' 84"
-+	cset "name='RX_RX1 Digital Volume' 84"
-+	cset "name='HPHL Volume' 20"
-+	cset "name='HPHR Volume' 20"
-+	cset "name='SPK_L PCM Playback Volume' 0"
-+	cset "name='SPK_R PCM Playback Volume' 0"
-+	cset "name='ADC1 Volume' 20"
-+	cset "name='ADC2 Volume' 10"
-+]
-+
-+LibraryConfig.remap.Config {
-+
-+	ctl.default.map {
-+		"name='HP Volume'" {
-+			"name='HPHL Volume'".vindex.0 0
-+			"name='HPHR Volume'".vindex.1 0
+The mainline devicetree names the Thor's card AYN-Odin2, so the Odin 2
+configuration picks the Thor profile from the devicetree model.
+---
+ ucm2/AYN/Odin2/AYN-Odin2.conf |  49 +++++++++++++----
+ ucm2/AYN/Thor/HiFi.conf       | 100 ++++++++++++++++++++++++++++++++++
+ 2 files changed, 138 insertions(+), 11 deletions(-)
+
+diff --git a/ucm2/AYN/Odin2/AYN-Odin2.conf b/ucm2/AYN/Odin2/AYN-Odin2.conf
+index e4054ba..13750a4 100644
+--- a/ucm2/AYN/Odin2/AYN-Odin2.conf
++++ b/ucm2/AYN/Odin2/AYN-Odin2.conf
+@@ -3,18 +3,45 @@
+ 
+ Syntax 4
+ 
+-SectionUseCase."HiFi" {
+-	File "/AYN/Odin2/HiFi.conf"
+-	Comment "HiFi quality Music."
+-}
++# The Thor shares the Odin 2 sound card; its microphone is on DMIC3
++If.thor {
++	Condition {
++		Type String
++		Haystack "${sys:firmware/devicetree/base/model}"
++		Needle "AYN Thor"
++	}
++	True {
++		SectionUseCase."HiFi" {
++			File "/AYN/Thor/HiFi.conf"
++			Comment "HiFi quality Music."
 +		}
++
++		BootSequence [
++			cset "name='RX_RX0 Digital Volume' 84"
++			cset "name='RX_RX1 Digital Volume' 84"
++			cset "name='HPHL Volume' 20"
++			cset "name='HPHR Volume' 20"
++			cset "name='Amplifier L PCM Playback Volume' 0"
++			cset "name='Amplifier R PCM Playback Volume' 0"
++			cset "name='ADC1 Volume' 20"
++			cset "name='ADC2 Volume' 10"
++		]
++	}
++	False {
++		SectionUseCase."HiFi" {
++			File "/AYN/Odin2/HiFi.conf"
++			Comment "HiFi quality Music."
++		}
+ 
+-BootSequence [
+-	cset "name='RX_RX0 Digital Volume' 84"
+-	cset "name='RX_RX1 Digital Volume' 84"
+-	cset "name='HPHL Volume' 20"
+-	cset "name='HPHR Volume' 20"
+-	cset "name='ADC2 Volume' 10"
+-]
++		BootSequence [
++			cset "name='RX_RX0 Digital Volume' 84"
++			cset "name='RX_RX1 Digital Volume' 84"
++			cset "name='HPHL Volume' 20"
++			cset "name='HPHR Volume' 20"
++			cset "name='ADC2 Volume' 10"
++		]
 +	}
 +}
-+
-+Include.card-init.File "/lib/card-init.conf"
-+Include.ctl-remap.File "/lib/ctl-remap.conf"
-+Include.wcd-init.File "/codecs/wcd938x/init.conf"
+ 
+ LibraryConfig.remap.Config {
+ 
 diff --git a/ucm2/AYN/Thor/HiFi.conf b/ucm2/AYN/Thor/HiFi.conf
 new file mode 100644
 index 0000000..d9489f1
@@ -161,21 +180,3 @@ index 0000000..d9489f1
 +		JackHWMute "Speaker"
 +	}
 +}
-diff --git a/ucm2/conf.d/sm8550/AYN-Thor.conf b/ucm2/conf.d/sm8550/AYN-Thor.conf
-new file mode 120000
-index 0000000..6c6aaec
---- /dev/null
-+++ b/ucm2/conf.d/sm8550/AYN-Thor.conf
-@@ -0,0 +1 @@
-+../../AYN/Thor/AYN-Thor.conf
-\ No newline at end of file
-diff --git a/ucm2/conf.d/sm8550/ayn-AYNThor-.conf b/ucm2/conf.d/sm8550/ayn-AYNThor-.conf
-new file mode 120000
-index 0000000..6c6aaec
---- /dev/null
-+++ b/ucm2/conf.d/sm8550/ayn-AYNThor-.conf
-@@ -0,0 +1 @@
-+../../AYN/Thor/AYN-Thor.conf
-\ No newline at end of file
--- 
-2.49.0

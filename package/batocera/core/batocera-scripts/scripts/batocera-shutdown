@@ -302,6 +302,13 @@ block_input() {
             fi
         done
 
+        # A lid switch (SW_LID, bit 0 of the sw capabilities) must stay unblocked to wake the device
+        local sw_caps=$(cat "/sys/class/input/${event_node}/device/capabilities/sw" 2>/dev/null)
+        if (( ! found_in_whitelist )) && [ -n "${sw_caps}" ] && (( 0x${sw_caps##* } & 1 )); then
+            found_in_whitelist=1
+            echo "INFO: Whitelisting '${device_name}' (lid switch). Not blocking."
+        fi
+
         # If the device was not found in the whitelist, block it.
         if (( ! found_in_whitelist )); then
             echo "INFO: Blocking '${device_name}' (${device_path})"
