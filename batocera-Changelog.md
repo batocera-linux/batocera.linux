@@ -367,7 +367,7 @@
 - WINE Proton to proton-11.0-3
 - WINE TKG to 11.23
 - wxWidgets to v3.3.4
-- X86_64 / Zen3 kernel updated to 7.3.5
+- X86_64 / Zen3 kernel updated to 7.4
 - Xone to Dec 6, 2026 build
 - Xpadneo to Nov 29, 2026 build
 

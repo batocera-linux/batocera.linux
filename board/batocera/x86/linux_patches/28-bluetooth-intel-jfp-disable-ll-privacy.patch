@@ -1,10 +1,9 @@
 From: Diego Francio <dfrancio@gmail.com>
 Subject: [PATCH] Bluetooth: Disable LL Privacy on Intel JfP (8087:0aaa)
 
-Backport to Linux 7.2.8 of the series posted upstream on 2026-10-27:
+Backport to Linux 7.4 of the series posted upstream on 2026-10-27:
 https://patchwork.kernel.org/project/bluetooth/cover/20261027164359.460369-1-dfrancio@gmail.com/
-The two patches are squashed. BTUSB_BROKEN_LL_PRIVACY uses BIT(30)
-because BIT(29) is BTUSB_BROKEN_EXT_SCAN in this tree.
+The two patches are squashed.
 
 The Intel Jefferson Peak controller (Wireless-AC 9460/9462/9560,
 USB 8087:0aaa) reports LL Privacy support, but since commit
@@ -21,18 +20,19 @@ used on it.
 Fixes: e209e5ccc5ac ("Bluetooth: MGMT: Mark LL Privacy as stable")
 Signed-off-by: Diego Francio <dfrancio@gmail.com>
 ---
-diff -ruN a/drivers/bluetooth/btusb.c b/drivers/bluetooth/btusb.c
---- a/drivers/bluetooth/btusb.c	2026-11-01 14:50:32.306038224 -0500
-+++ b/drivers/bluetooth/btusb.c	2026-11-01 14:50:32.322142238 -0500
-@@ -69,6 +69,7 @@
+diff --git a/drivers/bluetooth/btusb_main.c b/drivers/bluetooth/btusb_main.c
+index 95398e2ca..6e5f848ae 100644
+--- a/drivers/bluetooth/btusb_main.c
++++ b/drivers/bluetooth/btusb_main.c
+@@ -70,6 +70,7 @@ static struct usb_driver btusb_driver;
+ #define BTUSB_INTEL_NO_WBS_SUPPORT	BIT(26)
  #define BTUSB_ACTIONS_SEMI		BIT(27)
  #define BTUSB_BARROT			BIT(28)
- #define BTUSB_BROKEN_EXT_SCAN		BIT(29)
-+#define BTUSB_BROKEN_LL_PRIVACY		BIT(30)
++#define BTUSB_BROKEN_LL_PRIVACY		BIT(29)
+ #define BTUSB_QUALCOMM			BIT(30)
  
  static const struct usb_device_id btusb_table[] = {
- 	/*
-@@ -515,7 +516,8 @@
+@@ -529,7 +530,8 @@ static const struct usb_device_id quirks_table[] = {
  	{ USB_DEVICE(0x8087, 0x0a2b), .driver_info = BTUSB_INTEL_COMBINED },
  	{ USB_DEVICE(0x8087, 0x0aa7), .driver_info = BTUSB_INTEL_COMBINED |
  						     BTUSB_INTEL_BROKEN_SHUTDOWN_LED },
@@ -42,7 +42,7 @@ diff -ruN a/drivers/bluetooth/btusb.c b/drivers/bluetooth/btusb.c
  
  	/* Other Intel Bluetooth devices */
  	{ USB_VENDOR_AND_INTERFACE_INFO(0x8087, 0xe0, 0x01, 0x01),
-@@ -4355,6 +4357,9 @@
+@@ -4610,6 +4612,9 @@ static int btusb_probe(struct usb_interface *intf,
  			btintel_set_flag(hdev, INTEL_BROKEN_SHUTDOWN_LED);
  	}
  
@@ -52,24 +52,11 @@ diff -ruN a/drivers/bluetooth/btusb.c b/drivers/bluetooth/btusb.c
  	if (id->driver_info & BTUSB_MARVELL)
  		hdev->set_bdaddr = btusb_set_bdaddr_marvell;
  
-diff -ruN a/include/net/bluetooth/hci_core.h b/include/net/bluetooth/hci_core.h
---- a/include/net/bluetooth/hci_core.h	2026-11-01 14:50:32.305063102 -0500
-+++ b/include/net/bluetooth/hci_core.h	2026-11-01 14:50:32.320227613 -0500
-@@ -1990,7 +1990,9 @@
- #define scan_coded(dev) (((dev)->le_tx_def_phys & HCI_LE_SET_PHY_CODED) || \
- 			 ((dev)->le_rx_def_phys & HCI_LE_SET_PHY_CODED))
- 
--#define ll_privacy_capable(dev) ((dev)->le_features[0] & HCI_LE_LL_PRIVACY)
-+#define ll_privacy_capable(dev) (((dev)->le_features[0] & HCI_LE_LL_PRIVACY) && \
-+				 !hci_test_quirk((dev), \
-+						 HCI_QUIRK_BROKEN_LL_PRIVACY))
- #define ll_privacy_enabled(dev) (le_enabled(dev) && ll_privacy_capable(dev))
- 
- #define privacy_mode_capable(dev) (ll_privacy_capable(dev) && \
-diff -ruN a/include/net/bluetooth/hci.h b/include/net/bluetooth/hci.h
---- a/include/net/bluetooth/hci.h	2026-11-01 14:50:32.304982711 -0500
-+++ b/include/net/bluetooth/hci.h	2026-11-01 14:50:32.319821202 -0500
-@@ -375,6 +375,16 @@
+diff --git a/include/net/bluetooth/hci.h b/include/net/bluetooth/hci.h
+index 25b541ace..d7a9e65f8 100644
+--- a/include/net/bluetooth/hci.h
++++ b/include/net/bluetooth/hci.h
+@@ -375,6 +375,16 @@ enum {
  	 */
  	HCI_QUIRK_BROKEN_READ_PAGE_SCAN_TYPE,
  
@@ -86,3 +73,18 @@ diff -ruN a/include/net/bluetooth/hci.h b/include/net/bluetooth/hci.h
  	__HCI_NUM_QUIRKS,
  };
  
+diff --git a/include/net/bluetooth/hci_core.h b/include/net/bluetooth/hci_core.h
+index 7cf63bc0f..e5171b0ae 100644
+--- a/include/net/bluetooth/hci_core.h
++++ b/include/net/bluetooth/hci_core.h
+@@ -2069,7 +2069,9 @@ void hci_conn_del_sysfs(struct hci_conn *conn);
+ #define scan_coded(dev) (((dev)->le_tx_def_phys & HCI_LE_SET_PHY_CODED) || \
+ 			 ((dev)->le_rx_def_phys & HCI_LE_SET_PHY_CODED))
+ 
+-#define ll_privacy_capable(dev) ((dev)->le_features[0] & HCI_LE_LL_PRIVACY)
++#define ll_privacy_capable(dev) (((dev)->le_features[0] & HCI_LE_LL_PRIVACY) && \
++				 !hci_test_quirk((dev), \
++						 HCI_QUIRK_BROKEN_LL_PRIVACY))
+ #define ll_privacy_enabled(dev) (le_enabled(dev) && ll_privacy_capable(dev))
+ 
+ #define privacy_mode_capable(dev) (ll_privacy_capable(dev) && \
