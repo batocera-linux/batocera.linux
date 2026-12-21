@@ -21,17 +21,19 @@ harmless -- the files do not overlap and nothing is compiled until every patch
 has been applied.
 
 ---
+diff --git a/drivers/gpu/drm/drm_panel.c b/drivers/gpu/drm/drm_panel.c
+index c00529b..de47e57 100644
 --- a/drivers/gpu/drm/drm_panel.c
 +++ b/drivers/gpu/drm/drm_panel.c
-@@ -23,6 +23,7 @@
- 
+@@ -8,6 +8,7 @@
  #include <linux/backlight.h>
+ #include <linux/debugfs.h>
  #include <linux/err.h>
 +#include <linux/math64.h>
  #include <linux/export.h>
  #include <linux/module.h>
  #include <linux/of.h>
-@@ -715,6 +716,111 @@
+@@ -1277,6 +1278,111 @@ int devm_drm_panel_add_follower(struct device *follower_dev,
  }
  EXPORT_SYMBOL(devm_drm_panel_add_follower);
  
@@ -143,9 +145,11 @@ has been applied.
  #if IS_REACHABLE(CONFIG_BACKLIGHT_CLASS_DEVICE)
  /**
   * drm_panel_of_backlight - use backlight device node for backlight
+diff --git a/include/drm/drm_panel.h b/include/drm/drm_panel.h
+index 58113ea..b343618 100644
 --- a/include/drm/drm_panel.h
 +++ b/include/drm/drm_panel.h
-@@ -379,6 +379,18 @@
+@@ -392,6 +392,18 @@ static inline int devm_drm_panel_add_follower(struct device *follower_dev,
  }
  #endif
  
