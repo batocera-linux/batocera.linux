@@ -1,0 +1,47 @@
+Use the system SDL3 and SDL3_ttf on Linux
+
+Link against Batocera's SDL3 and SDL3_ttf packages. The system headers
+are available in the target sysroot. Add the Cargo build output
+include directories on platforms that still build SDL from source.
+
+diff --git a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -45,6 +45,12 @@
+ rfd = {version = "0.18", optional = true }
+ dirs = "7.0"
+ open = { version = "5.3", optional = true }
++
++[target.'cfg(target_os = "linux")'.dependencies]
++sdl3-sys = "0.7"
++sdl3-ttf-sys = "0.7"
++
++[target.'cfg(not(any(target_os = "android", target_os = "linux")))'.dependencies]
+ sdl3-sys = { version = "0.7", features = ["build-from-source-static"] }
+ sdl3-ttf-sys = { version = "0.7", features = ["build-static-vendored", "no-sdlttf-harfbuzz", "no-sdlttf-plutosvg"] }
+ 
+diff --git a/build.rs b/build.rs
+--- a/build.rs
++++ b/build.rs
+@@ -73,14 +73,13 @@
+         .include("parallel-rdp/parallel-rdp-standalone/volk")
+         .include("parallel-rdp/parallel-rdp-standalone/vulkan")
+         .include("parallel-rdp/parallel-rdp-standalone/vulkan-headers/include")
+-        .include("parallel-rdp/parallel-rdp-standalone/util")
+-        .include(
+-            std::path::PathBuf::from(std::env::var("DEP_SDL3_OUT_DIR").unwrap()).join("include"),
+-        )
+-        .include(
+-            std::path::PathBuf::from(std::env::var("DEP_SDL3_TTF_OUT_DIR").unwrap())
+-                .join("include"),
+-        );
++        .include("parallel-rdp/parallel-rdp-standalone/util");
++
++    for var in ["DEP_SDL3_OUT_DIR", "DEP_SDL3_TTF_OUT_DIR"] {
++        if let Some(out_dir) = std::env::var_os(var) {
++            rdp_build.include(std::path::PathBuf::from(out_dir).join("include"));
++        }
++    }
+ 
+     let mut retroachievements_build = cc::Build::new();
+     retroachievements_build

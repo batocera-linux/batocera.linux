@@ -1,0 +1,125 @@
+features:
+  - cheevos
+shared_features:
+  - powermode
+  - cpucluster
+  - tdp
+  - platformprofile
+  - videomode
+custom_features:
+  gopher64_upscale:
+    group: GRAPHICS
+    prompt: RENDERING RESOLUTION
+    description: Render at a multiple of the native Nintendo 64 resolution. Higher values require more GPU power.
+    choices:
+      1x (Native): "1"
+      2x: "2"
+      4x: "4"
+      8x: "8"
+  gopher64_ssaa:
+    group: GRAPHICS
+    prompt: SSAA DOWNSCALING
+    description: Downsample the upscaled image to native resolution to smooth jagged edges.
+    choices:
+      'Off': "0"
+      'On': "1"
+  gopher64_integer_scaling:
+    group: GRAPHICS
+    prompt: INTEGER SCALING
+    description: Scale the image in whole-number steps to reduce scaling artefacts. This can leave borders.
+    choices:
+      'Off': "0"
+      'On': "1"
+  gopher64_widescreen:
+    group: GRAPHICS
+    prompt: WIDESCREEN STRETCH
+    description: Stretch the image to 16:9 for games with an anamorphic widescreen mode.
+    choices:
+      'Off': "0"
+      'On': "1"
+  gopher64_vsync:
+    group: GRAPHICS
+    prompt: VSYNC
+    description: Synchronise frame presentation with the display refresh to reduce tearing.
+    choices:
+      'Off': "0"
+      'On': "1"
+  gopher64_crt:
+    group: GRAPHICS
+    prompt: CRT SHADER
+    description: Apply the CRT Aperture shader. The display area must be at least as large as the internal rendering resolution.
+    choices:
+      'Off': "0"
+      'On': "1"
+  gopher64_overclock:
+    group: ADVANCED OPTIONS
+    prompt: OVERCLOCK N64 CPU
+    description: Raise the emulated CPU clock from 93.75 MHz to 125 MHz. Games that depend on CPU timing may run faster.
+    choices:
+      'Off': "0"
+      'On': "1"
+  gopher64_disable_expansion_pak:
+    group: ADVANCED OPTIONS
+    prompt: DISABLE EXPANSION PAK
+    description: Limit emulated memory to the base console's 4 MB. Games that require the Expansion Pak need 8 MB.
+    choices:
+      'Off': "0"
+      'On': "1"
+  gopher64_rewind:
+    group: ADVANCED OPTIONS
+    prompt: REWIND
+    description: Keep up to 30 seconds of gameplay history for rewinding in one-second steps.
+    choices:
+      'Off': "0"
+      'On': "1"
+  gopher64_usb:
+    group: ADVANCED OPTIONS
+    prompt: EMULATE UNFLOADER
+    description: Emulate the USB link used by UNFLoader-compatible Nintendo 64 homebrew.
+    choices:
+      'Off': "0"
+      'On': "1"
+  gopher64_emulate_vru:
+    group: CONTROLS
+    prompt: EMULATE VOICE RECOGNITION UNIT
+    description: Enable the voice accessory for Hey You, Pikachu! and Densha de Go!
+    choices:
+      'Off': "0"
+      'On': "1"
+  gopher64-controller1:
+    submenu: CONTROLLER 1
+    prompt: CONTROLLER TYPE
+    description: Select N64 to use the N64 layout for a controller that is not detected automatically.
+    choices:
+      Detect: detect
+      N64: n64
+  gopher64-controller2:
+    submenu: CONTROLLER 2
+    prompt: CONTROLLER TYPE
+    description: Select N64 to use the N64 layout for a controller that is not detected automatically.
+    choices:
+      Detect: detect
+      N64: n64
+  gopher64-controller3:
+    submenu: CONTROLLER 3
+    prompt: CONTROLLER TYPE
+    description: Select N64 to use the N64 layout for a controller that is not detected automatically.
+    choices:
+      Detect: detect
+      N64: n64
+  gopher64-controller4:
+    submenu: CONTROLLER 4
+    prompt: CONTROLLER TYPE
+    description: Select N64 to use the N64 layout for a controller that is not detected automatically.
+    choices:
+      Detect: detect
+      N64: n64
+file_extensions:
+  - z64
+  - n64
+  - v64
+  - bin
+  - zip
+  - 7z
+systems:
+  - n64

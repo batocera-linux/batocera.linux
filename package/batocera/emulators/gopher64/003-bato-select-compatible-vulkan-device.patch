@@ -1,0 +1,115 @@
+Require storage-buffer support during Vulkan device selection
+
+Check paraLLEl-RDP requirements in the same Vulkan instance that will
+present the game. Keep an explicit GPU index if that device is compatible.
+
+diff --git a/parallel-rdp/parallel-rdp-standalone/vulkan/context.cpp b/parallel-rdp/parallel-rdp-standalone/vulkan/context.cpp
+--- a/parallel-rdp/parallel-rdp-standalone/vulkan/context.cpp
++++ b/parallel-rdp/parallel-rdp-standalone/vulkan/context.cpp
+@@ -880,6 +880,44 @@
+ 	}
+ }
+ 
++static bool device_supports_storage_buffers(VkPhysicalDevice candidate, uint32_t instance_api_version)
++{
++	VkPhysicalDeviceProperties props = {};
++	vkGetPhysicalDeviceProperties(candidate, &props);
++
++	uint32_t api_version = std::min(instance_api_version, props.apiVersion);
++	if (api_version < VK_API_VERSION_1_1 || props.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU)
++		return false;
++
++	// Granite uses the KHR feature structs when it cannot use Vulkan 1.2 core.
++	if (api_version < VK_API_VERSION_1_2)
++	{
++		uint32_t count = 0;
++		if (vkEnumerateDeviceExtensionProperties(candidate, nullptr, &count, nullptr) != VK_SUCCESS)
++			return false;
++
++		std::vector<VkExtensionProperties> extensions(count);
++		if (vkEnumerateDeviceExtensionProperties(candidate, nullptr, &count, extensions.data()) != VK_SUCCESS)
++			return false;
++
++		auto has_extension = [&](const char *name) {
++			return std::any_of(extensions.begin(), extensions.end(), [&](const VkExtensionProperties &extension) {
++				return strcmp(extension.extensionName, name) == 0;
++			});
++		};
++
++		if (!has_extension(VK_KHR_8BIT_STORAGE_EXTENSION_NAME) || !has_extension(VK_KHR_16BIT_STORAGE_EXTENSION_NAME))
++			return false;
++	}
++
++	VkPhysicalDevice16BitStorageFeatures storage16 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_16BIT_STORAGE_FEATURES };
++	VkPhysicalDevice8BitStorageFeatures storage8 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_8BIT_STORAGE_FEATURES, &storage16 };
++	VkPhysicalDeviceFeatures2 features = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &storage8 };
++	vkGetPhysicalDeviceFeatures2(candidate, &features);
++
++	return storage8.storageBuffer8BitAccess && storage16.storageBuffer16BitAccess;
++}
++
+ QueueInfo::QueueInfo()
+ {
+ 	for (auto &index : family_indices)
+@@ -945,6 +983,11 @@
+                             const VkPhysicalDeviceFeatures *required_features,
+                             ContextCreationFlags flags)
+ {
++	auto device_is_compatible = [&](VkPhysicalDevice candidate) {
++		return physical_device_supports_surface_and_profile(candidate, surface) &&
++		       device_supports_storage_buffers(candidate, ext.instance_api_core_version);
++	};
++
+ 	gpu = gpu_;
+ 	if (gpu == VK_NULL_HANDLE)
+ 	{
+@@ -953,7 +996,10 @@
+ 			return false;
+ 
+ 		if (gpu_count == 0)
++		{
++			LOGE("No Vulkan GPU was found. Gopher64 requires 8-bit and 16-bit storage buffers.\n");
+ 			return false;
++		}
+ 
+ 		std::vector<VkPhysicalDevice> gpus(gpu_count);
+ 		if (vkEnumeratePhysicalDevices(instance, &gpu_count, gpus.data()) != VK_SUCCESS)
+@@ -980,9 +1026,9 @@
+ 
+ 		if (gpu != VK_NULL_HANDLE)
+ 		{
+-			if (!physical_device_supports_surface_and_profile(gpu, surface))
++			if (!device_is_compatible(gpu))
+ 			{
+-				LOGE("Selected physical device which does not support surface.\n");
++				LOGW("Vulkan GPU %d cannot present or lacks 8-bit or 16-bit storage-buffer support.\n", gpu_index);
+ 				gpu = VK_NULL_HANDLE;
+ 			}
+ 		}
+@@ -994,7 +1040,7 @@
+ 			for (size_t i = gpus.size(); i; i--)
+ 			{
+ 				unsigned score = device_score(gpus[i - 1]);
+-				if (score >= max_score && physical_device_supports_surface_and_profile(gpus[i - 1], surface))
++				if (score >= max_score && device_is_compatible(gpus[i - 1]))
+ 				{
+ 					max_score = score;
+ 					gpu = gpus[i - 1];
+@@ -1004,13 +1050,13 @@
+ 
+ 		if (gpu == VK_NULL_HANDLE)
+ 		{
+-			LOGE("Found not GPU which supports surface.\n");
++			LOGE("No Vulkan GPU can present and supports both 8-bit and 16-bit storage buffers.\n");
+ 			return false;
+ 		}
+ 	}
+-	else if (!physical_device_supports_surface_and_profile(gpu, surface))
+-	{
+-		LOGE("Selected physical device does not support surface.\n");
++	else if (!device_is_compatible(gpu))
++	{
++		LOGE("The selected Vulkan GPU cannot present or lacks 8-bit or 16-bit storage-buffer support.\n");
+ 		return false;
+ 	}
+ 

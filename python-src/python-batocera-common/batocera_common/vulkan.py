@@ -59,6 +59,7 @@ class VulkanGPU:
     uuid: str | None
     api_version: str
     extensions: frozenset[str]
+    features: frozenset[str] = frozenset()
 
     @cached_property
     def is_discrete(self) -> bool:
@@ -125,9 +126,10 @@ def _parse_device_extensions(block: str) -> frozenset[str]:
 
 
 def _parse_gpu_block(index: int, block: str) -> VulkanGPU:
+    properties_block, _, features_block = block.partition('VkPhysicalDeviceFeatures:')
     properties = {
         match.group('key'): match.group('value').strip()
-        for match in _KEY_VALUE_RE.finditer(block)
+        for match in _KEY_VALUE_RE.finditer(properties_block)
         if match.group('key') in {'deviceName', 'deviceType', 'deviceUUID', 'apiVersion'}
     }
 
@@ -138,6 +140,9 @@ def _parse_gpu_block(index: int, block: str) -> VulkanGPU:
         uuid=properties.get('deviceUUID'),
         api_version=_parse_api_version(properties.get('apiVersion', '')),
         extensions=_parse_device_extensions(block),
+        features=frozenset(
+            match.group('key') for match in _KEY_VALUE_RE.finditer(features_block) if match.group('value') == 'true'
+        ),
     )
 
 
@@ -176,13 +181,13 @@ def _vulkan_env() -> dict[str, str]:
     return env
 
 
-async def get_vulkan_info() -> VulkanInfo | None:
+async def get_vulkan_info(*, extra_env: dict[str, str] | None = None) -> VulkanInfo | None:
     if not _VULKAN_INFO_BIN.exists():
         _logger.warning('vulkaninfo binary not found.')
         return None
 
     try:
-        proc = await run(_VULKAN_INFO_BIN, check=True, text=True, env=_vulkan_env())
+        proc = await run(_VULKAN_INFO_BIN, check=True, text=True, env=_vulkan_env() | (extra_env or {}))
     except Exception:
         _logger.exception('Error running vulkaninfo')
         return None
