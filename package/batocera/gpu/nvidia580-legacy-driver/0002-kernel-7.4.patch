@@ -1,0 +1,262 @@
+Subject: [PATCH] Fix build for kernel 7.4
+
+Port the atomic_create_state plane and crtc hooks and the
+drm/clients/drm_fbdev_helper.h include from the 620.85.02 open kernel
+modules. 7.4 removed the plane and crtc reset hooks and moved the fbdev
+helper header.
+
+diff --git a/kernel/conftest.sh b/kernel/conftest.sh
+--- a/kernel/conftest.sh
++++ b/kernel/conftest.sh
+@@ -4255,6 +4255,71 @@ compile_test() {
+             compile_check_conftest "$CODE" "NV_DMA_FENCE_OPS_HAS_USE_64BIT_SEQNO" "" "types"
+         ;;
+ 
++        drm_plane_funcs_has_atomic_create_state)
++            #
++            # Determine if drm_plane_funcs has a 'atomic_create_state' function pointer.
++            #
++            # Added by commit 1a185ddecaf9 ("drm/plane: Add new atomic_create_state callback")
++            # in v7.3-rc1.
++            #
++            CODE="
++            #include <drm/drm_atomic_helper.h>
++
++            int conftest_drm_plane_funcs_has_atomic_create_state(void) {
++                return offsetof(struct drm_plane_funcs, atomic_create_state);
++            }"
++
++            compile_check_conftest "$CODE" "NV_DRM_PLANE_FUNCS_HAS_ATOMIC_CREATE_STATE" "" "types"
++        ;;
++        drm_crtc_funcs_has_atomic_create_state)
++            #
++            # Determine if drm_crtc_funcs has a 'atomic_create_state' function pointer.
++            #
++            # Added by commit 58d426b5ed0d ("drm/crtc: Add new atomic_create_state callback")
++            # in v7.3-rc1.
++            #
++            CODE="
++            #include <drm/drm_atomic_helper.h>
++
++            int conftest_drm_crtc_funcs_has_atomic_create_state(void) {
++                return offsetof(struct drm_crtc_funcs, atomic_create_state);
++            }"
++
++            compile_check_conftest "$CODE" "NV_DRM_CRTC_FUNCS_HAS_ATOMIC_CREATE_STATE" "" "types"
++        ;;
++        drm_atomic_helper_plane_state_init)
++            #
++            # Determine if __drm_atomic_helper_plane_state_init is present.
++            #
++            # Added by commit 3e5656ea5e73 ("drm/atomic-state-helper: Rename
++            # __drm_atomic_helper_plane_state_reset()") in v7.3-rc1.
++            #
++            CODE="
++            #include <drm/drm_atomic_helper.h>
++
++            void conftest_drm_atomic_helper_plane_state_init() {
++                __drm_atomic_helper_plane_state_init();
++            }"
++
++            compile_check_conftest "$CODE" "NV_DRM_ATOMIC_HELPER_PLANE_STATE_INIT" "" "functions"
++        ;;
++        drm_atomic_helper_crtc_state_init)
++            #
++            # Determine if __drm_atomic_helper_crtc_state_init is present.
++            #
++            # Added by commit 915fdd2c7e87 ("drm/atomic-state-helper: Rename
++            # __drm_atomic_helper_crtc_state_reset()") in v7.3-rc1.
++            #
++            CODE="
++            #include <drm/drm_atomic_helper.h>
++
++            void conftest_drm_atomic_helper_crtc_state_init() {
++                __drm_atomic_helper_crtc_state_init();
++            }"
++
++            compile_check_conftest "$CODE" "NV_DRM_ATOMIC_HELPER_CRTC_STATE_INIT" "" "functions"
++        ;;
++
+         drm_fbdev_generic_setup)
+             #
+             # Determine whether drm_fbdev_generic_setup is present.
+@@ -4265,7 +4330,11 @@ compile_test() {
+             # in v6.11.
+             #
+             CODE="
++            #if defined(NV_DRM_CLIENTS_DRM_FBDEV_HELPER_H_PRESENT)
++            #include <drm/clients/drm_fbdev_helper.h>
++            #else
+             #include <drm/drm_fb_helper.h>
++            #endif
+             #if defined(NV_DRM_DRM_FBDEV_GENERIC_H_PRESENT)
+             #include <drm/drm_fbdev_generic.h>
+             #endif
+@@ -4285,7 +4354,11 @@ compile_test() {
+             # 1000634477d8 ("drm/fbdev-ttm:Convert to client-setup") in v6.13.
+             #
+             CODE="
++            #if defined(NV_DRM_CLIENTS_DRM_FBDEV_HELPER_H_PRESENT)
++            #include <drm/clients/drm_fbdev_helper.h>
++            #else
+             #include <drm/drm_fb_helper.h>
++            #endif
+             #if defined(NV_DRM_DRM_FBDEV_TTM_H_PRESENT)
+             #include <drm/drm_fbdev_ttm.h>
+             #endif
+@@ -4307,7 +4380,11 @@ compile_test() {
+             # in linux-next b86711c6d6e2.
+             #
+             CODE="
++            #if defined(NV_DRM_CLIENTS_DRM_FBDEV_HELPER_H_PRESENT)
++            #include <drm/clients/drm_fbdev_helper.h>
++            #else
+             #include <drm/drm_fb_helper.h>
++            #endif
+             #if defined(NV_DRM_DRM_CLIENT_SETUP_H_PRESENT)
+             #include <drm/drm_client_setup.h>
+             #elif defined(NV_DRM_CLIENTS_DRM_CLIENT_SETUP_H_PRESENT)
+diff --git a/kernel/header-presence-tests.mk b/kernel/header-presence-tests.mk
+--- a/kernel/header-presence-tests.mk
++++ b/kernel/header-presence-tests.mk
+@@ -11,6 +11,7 @@ NV_HEADER_PRESENCE_TESTS = \
+   drm/drm_client_setup.h \
+   drm/drm_probe_helper.h \
+   drm/clients/drm_client_setup.h \
++  drm/clients/drm_fbdev_helper.h \
+   dt-bindings/interconnect/tegra_icc_id.h \
+   generated/autoconf.h \
+   generated/compile.h \
+diff --git a/kernel/nvidia-drm/nvidia-drm-crtc.c b/kernel/nvidia-drm/nvidia-drm-crtc.c
+--- a/kernel/nvidia-drm/nvidia-drm-crtc.c
++++ b/kernel/nvidia-drm/nvidia-drm-crtc.c
+@@ -1912,6 +1912,31 @@ static int nv_drm_plane_atomic_get_property(
+     return -EINVAL;
+ }
+ 
++#if defined(NV_DRM_PLANE_FUNCS_HAS_ATOMIC_CREATE_STATE)
++/**
++ * nv_drm_plane_atomic_create_state - plane state creation hook
++ * @plane: DRM plane
++ *
++ * Allocate an empty DRM plane state.
++ */
++static struct drm_plane_state *nv_drm_plane_atomic_create_state(struct drm_plane *plane)
++{
++    struct nv_drm_plane_state *nv_plane_state =
++        nv_drm_calloc(1, sizeof(*nv_plane_state));
++
++    if (!nv_plane_state) {
++        return ERR_PTR(-ENOMEM);
++    }
++
++#if defined(NV_DRM_ATOMIC_HELPER_PLANE_STATE_INIT)
++    __drm_atomic_helper_plane_state_init(&nv_plane_state->base, plane);
++#else
++    __drm_atomic_helper_plane_state_reset(&nv_plane_state->base, plane);
++#endif
++
++    return &nv_plane_state->base;
++}
++#else
+ /**
+  * nv_drm_plane_atomic_reset - plane state reset hook
+  * @plane: DRM plane
+@@ -1942,6 +1967,7 @@ static void nv_drm_plane_atomic_reset(struct drm_plane *plane)
+         kfree(nv_plane_state);
+     }
+ }
++#endif
+ 
+ 
+ static struct drm_plane_state *
+@@ -2056,7 +2082,11 @@ static const struct drm_plane_funcs nv_plane_funcs = {
+     .update_plane           = drm_atomic_helper_update_plane,
+     .disable_plane          = drm_atomic_helper_disable_plane,
+     .destroy                = nv_drm_plane_destroy,
++#if defined(NV_DRM_PLANE_FUNCS_HAS_ATOMIC_CREATE_STATE)
++    .atomic_create_state    = nv_drm_plane_atomic_create_state,
++#else
+     .reset                  = nv_drm_plane_atomic_reset,
++#endif
+     .atomic_get_property    = nv_drm_plane_atomic_get_property,
+     .atomic_set_property    = nv_drm_plane_atomic_set_property,
+     .atomic_duplicate_state = nv_drm_plane_atomic_duplicate_state,
+@@ -2143,6 +2173,30 @@ static inline struct nv_drm_crtc_state *nv_drm_crtc_state_alloc(void)
+ }
+ 
+ 
++#if defined(NV_DRM_CRTC_FUNCS_HAS_ATOMIC_CREATE_STATE)
++/**
++ * nv_drm_atomic_crtc_atomic_create_state - crtc state creation hook
++ * @crtc: DRM crtc
++ *
++ * Allocate an empty DRM crtc state.
++ */
++static struct drm_crtc_state *nv_drm_atomic_crtc_atomic_create_state(struct drm_crtc *crtc)
++{
++    struct nv_drm_crtc_state *nv_state = nv_drm_crtc_state_alloc();
++
++    if (!nv_state) {
++        return ERR_PTR(-ENOMEM);
++    }
++
++#if defined(NV_DRM_ATOMIC_HELPER_CRTC_STATE_INIT)
++    __drm_atomic_helper_crtc_state_init(&nv_state->base, crtc);
++#else
++    __drm_atomic_helper_crtc_state_reset(&nv_state->base, crtc);
++#endif
++
++    return &nv_state->base;
++}
++#else
+ /**
+  * nv_drm_atomic_crtc_reset - crtc state reset hook
+  * @crtc: DRM crtc
+@@ -2172,6 +2226,7 @@ static void nv_drm_atomic_crtc_reset(struct drm_crtc *crtc)
+         kfree(nv_state);
+     }
+ }
++#endif
+ 
+ /**
+  * nv_drm_atomic_crtc_duplicate_state - crtc state duplicate hook
+@@ -2265,7 +2320,11 @@ static void nv_drm_atomic_crtc_destroy_state(struct drm_crtc *crtc,
+ static struct drm_crtc_funcs nv_crtc_funcs = {
+     .set_config             = drm_atomic_helper_set_config,
+     .page_flip              = drm_atomic_helper_page_flip,
++#if defined(NV_DRM_CRTC_FUNCS_HAS_ATOMIC_CREATE_STATE)
++    .atomic_create_state    = nv_drm_atomic_crtc_atomic_create_state,
++#else
+     .reset                  = nv_drm_atomic_crtc_reset,
++#endif
+     .destroy                = nv_drm_crtc_destroy,
+     .atomic_get_property    = nv_drm_atomic_crtc_get_property,
+     .atomic_set_property    = nv_drm_atomic_crtc_set_property,
+diff --git a/kernel/nvidia-drm/nvidia-drm-drv.c b/kernel/nvidia-drm/nvidia-drm-drv.c
+--- a/kernel/nvidia-drm/nvidia-drm-drv.c
++++ b/kernel/nvidia-drm/nvidia-drm-drv.c
+@@ -64,8 +64,12 @@
+ #endif
+ 
+ #if defined(NV_DRM_FBDEV_AVAILABLE)
++#if defined(NV_DRM_CLIENTS_DRM_FBDEV_HELPER_H_PRESENT)
++#include <drm/clients/drm_fbdev_helper.h>
++#else
+ #include <drm/drm_fb_helper.h>
+ #endif
++#endif
+ 
+ #if defined(NV_DRM_DRM_CLIENT_SETUP_H_PRESENT)
+ #include <drm/drm_client_setup.h>
+diff --git a/kernel/nvidia-drm/nvidia-drm-sources.mk b/kernel/nvidia-drm/nvidia-drm-sources.mk
+--- a/kernel/nvidia-drm/nvidia-drm-sources.mk
++++ b/kernel/nvidia-drm/nvidia-drm-sources.mk
+@@ -108,3 +108,7 @@ NV_CONFTEST_TYPE_COMPILE_TESTS += drm_driver_has_date
+ NV_CONFTEST_TYPE_COMPILE_TESTS += drm_connector_helper_funcs_mode_valid_has_const_mode_arg
+ NV_CONFTEST_TYPE_COMPILE_TESTS += drm_fb_create_takes_format_info
+ NV_CONFTEST_TYPE_COMPILE_TESTS += drm_atomic_commit_struct_present
++NV_CONFTEST_TYPE_COMPILE_TESTS += drm_atomic_helper_crtc_state_init
++NV_CONFTEST_TYPE_COMPILE_TESTS += drm_atomic_helper_plane_state_init
++NV_CONFTEST_TYPE_COMPILE_TESTS += drm_crtc_funcs_has_atomic_create_state
++NV_CONFTEST_TYPE_COMPILE_TESTS += drm_plane_funcs_has_atomic_create_state
