@@ -104,12 +104,28 @@ GPU0:
 \t\tVK_KHR_video_encode_av1                       : extension revision 1
 \t\tVK_KHR_video_encode_queue                     : extension revision 8
 \t\tVK_KHR_video_queue                            : extension revision 8
+
+\tVkPhysicalDeviceFeatures:
+\t-------------------------
+\t\trobustBufferAccess = true
+\tVkPhysicalDeviceVulkan11Features:
+\t\tstorageBuffer16BitAccess = true
+\tVkPhysicalDeviceVulkan12Features:
+\t\tstorageBuffer8BitAccess = false
 GPU1:
 ========
 \tVkPhysicalDeviceProperties:
 \t---------------------------
 \t\tdeviceType         = PHYSICAL_DEVICE_TYPE_CPU
 \t\tdeviceName         = llvmpipe (LLVM 21.1.6, 256 bits)
+
+\tVkPhysicalDeviceFeatures:
+\t-------------------------
+\t\trobustBufferAccess = true
+\tVkPhysicalDeviceVulkan11Features:
+\t\tstorageBuffer16BitAccess = false
+\tVkPhysicalDeviceVulkan12Features:
+\t\tstorageBuffer8BitAccess = true
 """
 
 INTEGRATED_GPU = vulkan.VulkanGPU(
@@ -250,6 +266,18 @@ async def test_get_vulkan_info_device_extensions() -> None:
     assert 'VK_KHR_video_encode_av1' in info.discrete_gpu.extensions
     assert info.discrete_gpu.api_version == '1.4.328'
     assert info.encoding_codecs == ['av1_vulkan']
+
+
+@pytest.mark.parametrize('mock_vulkaninfo', ['full'], indirect=True)
+async def test_get_vulkan_info_keeps_features_per_device(mock_vulkaninfo: AsyncMock) -> None:
+    info = await vulkan.get_vulkan_info(extra_env={'__NV_PRIME_RENDER_OFFLOAD': '1'})
+
+    assert info is not None
+    assert [gpu.features for gpu in info.gpus] == [
+        {'robustBufferAccess', 'storageBuffer16BitAccess'},
+        {'robustBufferAccess', 'storageBuffer8BitAccess'},
+    ]
+    assert mock_vulkaninfo.await_args_list[0].kwargs['env']['__NV_PRIME_RENDER_OFFLOAD'] == '1'
 
 
 @pytest.mark.parametrize('mock_vulkaninfo', ['summary'], indirect=True)

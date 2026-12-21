@@ -47,6 +47,7 @@ BATOCERA_LAUNCH_LOCAL_PYTHON_EXCLUSIONS = \
 		$(if $(BR2_PACKAGE_FLATPAK),,flatpak.py) \
 		$(if $(BR2_PACKAGE_FSUAE),,fsuae.py) \
 		$(if $(BR2_PACKAGE_GAMETANK_EMULATOR),,gametank_emulator.py) \
+		$(if $(BR2_PACKAGE_GOPHER64),,gopher64.py) \
 		$(if $(BR2_PACKAGE_GSPLUS),,gsplus.py) \
 		$(if $(BR2_PACKAGE_HATARI),,hatari.py) \
 		$(if $(BR2_PACKAGE_HCL),,hcl.py) \

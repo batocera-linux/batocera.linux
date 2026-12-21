@@ -25,6 +25,7 @@ from xml.dom import minidom
 
 from batocera_common.dataclasses import cached_dataclass, cached_property
 from batocera_launch import Controller, Emulator, Input, InputMapping
+from batocera_launch.devices.n64 import is_n64_controller
 from batocera_launch.paths import DATAINIT_DIR
 
 if TYPE_CHECKING:
@@ -42,22 +43,6 @@ _MUPEN64PLUS_SYSTEM_MAPPING: Final = DATAINIT_DIR / 'system' / 'configs' / 'mupe
 _MUPEN_HAT_TO_AXIS: Final = {'1': 'Up', '2': 'Right', '4': 'Down', '8': 'Left'}
 _MUPEN_HAT_TO_REVERSE_AXIS: Final = {'1': 'Down', '2': 'Left', '4': 'Up', '8': 'Right'}
 _MUPEN_DOUBLE_AXIS: Final = {0: 'X Axis', 1: 'Y Axis'}
-
-_VALID_N64_CONTROLLER_GUIDS: Final = [
-    '050000007e0500001920000001800000',  # official nintendo switch n64 controller
-    '05000000c82d00006928000000010000',  # 8bitdo n64 modkit
-    '030000007e0500001920000011810000',
-    '05000000c82d00001930000001000000',  # 8bitdo n64 bt
-    '03000000c82d00001930000011010000',  # 8bitdo n64 wired
-]
-
-_VALID_N64_CONTROLLER_NAMES: Final = [
-    'N64 Controller',
-    'Nintendo Co., Ltd. N64 Controller',
-    '8BitDo N64 Modkit',
-    '8BitDo 64 BT',
-    '8BitDo 8BitDo 64 Bluetooth Controller',
-]
 
 
 def _get_controller_line(
@@ -202,7 +187,7 @@ class Mupen64PlusControllersMixin(Emulator):
 
     def _define_controller_keys(self, controller: Controller, is_wheel: bool, /) -> dict[str, str]:
         # check for auto-config inputs by guid and name, or es settings
-        if (controller.guid in _VALID_N64_CONTROLLER_GUIDS and controller.name in _VALID_N64_CONTROLLER_NAMES) or (
+        if is_n64_controller(controller) or (
             self.config.get(f'mupen64-controller{controller.player_number}', 'retropad') != 'retropad'
         ):
             mupen_mapping = dict(self.user_n64_input_mapping)
