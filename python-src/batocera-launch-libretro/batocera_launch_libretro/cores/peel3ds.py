@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from batocera_launch import LibretroConfig
 
 
-# the Peel-3DS launcher environment; PAN_* needs the rk3568 Mesa patches
+# the Peel-3DS launcher environment; PAN_* needs the board's Peel-3DS Mesa patches
 _COMMAND_ENV: Final[Mapping[str, str]] = {
     'AZAHAR_CRO_BATCH_INVALIDATE': '1',
     'AZAHAR_GL_COPY_TILES': '1',
