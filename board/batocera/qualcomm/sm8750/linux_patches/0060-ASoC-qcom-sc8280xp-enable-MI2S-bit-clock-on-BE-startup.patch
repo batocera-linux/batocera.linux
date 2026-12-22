@@ -8,9 +8,8 @@ and BCLK-slaved amps (aw88261: "check pll lock fail, cannot start")
 never power up. Take the card-level "i2s_clk" (optional, NULL-safe -
 boards without the property are unaffected) and prepare/enable it
 around MI2S BE startup/shutdown, refcounted across the MI2S links.
-
 diff --git a/sound/soc/qcom/sc8280xp.c b/sound/soc/qcom/sc8280xp.c
-index 4d48e1012..eeaeceed0 100644
+index 874b4a1..480f2a2 100644
 --- a/sound/soc/qcom/sc8280xp.c
 +++ b/sound/soc/qcom/sc8280xp.c
 @@ -2,6 +2,7 @@
@@ -19,9 +18,9 @@ index 4d48e1012..eeaeceed0 100644
  #include <dt-bindings/sound/qcom,q6afe.h>
 +#include <linux/clk.h>
  #include <linux/module.h>
+ #include <linux/of.h>
  #include <linux/platform_device.h>
- #include <sound/soc.h>
-@@ -81,6 +82,8 @@ struct sc8280xp_snd_data {
+@@ -108,6 +109,8 @@ struct sc8280xp_snd_data {
  	struct snd_soc_jack dp_jack[8];
  	const struct qcom_snd_soc_common *priv;
  	bool jack_setup;
@@ -29,9 +28,9 @@ index 4d48e1012..eeaeceed0 100644
 +	int mi2s_clk_count;
  };
  
- static inline int sc8280xp_get_mclk_freq(struct snd_pcm_hw_params *params)
-@@ -368,9 +371,59 @@ static int sc8280xp_snd_hw_free(struct snd_pcm_substream *substream)
- 	return qcom_snd_sdw_hw_free(substream, &data->stream_prepared[cpu_dai->id]);
+ static const struct sc8280xp_dai_data *
+@@ -500,9 +503,59 @@ static void sc8280xp_snd_exit(struct snd_soc_pcm_runtime *rtd)
+ 	}
  }
  
 +static int sc8280xp_snd_startup(struct snd_pcm_substream *substream)
@@ -92,7 +91,7 @@ index 4d48e1012..eeaeceed0 100644
  	.hw_params = sc8280xp_snd_hw_params,
  	.hw_free = sc8280xp_snd_hw_free,
  	.prepare = sc8280xp_snd_prepare,
-@@ -425,6 +478,11 @@ static int sc8280xp_platform_probe(struct platform_device *pdev)
+@@ -570,6 +623,11 @@ static int sc8280xp_platform_probe(struct platform_device *pdev)
  	if (ret)
  		return ret;
  
