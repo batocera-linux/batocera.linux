@@ -21,8 +21,6 @@ Changes on top of the import:
   is capped at 9 V, a BC1.2 DCP is held to that input current until the HVDCP
   check is over, and usbin-src-change re-evaluates the limit when it is
 ---
-diff --git a/drivers/power/supply/qcom_smbx.c b/drivers/power/supply/qcom_smbx.c
-index bf2e2cc..a17fa09 100644
 --- a/drivers/power/supply/qcom_smbx.c
 +++ b/drivers/power/supply/qcom_smbx.c
 @@ -9,18 +9,25 @@
@@ -424,7 +422,7 @@ index bf2e2cc..a17fa09 100644
  };
  
  struct smb_init_register {
-@@ -371,6 +646,75 @@ struct smb_init_register {
+@@ -374,6 +646,75 @@ struct smb_init_register {
  	u8 val;
  };
  
@@ -500,8 +498,7 @@ index bf2e2cc..a17fa09 100644
  /**
   * struct smb_chip - smb chip structure
   * @dev:		Device reference for power_supply
-@@ -387,25 +730,88 @@ struct smb_init_register {
-  * @cable_irq:		USB plugin IRQ
+@@ -387,24 +728,87 @@ struct smb_init_register {
   * @wakeup_enabled:	If the cable IRQ will cause a wakeup
   * @usb_in_i_chan:	USB_IN current measurement channel
   * @usb_in_v_chan:	USB_IN voltage measurement channel
@@ -589,7 +586,7 @@ index bf2e2cc..a17fa09 100644
  };
  
  static enum power_supply_property smb_properties[] = {
-@@ -419,7 +826,9 @@ static int smb_get_prop_usb_online(struct smb_chip *chip, int *val)
+@@ -424,7 +828,9 @@ static int smb_get_prop_usb_online(struct smb_chip *chip, int *val)
  	unsigned int stat;
  	int rc;
  
@@ -600,7 +597,7 @@ index bf2e2cc..a17fa09 100644
  	if (rc < 0) {
  		dev_err(chip->dev, "Couldn't read power path status: %d\n", rc);
  		return rc;
-@@ -494,41 +903,74 @@ static int smb_get_prop_status(struct smb_chip *chip, int *val)
+@@ -499,41 +905,74 @@ static int smb_get_prop_status(struct smb_chip *chip, int *val)
  		return rc;
  	}
  
@@ -696,7 +693,7 @@ index bf2e2cc..a17fa09 100644
  	return rc;
  }
  
-@@ -541,15 +983,91 @@ static int smb_set_current_limit(struct smb_chip *chip, unsigned int val)
+@@ -546,15 +985,91 @@ static int smb_set_current_limit(struct smb_chip *chip, unsigned int val)
  			"Can't set current limit higher than 4800000uA");
  		return -EINVAL;
  	}
@@ -790,7 +787,7 @@ index bf2e2cc..a17fa09 100644
  	int usb_online = 0;
  	int count, rc;
  	struct smb_chip *chip;
-@@ -557,8 +1075,14 @@ static void smb_status_change_work(struct work_struct *work)
+@@ -562,8 +1077,14 @@ static void smb_status_change_work(struct work_struct *work)
  	chip = container_of(work, struct smb_chip, status_change_work.work);
  
  	smb_get_prop_usb_online(chip, &usb_online);
@@ -806,7 +803,7 @@ index bf2e2cc..a17fa09 100644
  
  	for (count = 0; count < 3; count++) {
  		dev_dbg(chip->dev, "get charger type retry %d\n", count);
-@@ -595,8 +1119,36 @@ static void smb_status_change_work(struct work_struct *work)
+@@ -600,8 +1121,36 @@ static void smb_status_change_work(struct work_struct *work)
  		break;
  	}
  
@@ -843,7 +840,7 @@ index bf2e2cc..a17fa09 100644
  }
  
  static int smb_get_iio_chan(struct smb_chip *chip, struct iio_channel *chan,
-@@ -625,6 +1177,10 @@ static int smb_get_prop_health(struct smb_chip *chip, int *val)
+@@ -630,6 +1179,10 @@ static int smb_get_prop_health(struct smb_chip *chip, int *val)
  	int rc;
  	unsigned int stat;
  
@@ -854,7 +851,7 @@ index bf2e2cc..a17fa09 100644
  	rc = regmap_read(chip->regmap, chip->base + BATTERY_CHARGER_STATUS_2,
  			 &stat);
  	if (rc < 0) {
-@@ -636,20 +1192,37 @@ static int smb_get_prop_health(struct smb_chip *chip, int *val)
+@@ -637,16 +1190,33 @@ static int smb_get_prop_health(struct smb_chip *chip, int *val)
  		return rc;
  	}
  
@@ -895,11 +892,7 @@ index bf2e2cc..a17fa09 100644
  	else
  		*val = POWER_SUPPLY_HEALTH_GOOD;
  
- 	return 0;
- }
- 
- static int smb_get_property(struct power_supply *psy,
-@@ -731,12 +1294,11 @@ static irqreturn_t smb_handle_batt_overvoltage(int irq, void *data)
+@@ -731,13 +1301,12 @@ static irqreturn_t smb_handle_batt_overvoltage(int irq, void *data)
  		return IRQ_HANDLED;
  	}
  
@@ -907,15 +900,15 @@ index bf2e2cc..a17fa09 100644
 +	if (status & chip->var->ov_bit) {
  		/* The hardware stops charging automatically */
  		dev_err(chip->dev, "battery overvoltage detected\n");
--	}
--
--	power_supply_changed(chip->chg_psy);
 +		power_supply_changed(chip->chg_psy);
-+	}
+ 	}
  
+-	power_supply_changed(chip->chg_psy);
+-
  	return IRQ_HANDLED;
  }
-@@ -741,6 +1308,8 @@ static irqreturn_t smb_handle_usb_plugin(int irq, void *data)
+ 
+@@ -746,6 +1315,8 @@ static irqreturn_t smb_handle_usb_plugin(int irq, void *data)
  	struct smb_chip *chip = data;
  
  	power_supply_changed(chip->chg_psy);
@@ -924,7 +917,7 @@ index bf2e2cc..a17fa09 100644
  
  	schedule_delayed_work(&chip->status_change_work,
  			      msecs_to_jiffies(1500));
-@@ -748,6 +1317,15 @@ static irqreturn_t smb_handle_usb_plugin(int irq, void *data)
+@@ -753,6 +1324,15 @@ static irqreturn_t smb_handle_usb_plugin(int irq, void *data)
  	return IRQ_HANDLED;
  }
  
@@ -940,10 +933,22 @@ index bf2e2cc..a17fa09 100644
  static irqreturn_t smb_handle_usb_icl_change(int irq, void *data)
  {
  	struct smb_chip *chip = data;
-@@ -777,22 +1350,894 @@ static irqreturn_t smb_handle_wdog_bark(int irq, void *data)
+@@ -777,70 +1357,942 @@ static irqreturn_t smb_handle_wdog_bark(int irq, void *data)
  	return IRQ_HANDLED;
  }
  
+-static const struct power_supply_desc smb_psy_desc = {
+-	.name = "pmi8998_charger",
+-	.type = POWER_SUPPLY_TYPE_USB,
+-	.usb_types = BIT(POWER_SUPPLY_USB_TYPE_SDP) |
+-		     BIT(POWER_SUPPLY_USB_TYPE_CDP) |
+-		     BIT(POWER_SUPPLY_USB_TYPE_DCP) |
+-		     BIT(POWER_SUPPLY_USB_TYPE_UNKNOWN),
+-	.properties = smb_properties,
+-	.num_properties = ARRAY_SIZE(smb_properties),
+-	.get_property = smb_get_property,
+-	.set_property = smb_set_property,
+-	.property_is_writeable = smb_property_is_writable,
 +/*
 + * Battery (fuel-gauge) power supply.
 + *
@@ -980,8 +985,37 @@ index bf2e2cc..a17fa09 100644
 +	POWER_SUPPLY_PROP_VOLTAGE_OCV,
 +	POWER_SUPPLY_PROP_CURRENT_NOW,
 +	POWER_SUPPLY_PROP_TEMP,
-+};
-+
+ };
+ 
+-/* Init sequence derived from vendor downstream driver */
+-static const struct smb_init_register smb_init_seq[] = {
+-	{ .addr = AICL_RERUN_TIME_CFG, .mask = AICL_RERUN_TIME_MASK, .val = 0 },
+-	/*
+-	 * By default configure us as an upstream facing port
+-	 * FIXME: This will be handled by the type-c driver
+-	 */
+-	{ .addr = TYPE_C_INTRPT_ENB_SOFTWARE_CTRL,
+-	  .mask = TYPEC_POWER_ROLE_CMD_MASK | VCONN_EN_SRC_BIT |
+-		  VCONN_EN_VALUE_BIT,
+-	  .val = VCONN_EN_SRC_BIT },
+-	/*
+-	 * Disable Type-C factory mode and stay in Attached.SRC state when VCONN
+-	 * over-current happens
+-	 */
+-	{ .addr = TYPE_C_CFG,
+-	  .mask = FACTORY_MODE_DETECTION_EN_BIT | VCONN_OC_CFG_BIT,
+-	  .val = 0 },
+-	/* Configure VBUS for software control */
+-	{ .addr = OTG_CFG, .mask = OTG_EN_SRC_CFG_BIT, .val = 0 },
+-	/*
+-	 * Use VBAT to determine the recharge threshold when battery is full
+-	 * rather than the state of charge.
+-	 */
+-	{ .addr = FG_UPDATE_CFG_2_SEL,
+-	  .mask = SOC_LT_CHG_RECHARGE_THRESH_SEL_BIT |
+-		  VBT_LT_CHG_RECHARGE_THRESH_SEL_BIT,
+-	  .val = VBT_LT_CHG_RECHARGE_THRESH_SEL_BIT },
+-	{ .addr = USBIN_OPTIONS_1_CFG, .mask = HVDCP_EN_BIT, .val = 0 },
 +/**
 + * smb_qg_read_sample() - read one QG voltage/current sample register pair
 + * @chip: charger
@@ -1014,10 +1048,29 @@ index bf2e2cc..a17fa09 100644
 +	if (v_raw == QG_ADC_INVALID)
 +		return -ENODATA;
 +
-+	/*
+ 	/*
+-	 * Match downstream defaults
+-	 * CHG_EN_SRC_BIT - charger enable is controlled by software
+-	 * CHG_EN_POLARITY_BIT - polarity of charge enable pin when in HW control
+-	 *                       pulled low on OnePlus 6 and SHIFT6mq
+-	 * PRETOFAST_TRANSITION_CFG_BIT -
+-	 * BAT_OV_ECC_BIT -
+-	 * I_TERM_BIT - Current termination ?? 0 = enabled
+-	 * AUTO_RECHG_BIT - Enable automatic recharge when battery is full
+-	 *                  0 = enabled
+-	 * EN_ANALOG_DROP_IN_VBATT_BIT
+-	 * CHARGER_INHIBIT_BIT - Inhibit charging based on battery voltage
+-	 *                       instead of ??
 +	 * Both products run past two billion at ordinary readings - a 3.9 V
 +	 * battery is already 4.0e9 nV - so neither may be evaluated in an int.
-+	 */
+ 	 */
+-	{ .addr = CHGR_CFG2,
+-	  .mask = CHG_EN_SRC_BIT | CHG_EN_POLARITY_BIT |
+-		  PRETOFAST_TRANSITION_CFG_BIT | BAT_OV_ECC_BIT | I_TERM_BIT |
+-		  AUTO_RECHG_BIT | EN_ANALOG_DROP_IN_VBATT_BIT |
+-		  CHARGER_INHIBIT_BIT,
+-	  .val = CHARGER_INHIBIT_BIT },
+-	/*
 +	*v_uv = (int)div_u64((u64)v_raw * QG_V_LSB_NV + 500, 1000);
 +	*i_ua = -(int)div_s64((s64)i_raw * QG_I_LSB_NA, 1000);
 +
@@ -1816,40 +1869,109 @@ index bf2e2cc..a17fa09 100644
 +	.get_property = smb_batt_get_property,
 +};
 +
- static const struct power_supply_desc smb_psy_desc = {
- 	.name = "pmi8998_charger",
- 	.type = POWER_SUPPLY_TYPE_USB,
- 	.usb_types = BIT(POWER_SUPPLY_USB_TYPE_SDP) |
- 		     BIT(POWER_SUPPLY_USB_TYPE_CDP) |
- 		     BIT(POWER_SUPPLY_USB_TYPE_DCP) |
- 		     BIT(POWER_SUPPLY_USB_TYPE_UNKNOWN),
- 	.properties = smb_properties,
- 	.num_properties = ARRAY_SIZE(smb_properties),
- 	.get_property = smb_get_property,
- 	.set_property = smb_set_property,
- 	.property_is_writeable = smb_property_is_writable,
- };
- 
--/* Init sequence derived from vendor downstream driver */
--static const struct smb_init_register smb_init_seq[] = {
++static const struct power_supply_desc smb_psy_desc = {
++	.name = "pmi8998_charger",
++	.type = POWER_SUPPLY_TYPE_USB,
++	.usb_types = BIT(POWER_SUPPLY_USB_TYPE_SDP) |
++		     BIT(POWER_SUPPLY_USB_TYPE_CDP) |
++		     BIT(POWER_SUPPLY_USB_TYPE_DCP) |
++		     BIT(POWER_SUPPLY_USB_TYPE_UNKNOWN),
++	.properties = smb_properties,
++	.num_properties = ARRAY_SIZE(smb_properties),
++	.get_property = smb_get_property,
++	.set_property = smb_set_property,
++	.property_is_writeable = smb_property_is_writable,
++};
++
 +/* Init sequence derived from vendor downstream driver (SMB2: pmi8998/pm660) */
 +static const struct smb_init_register smb2_init_seq[] = {
- 	{ .addr = AICL_RERUN_TIME_CFG, .mask = AICL_RERUN_TIME_MASK, .val = 0 },
++	{ .addr = AICL_RERUN_TIME_CFG, .mask = AICL_RERUN_TIME_MASK, .val = 0 },
++	/*
++	 * By default configure us as an upstream facing port
++	 * FIXME: This will be handled by the type-c driver
++	 */
++	{ .addr = TYPE_C_INTRPT_ENB_SOFTWARE_CTRL,
++	  .mask = TYPEC_POWER_ROLE_CMD_MASK | VCONN_EN_SRC_BIT |
++		  VCONN_EN_VALUE_BIT,
++	  .val = VCONN_EN_SRC_BIT },
++	/*
++	 * Disable Type-C factory mode and stay in Attached.SRC state when VCONN
++	 * over-current happens
++	 */
++	{ .addr = TYPE_C_CFG,
++	  .mask = FACTORY_MODE_DETECTION_EN_BIT | VCONN_OC_CFG_BIT,
++	  .val = 0 },
++	/* Configure VBUS for software control */
++	{ .addr = OTG_CFG, .mask = OTG_EN_SRC_CFG_BIT, .val = 0 },
++	/*
++	 * Use VBAT to determine the recharge threshold when battery is full
++	 * rather than the state of charge.
++	 */
++	{ .addr = FG_UPDATE_CFG_2_SEL,
++	  .mask = SOC_LT_CHG_RECHARGE_THRESH_SEL_BIT |
++		  VBT_LT_CHG_RECHARGE_THRESH_SEL_BIT,
++	  .val = VBT_LT_CHG_RECHARGE_THRESH_SEL_BIT },
++	{ .addr = USBIN_OPTIONS_1_CFG, .mask = HVDCP_EN_BIT, .val = 0 },
++	/*
++	 * Match downstream defaults
++	 * CHG_EN_SRC_BIT - charger enable is controlled by software
++	 * CHG_EN_POLARITY_BIT - polarity of charge enable pin when in HW control
++	 *                       pulled low on OnePlus 6 and SHIFT6mq
++	 * PRETOFAST_TRANSITION_CFG_BIT -
++	 * BAT_OV_ECC_BIT -
++	 * I_TERM_BIT - Current termination ?? 0 = enabled
++	 * AUTO_RECHG_BIT - Enable automatic recharge when battery is full
++	 *                  0 = enabled
++	 * EN_ANALOG_DROP_IN_VBATT_BIT
++	 * CHARGER_INHIBIT_BIT - Inhibit charging based on battery voltage
++	 *                       instead of ??
++	 */
++	{ .addr = CHGR_CFG2,
++	  .mask = CHG_EN_SRC_BIT | CHG_EN_POLARITY_BIT |
++		  PRETOFAST_TRANSITION_CFG_BIT | BAT_OV_ECC_BIT | I_TERM_BIT |
++		  AUTO_RECHG_BIT | EN_ANALOG_DROP_IN_VBATT_BIT |
++		  CHARGER_INHIBIT_BIT,
++	  .val = CHARGER_INHIBIT_BIT },
++	/*
+ 	 * Set the enable command only once CHGR_CFG2 has selected software
+ 	 * control, or a charger its watchdog has disabled stays disabled.
+ 	 */
+@@ -869,65 +2321,750 @@ static const struct smb_init_register smb_init_seq[] = {
+ 	  .mask = USBIN_CONT_AICL_THRESHOLD_CFG_MASK,
+ 	  .val = 0x3 },
  	/*
- 	 * By default configure us as an upstream facing port
-@@ -882,24 +2332,201 @@ static const struct smb_init_register smb_init_seq[] = {
- 	/*
- 	 * This overrides all of the current limit options exposed to userspace
- 	 * and prevents the device from pulling more than ~1A. This is done
--	 * to minimise potential fire hazard risks.
+-	 * Enable Automatic Input Current Limit, this will slowly ramp up the current
+-	 * When connected to a wall charger, and automatically stop when it detects
+-	 * the charger current limit (voltage drop?) or it reaches the programmed limit.
++	 * Enable Automatic Input Current Limit, this will slowly ramp up the current
++	 * When connected to a wall charger, and automatically stop when it detects
++	 * the charger current limit (voltage drop?) or it reaches the programmed limit.
++	 */
++	{ .addr = USBIN_AICL_OPTIONS_CFG,
++	  .mask = USBIN_AICL_START_AT_MAX_BIT | USBIN_AICL_ADC_EN_BIT |
++		  USBIN_AICL_EN_BIT | SUSPEND_ON_COLLAPSE_USBIN_BIT |
++		  USBIN_HV_COLLAPSE_RESPONSE_BIT |
++		  USBIN_LV_COLLAPSE_RESPONSE_BIT,
++	  .val = USBIN_HV_COLLAPSE_RESPONSE_BIT |
++		 USBIN_LV_COLLAPSE_RESPONSE_BIT | USBIN_AICL_EN_BIT },
++	/*
++	 * Set pre charge current to default, the OnePlus 6 bootloader
++	 * sets this very conservatively.
++	 */
++	{ .addr = PRE_CHARGE_CURRENT_CFG,
++	  .mask = PRE_CHARGE_CURRENT_SETTING_MASK,
++	  .val = 500000 / CURRENT_SCALE_FACTOR },
++	/*
++	 * This overrides all of the current limit options exposed to userspace
++	 * and prevents the device from pulling more than ~1A. This is done
 +	 * to minimise potential fire hazard risks. A board that describes a
 +	 * monitored-battery gets that battery's current instead.
- 	 */
- 	{ .addr = FAST_CHARGE_CURRENT_CFG,
- 	  .mask = FAST_CHARGE_CURRENT_SETTING_MASK,
- 	  .val = 1000000 / CURRENT_SCALE_FACTOR },
- };
- 
++	 */
++	{ .addr = FAST_CHARGE_CURRENT_CFG,
++	  .mask = FAST_CHARGE_CURRENT_SETTING_MASK,
++	  .val = 1000000 / CURRENT_SCALE_FACTOR },
++};
++
 +/*
 + * SMB5 (pmi632) current registers step in 50mA (not 25mA), so the FCC/pre-charge
 + * raw values below use 50000 uA/LSB. Type-C, OTG and STAT/recharge-select writes
@@ -2026,29 +2148,39 @@ index bf2e2cc..a17fa09 100644
 +	return 0;
 +}
 +
- static int smb_init_hw(struct smb_chip *chip)
- {
- 	int rc, i;
- 
--	for (i = 0; i < ARRAY_SIZE(smb_init_seq); i++) {
++static int smb_init_hw(struct smb_chip *chip)
++{
++	int rc, i;
++
 +	for (i = 0; i < chip->var->init_seq_len; i++) {
- 		dev_dbg(chip->dev, "%d: Writing 0x%02x to 0x%02x\n", i,
--			smb_init_seq[i].val, smb_init_seq[i].addr);
++		dev_dbg(chip->dev, "%d: Writing 0x%02x to 0x%02x\n", i,
 +			chip->var->init_seq[i].val, chip->var->init_seq[i].addr);
- 		rc = regmap_update_bits(chip->regmap,
--					chip->base + smb_init_seq[i].addr,
--					smb_init_seq[i].mask,
--					smb_init_seq[i].val);
++		rc = regmap_update_bits(chip->regmap,
 +					chip->base + chip->var->init_seq[i].addr,
 +					chip->var->init_seq[i].mask,
 +					chip->var->init_seq[i].val);
- 		if (rc < 0)
- 			return dev_err_probe(chip->dev, rc,
- 					     "%s: init command %d failed\n",
-@@ -909,6 +2536,514 @@ static int smb_init_hw(struct smb_chip *chip)
- 	return 0;
- }
- 
++		if (rc < 0)
++			return dev_err_probe(chip->dev, rc,
++					     "%s: init command %d failed\n",
++					     __func__, i);
++	}
++
++	return 0;
++}
++
++static void smb_restore_charge_enable(void *data)
++{
++	struct smb_chip *chip = data;
++	int rc;
++
++	rc = regmap_update_bits(chip->regmap,
++				chip->base + CHARGING_ENABLE_CMD,
++				CHARGING_ENABLE_CMD_BIT,
++				chip->initial_charge_enable);
++	if (rc < 0)
++		dev_err(chip->dev, "Couldn't restore charging state: %d\n", rc);
++}
++
 +/*
 + * Write one four-byte JEITA comparator block from a property on this device
 + * holding the pair of raw BAT_THERM ADC codes { cold, hot }. Absent property
@@ -2169,7 +2301,14 @@ index bf2e2cc..a17fa09 100644
 +	 * The register is a signed 16-bit count of ADC LSBs, so the largest
 +	 * current it can express is what fills it - the same +-5 A the
 +	 * downstream driver bounds this property by.
-+	 */
+ 	 */
+-	{ .addr = USBIN_AICL_OPTIONS_CFG,
+-	  .mask = USBIN_AICL_START_AT_MAX_BIT | USBIN_AICL_ADC_EN_BIT |
+-		  USBIN_AICL_EN_BIT | SUSPEND_ON_COLLAPSE_USBIN_BIT |
+-		  USBIN_HV_COLLAPSE_RESPONSE_BIT |
+-		  USBIN_LV_COLLAPSE_RESPONSE_BIT,
+-	  .val = USBIN_HV_COLLAPSE_RESPONSE_BIT |
+-		 USBIN_LV_COLLAPSE_RESPONSE_BIT | USBIN_AICL_EN_BIT },
 +	raw = -div_s64((s64)term_ua * 1000, QG_I_LSB_NA);
 +	if (raw < S16_MIN) {
 +		dev_warn(chip->dev,
@@ -2381,11 +2520,16 @@ index bf2e2cc..a17fa09 100644
 +		return dev_err_probe(chip->dev, rc,
 +				     "Couldn't read qcom,jeita-soft-fcc-microamp\n");
 +
-+	/*
+ 	/*
+-	 * Set pre charge current to default, the OnePlus 6 bootloader
+-	 * sets this very conservatively.
 +	 * Read the fast-charge current back out of the hardware rather than
 +	 * taking it from the device tree: the compensation is a subtraction
 +	 * from whatever is actually programmed.
-+	 */
+ 	 */
+-	{ .addr = PRE_CHARGE_CURRENT_CFG,
+-	  .mask = PRE_CHARGE_CURRENT_SETTING_MASK,
+-	  .val = 500000 / CURRENT_SCALE_FACTOR },
 +	rc = smb_get_fast_charge_current(chip, &fcc_ua);
 +	if (rc < 0)
 +		return dev_err_probe(chip->dev, rc,
@@ -2421,18 +2565,26 @@ index bf2e2cc..a17fa09 100644
 +		return dev_err_probe(chip->dev, rc,
 +				     "Couldn't set the hot JEITA compensation\n");
 +
-+	/*
+ 	/*
+-	 * This overrides all of the current limit options exposed to userspace
+-	 * and prevents the device from pulling more than ~1A. This is done
+-	 * to minimise potential fire hazard risks.
 +	 * Only the charge-current halves are enabled here. The float-voltage
 +	 * ones are left as the PMIC defaults them: this driver has no way to
 +	 * describe the voltage reduction they apply.
-+	 */
+ 	 */
+-	{ .addr = FAST_CHARGE_CURRENT_CFG,
+-	  .mask = FAST_CHARGE_CURRENT_SETTING_MASK,
+-	  .val = 1000000 / CURRENT_SCALE_FACTOR },
+-};
 +	rc = regmap_update_bits(chip->regmap, chip->base + JEITA_EN_CFG,
 +				JEITA_EN_HOT_SL_CCC_BIT | JEITA_EN_COLD_SL_CCC_BIT,
 +				JEITA_EN_HOT_SL_CCC_BIT | JEITA_EN_COLD_SL_CCC_BIT);
 +	if (rc < 0)
 +		return dev_err_probe(chip->dev, rc,
 +				     "Couldn't enable JEITA compensation\n");
-+
+ 
+-static int smb_init_hw(struct smb_chip *chip)
 +	dev_dbg(chip->dev,
 +		"JEITA: fcc %u uA, soft-zone cold %u uA (-%u), hot %u uA (-%u)\n",
 +		fcc_ua, soft_fcc_ua[0], comp_cold * JEITA_CCCOMP_STEP_UA,
@@ -2443,17 +2595,32 @@ index bf2e2cc..a17fa09 100644
 +
 +static int smb_tcd_get_max_state(struct thermal_cooling_device *tcd,
 +				 unsigned long *state)
-+{
+ {
+-	int rc, i;
 +	struct smb_chip *chip = tcd->devdata;
-+
+ 
+-	for (i = 0; i < ARRAY_SIZE(smb_init_seq); i++) {
+-		dev_dbg(chip->dev, "%d: Writing 0x%02x to 0x%02x\n", i,
+-			smb_init_seq[i].val, smb_init_seq[i].addr);
+-		rc = regmap_update_bits(chip->regmap,
+-					chip->base + smb_init_seq[i].addr,
+-					smb_init_seq[i].mask,
+-					smb_init_seq[i].val);
+-		if (rc < 0)
+-			return dev_err_probe(chip->dev, rc,
+-					     "%s: init command %d failed\n",
+-					     __func__, i);
+-	}
 +	*state = chip->thermal_levels - 1;
-+
-+	return 0;
-+}
-+
+ 
+ 	return 0;
+ }
+ 
+-static void smb_restore_charge_enable(void *data)
 +static int smb_tcd_get_cur_state(struct thermal_cooling_device *tcd,
 +				 unsigned long *state)
-+{
+ {
+-	struct smb_chip *chip = data;
 +	struct smb_chip *chip = tcd->devdata;
 +
 +	*state = chip->thermal_level;
@@ -2465,14 +2632,19 @@ index bf2e2cc..a17fa09 100644
 +				 unsigned long state)
 +{
 +	struct smb_chip *chip = tcd->devdata;
-+	int rc;
-+
+ 	int rc;
+ 
+-	rc = regmap_update_bits(chip->regmap,
+-				chip->base + CHARGING_ENABLE_CMD,
+-				CHARGING_ENABLE_CMD_BIT,
+-				chip->initial_charge_enable);
 +	if (state >= chip->thermal_levels)
 +		return -EINVAL;
 +
 +	rc = smb_set_fast_charge_current(chip,
 +					 chip->thermal_mitigation_ua[state]);
-+	if (rc < 0)
+ 	if (rc < 0)
+-		dev_err(chip->dev, "Couldn't restore charging state: %d\n", rc);
 +		return rc;
 +
 +	chip->thermal_level = state;
@@ -2555,13 +2727,10 @@ index bf2e2cc..a17fa09 100644
 +				     "Couldn't register the cooling device\n");
 +
 +	return 0;
-+}
-+
+ }
+ 
  static int smb_init_irq(struct smb_chip *chip, int *irq, const char *name,
- 			 irqreturn_t (*handler)(int irq, void *data))
- {
-@@ -956,18 +3080,21 @@ static int smb_probe(struct platform_device *pdev)
- 	struct power_supply_config supply_config = {};
+@@ -957,8 +3094,6 @@ static int smb_probe(struct platform_device *pdev)
  	struct power_supply_desc *desc;
  	struct smb_chip *chip;
  	unsigned int charge_enable;
@@ -2569,10 +2738,8 @@ index bf2e2cc..a17fa09 100644
 -	int float_voltage_uv;
  	int rc, irq;
  
- 	chip = devm_kzalloc(&pdev->dev, sizeof(*chip), GFP_KERNEL);
- 	if (!chip)
- 		return -ENOMEM;
- 
+ 	chip = devm_kzalloc_obj(&pdev->dev, *chip);
+@@ -968,6 +3103,11 @@ static int smb_probe(struct platform_device *pdev)
  	chip->dev = &pdev->dev;
  	chip->name = pdev->name;
  
@@ -2584,10 +2751,7 @@ index bf2e2cc..a17fa09 100644
  	chip->regmap = dev_get_regmap(pdev->dev.parent, NULL);
  	if (!chip->regmap)
  		return dev_err_probe(chip->dev, -ENODEV,
-@@ -998,14 +3126,55 @@ static int smb_probe(struct platform_device *pdev)
- 	chip->initial_charge_enable = charge_enable & CHARGING_ENABLE_CMD_BIT;
- 	rc = devm_add_action_or_reset(chip->dev, smb_restore_charge_enable, chip);
- 	if (rc)
+@@ -1001,10 +3141,51 @@ static int smb_probe(struct platform_device *pdev)
  		return dev_err_probe(chip->dev, rc,
  				     "Couldn't register charging state rollback\n");
  
@@ -2639,8 +2803,7 @@ index bf2e2cc..a17fa09 100644
  	supply_config.drv_data = chip;
  	supply_config.fwnode = dev_fwnode(&pdev->dev);
  
- 	desc = devm_kzalloc(chip->dev, sizeof(smb_psy_desc), GFP_KERNEL);
-@@ -1013,7 +3194,7 @@ static int smb_probe(struct platform_device *pdev)
+@@ -1014,7 +3195,7 @@ static int smb_probe(struct platform_device *pdev)
  	memcpy(desc, &smb_psy_desc, sizeof(smb_psy_desc));
  	desc->name =
  		devm_kasprintf(chip->dev, GFP_KERNEL, "%s-charger",
@@ -2649,7 +2812,7 @@ index bf2e2cc..a17fa09 100644
  	if (!desc->name)
  		return -ENOMEM;
  
-@@ -1028,41 +3175,89 @@ static int smb_probe(struct platform_device *pdev)
+@@ -1029,41 +3210,89 @@ static int smb_probe(struct platform_device *pdev)
  		return dev_err_probe(chip->dev, rc,
  				     "Failed to get battery info\n");
  
@@ -2764,7 +2927,7 @@ index bf2e2cc..a17fa09 100644
  	rc = smb_init_irq(chip, &irq, "bat-ov", smb_handle_batt_overvoltage);
  	if (rc < 0)
  		return rc;
-@@ -1023,6 +3275,45 @@ static int smb_probe(struct platform_device *pdev)
+@@ -1081,6 +3310,45 @@ static int smb_probe(struct platform_device *pdev)
  	if (rc < 0)
  		return rc;
  
@@ -2810,7 +2973,7 @@ index bf2e2cc..a17fa09 100644
  	devm_device_init_wakeup(chip->dev);
  
  	rc = devm_pm_set_wake_irq(chip->dev, chip->cable_irq);
-@@ -1038,8 +3329,9 @@ static int smb_probe(struct platform_device *pdev)
+@@ -1098,8 +3366,9 @@ static int smb_probe(struct platform_device *pdev)
  }
  
  static const struct of_device_id smb_match_id_table[] = {

@@ -1,11 +1,10 @@
 Subject: [PATCH] power: supply: bq256xx: set IINDPM by Type-C precedence
 ---
-
 diff --git a/drivers/power/supply/bq256xx_charger.c b/drivers/power/supply/bq256xx_charger.c
-index ebb9ba191..9a79b8390 100644
+index af370f7..e0a1110 100644
 --- a/drivers/power/supply/bq256xx_charger.c
 +++ b/drivers/power/supply/bq256xx_charger.c
-@@ -41,6 +41,8 @@
+@@ -42,6 +42,8 @@
  #define BQ256XX_IINDPM_MIN_uA		100000
  #define BQ256XX_IINDPM_MAX_uA		3200000
  #define BQ256XX_IINDPM_DEF_uA		2400000
@@ -14,7 +13,7 @@ index ebb9ba191..9a79b8390 100644
  
  #define BQ256XX_TS_IGNORE		BIT(6)
  #define BQ256XX_TS_IGNORE_SHIFT		6
-@@ -259,6 +261,10 @@ struct bq256xx_device {
+@@ -262,6 +264,10 @@ struct bq256xx_device {
  	struct work_struct usb_work;
  	unsigned long usb_event;
  
@@ -25,8 +24,8 @@ index ebb9ba191..9a79b8390 100644
  	char model_name[I2C_NAME_SIZE];
  
  	struct bq256xx_init_data init_data;
-@@ -1400,10 +1406,80 @@ static bool bq256xx_state_changed(struct bq256xx_device *bq,
- 	return memcmp(&old_state, new_state, sizeof(struct bq256xx_state)) != 0;
+@@ -1466,11 +1472,81 @@ static int bq256xx_extcon_init(struct bq256xx_device *bq)
+ 	return 0;
  }
  
 +static void __bq256xx_set_iindpm(struct bq256xx_device *bq, u8 vbus_stat)
@@ -102,27 +101,28 @@ index ebb9ba191..9a79b8390 100644
  {
  	struct bq256xx_device *bq = private;
  	struct bq256xx_state state;
+ 	enum bq256xx_state_change changed;
 +	u8 prev_vbus_stat;
  	int ret;
  
  	ret = bq256xx_get_state(bq, &state);
-@@ -1414,9 +1490,15 @@ static irqreturn_t bq256xx_irq_handler_thread(int irq, void *private)
- 		goto irq_out;
+@@ -1487,9 +1563,15 @@ static irqreturn_t bq256xx_irq_handler_thread(int irq, void *private)
+ 		fallthrough;
+ 	case CHANGED_OTHER:
+ 		mutex_lock(&bq->lock);
++		prev_vbus_stat = bq->state.vbus_stat;
++		if (state.vbus_stat != prev_vbus_stat)
++			bq->iindpm_replaced = false;
+ 		bq->state = state;
+ 		mutex_unlock(&bq->lock);
  
- 	mutex_lock(&bq->lock);
-+	prev_vbus_stat = bq->state.vbus_stat;
-+	if (state.vbus_stat != prev_vbus_stat)
-+		bq->iindpm_replaced = false;
- 	bq->state = state;
- 	mutex_unlock(&bq->lock);
- 
-+	if (state.vbus_stat != prev_vbus_stat)
-+		bq256xx_set_iindpm_for_type(bq, state.vbus_stat);
++		if (state.vbus_stat != prev_vbus_stat)
++			bq256xx_set_iindpm_for_type(bq, state.vbus_stat);
 +
- 	power_supply_changed(bq->charger);
+ 		power_supply_changed(bq->charger);
+ 	}
  
- irq_out:
-@@ -1951,6 +2033,7 @@ static int bq256xx_probe(struct i2c_client *client)
+@@ -2025,6 +2107,7 @@ static int bq256xx_probe(struct i2c_client *client)
  	struct device *dev = &client->dev;
  	struct bq256xx_device *bq;
  	struct power_supply_config psy_cfg = { };
@@ -130,7 +130,7 @@ index ebb9ba191..9a79b8390 100644
  
  	int ret;
  
-@@ -2026,6 +2109,23 @@ static int bq256xx_probe(struct i2c_client *client)
+@@ -2106,6 +2189,23 @@ static int bq256xx_probe(struct i2c_client *client)
  		return ret;
  	}
  
