@@ -1,0 +1,23 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Subject: [PATCH] nvmem: qcom-spmi-sdam: size the device to the register window
+
+SDAM cells are addressed by register offset (data starts at 0x40, the PBS
+triggers sit at 0xe5/0xe6), but the nvmem device was sized to the data
+area only. Since Linux 7.4 the nvmem core rejects offsets past the size,
+so the PMIC RTC offset cell at 0xbc fails with -ERANGE and no RTC is
+registered. sdam_is_valid() still checks every access.
+
+---
+diff --git a/drivers/nvmem/qcom-spmi-sdam.c b/drivers/nvmem/qcom-spmi-sdam.c
+--- a/drivers/nvmem/qcom-spmi-sdam.c
++++ b/drivers/nvmem/qcom-spmi-sdam.c
+@@ -160,7 +160,8 @@ static int sdam_probe(struct platform_device *pdev)
+ 	sdam->sdam_config.owner = THIS_MODULE;
+ 	sdam->sdam_config.add_legacy_fixed_of_cells = true;
+ 	sdam->sdam_config.stride = 1;
+-	sdam->sdam_config.size = sdam->size;
++	/* cells are addressed by register; sdam_is_valid() checks the window */
++	sdam->sdam_config.size = sdam_regmap_config.max_register + 1;
+ 	sdam->sdam_config.word_size = 1;
+ 	sdam->sdam_config.reg_read = sdam_read;
+ 	sdam->sdam_config.reg_write = sdam_write;

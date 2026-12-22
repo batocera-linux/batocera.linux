@@ -1,0 +1,31 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Subject: [PATCH] soundwire: qcom: drop a stale device number on re-enumeration
+
+The Manager numbers Slaves in the order they attach. When two identical
+Slaves (the WSA884x pair on the AYANEO Pocket DS) re-attach in the other
+order after system sleep, the Slave whose number was taken keeps it, two
+Slaves share one number and sdw_get_slave() hands every status change and
+transfer to the wrong amplifier. Clear the stale holder when a number is
+reassigned; its own number follows in the same enumeration pass.
+
+---
+diff --git a/drivers/soundwire/qcom.c b/drivers/soundwire/qcom.c
+--- a/drivers/soundwire/qcom.c
++++ b/drivers/soundwire/qcom.c
+@@ -681,8 +681,15 @@
+ 	status &= SWRM_MCP_SLV_STATUS_MASK;
+ 
+ 	if (status == SDW_SLAVE_ATTACHED) {
+-		if (slave)
++		if (slave) {
++			struct sdw_slave *s;
++
++			/* The Manager numbers Slaves in attach order; drop a stale holder */
++			list_for_each_entry(s, &bus->slaves, node)
++				if (s != slave && s->dev_num == devnum)
++					s->dev_num = 0;
+ 			slave->dev_num = devnum;
++		}
+ 		mutex_lock(&bus->bus_lock);
+ 		set_bit(devnum, bus->assigned);
+ 		mutex_unlock(&bus->bus_lock);

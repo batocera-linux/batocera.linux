@@ -1,0 +1,358 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Subject: [PATCH] arm64: dts: qcom: sm8650-ayaneo-pocket-s2: Batocera additions
+
+Add the AYANEO controller UART, the RTC (its alarm belongs to the ADSP)
+and the higher GPU speed bins, disable QCE, and drop the fan trip points
+since qcom-fan drives the fan from userspace.
+---
+ .../boot/dts/qcom/sm8650-ayaneo-pocket-s2.dts | 290 +++++-------------
+ 1 file changed, 75 insertions(+), 215 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8650-ayaneo-pocket-s2.dts b/arch/arm64/boot/dts/qcom/sm8650-ayaneo-pocket-s2.dts
+index 48fbf06..a25fa79 100644
+--- a/arch/arm64/boot/dts/qcom/sm8650-ayaneo-pocket-s2.dts
++++ b/arch/arm64/boot/dts/qcom/sm8650-ayaneo-pocket-s2.dts
+@@ -26,6 +26,8 @@ / {
+ 	chassis-type = "handset";
+ 
+ 	aliases {
++		/* batocera - AYANEO controller */
++		hsuart0 = &uart13;
+ 		serial0 = &uart15;
+ 		serial1 = &uart14;
+ 	};
+@@ -772,106 +774,11 @@ vreg_l3i_1p2: ldo3 {
+ 	};
+ };
+ 
+-&cpu2_top_thermal {
+-	trips {
+-		cpu2_active: cpu2-active {
+-			temperature = <38000>;
+-			hysteresis = <2000>;
+-			type = "active";
+-		};
+-	};
+-
+-	cooling-maps {
+-		map {
+-			trip = <&cpu2_active>;
+-			cooling-device = <&fan THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+-		};
+-	};
+-};
+-
+-&cpu3_top_thermal {
+-	trips {
+-		cpu3_active: cpu3-active {
+-			temperature = <38000>;
+-			hysteresis = <2000>;
+-			type = "active";
+-		};
+-	};
+-
+-	cooling-maps {
+-		map {
+-			trip = <&cpu3_active>;
+-			cooling-device = <&fan THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+-		};
+-	};
+-};
++/* batocera - no fan trip points, qcom-fan drives the fan from userspace */
+ 
+-&cpu4_top_thermal {
+-	trips {
+-		cpu4_active: cpu4-active {
+-			temperature = <38000>;
+-			hysteresis = <2000>;
+-			type = "active";
+-		};
+-	};
+-
+-	cooling-maps {
+-		map {
+-			trip = <&cpu4_active>;
+-			cooling-device = <&fan THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+-		};
+-	};
+-};
+-
+-&cpu5_top_thermal {
+-	trips {
+-		cpu5_active: cpu5-active {
+-			temperature = <38000>;
+-			hysteresis = <2000>;
+-			type = "active";
+-		};
+-	};
+-
+-	cooling-maps {
+-		map {
+-			trip = <&cpu5_active>;
+-			cooling-device = <&fan THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+-		};
+-	};
+-};
+-
+-&cpu6_top_thermal {
+-	trips {
+-		cpu6_active: cpu6-active {
+-			temperature = <38000>;
+-			hysteresis = <2000>;
+-			type = "active";
+-		};
+-	};
+-
+-	cooling-maps {
+-		map {
+-			trip = <&cpu6_active>;
+-			cooling-device = <&fan THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+-		};
+-	};
+-};
+-
+-&cpu7_top_thermal {
+-	trips {
+-		cpu7_active: cpu7-active {
+-			temperature = <38000>;
+-			hysteresis = <2000>;
+-			type = "active";
+-		};
+-	};
+-
+-	cooling-maps {
+-		map {
+-			trip = <&cpu7_active>;
+-			cooling-device = <&fan THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+-		};
+-	};
++/* batocera - QCE depends on BROKEN, an unbound consumer keeps every NoC at its peak vote */
++&crypto {
++	status = "disabled";
+ };
+ 
+ &gpi_dma1 {
+@@ -882,131 +789,39 @@ &gpi_dma2 {
+ 	status = "okay";
+ };
+ 
+-&gpu0_cooling_maps {
+-	map1 {
+-		trip = <&gpu0_active>;
+-		cooling-device = <&fan THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+-	};
+-};
+-
+-&gpu1_cooling_maps {
+-	map1 {
+-		trip = <&gpu1_active>;
+-		cooling-device = <&fan THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+-	};
+-};
+-
+-&gpu2_cooling_maps {
+-	map1 {
+-		trip = <&gpu2_active>;
+-		cooling-device = <&fan THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+-	};
+-};
+-
+-&gpu3_cooling_maps {
+-	map1 {
+-		trip = <&gpu3_active>;
+-		cooling-device = <&fan THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+-	};
+-};
+-
+-&gpu4_cooling_maps {
+-	map1 {
+-		trip = <&gpu4_active>;
+-		cooling-device = <&fan THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+-	};
+-};
+-
+-&gpu5_cooling_maps {
+-	map1 {
+-		trip = <&gpu5_active>;
+-		cooling-device = <&fan THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+-	};
+-};
+-
+-&gpu6_cooling_maps {
+-	map1 {
+-		trip = <&gpu6_active>;
+-		cooling-device = <&fan THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+-	};
+-};
+-
+-&gpu7_cooling_maps {
+-	map1 {
+-		trip = <&gpu7_active>;
+-		cooling-device = <&fan THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+-	};
+-};
+-
+-&gpu0_trips {
+-	gpu0_active: trip-active {
+-		temperature = <38000>;
+-		hysteresis = <2000>;
+-		type = "active";
+-	};
+-};
+-
+-&gpu1_trips {
+-	gpu1_active: trip-active {
+-		temperature = <38000>;
+-		hysteresis = <2000>;
+-		type = "active";
+-	};
+-};
+-
+-&gpu2_trips {
+-	gpu2_active: trip-active {
+-		temperature = <38000>;
+-		hysteresis = <2000>;
+-		type = "active";
+-	};
+-};
+-
+-&gpu3_trips {
+-	gpu3_active: trip-active {
+-		temperature = <38000>;
+-		hysteresis = <2000>;
+-		type = "active";
+-	};
+-};
+-
+-&gpu4_trips {
+-	gpu4_active: trip-active {
+-		temperature = <38000>;
+-		hysteresis = <2000>;
+-		type = "active";
+-	};
++&gpu {
++	status = "okay";
+ };
+ 
+-&gpu5_trips {
+-	gpu5_active: trip-active {
+-		temperature = <38000>;
+-		hysteresis = <2000>;
+-		type = "active";
++/* batocera - higher GPU speed bins */
++&gpu_opp_table {
++/* Additional speedbin for Adreno A33
++	903000000 	RPMH_REGULATOR_LEVEL_TURBO		ACD_LEVEL_TURBO(0x882a5ffd)
++	1000000000 	RPMH_REGULATOR_LEVEL_TURBO_L1	ACD_LEVEL_TURBO_L1(0x882a5ffd)
++	1050000000 	RPMH_REGULATOR_LEVEL_TURBO_L2	ACD_LEVEL_TURBO_L2(0x882a5ffd)
++*/
++	opp-903000000 {
++		opp-hz = /bits/ 64 <903000000>;
++		opp-level = <RPMH_REGULATOR_LEVEL_TURBO>;
++		opp-peak-kBps = <14398437>;
++		qcom,opp-acd-level = <0x882a5ffd>;
+ 	};
+-};
+ 
+-&gpu6_trips {
+-	gpu6_active: trip-active {
+-		temperature = <38000>;
+-		hysteresis = <2000>;
+-		type = "active";
++	opp-1000000000 {
++		opp-hz = /bits/ 64 <1000000000>;
++		opp-level = <RPMH_REGULATOR_LEVEL_TURBO_L1>;
++		opp-peak-kBps = <16500000>;
++		qcom,opp-acd-level = <0x882a5ffd>;
+ 	};
+ 
+-};
+-
+-&gpu7_trips {
+-	gpu7_active: trip-active {
+-		temperature = <38000>;
+-		hysteresis = <2000>;
+-		type = "active";
++	opp-1050000000 {
++		opp-hz = /bits/ 64 <1050000000>;
++		opp-level = <RPMH_REGULATOR_LEVEL_TURBO_L2>;
++		opp-peak-kBps = <16500000>;
++		qcom,opp-acd-level = <0x882a5ffd>;
+ 	};
+ };
+ 
+-&gpu {
+-	status = "okay";
+-};
+-
+ &i2c3 {
+ 	clock-frequency = <100000>;
+ 
+@@ -1316,6 +1131,13 @@ &pcie1_phy {
+ 	status = "okay";
+ };
+ 
++/* batocera - RTC, its alarm belongs to the ADSP */
++&pmk8550_rtc {
++	qcom,uefi-rtc-info;
++	qcom,no-alarm; /* alarm owned by ADSP */
++	status = "okay";
++};
++
+ &pon_pwrkey {
+ 	status = "okay";
+ };
+@@ -1404,8 +1226,29 @@ &qupv3_id_0 {
+ 	status = "okay";
+ };
+ 
++/* batocera - AYANEO controller serial interface */
+ &qupv3_id_1 {
+ 	status = "okay";
++
++	/* AYANEO Controller serial interface */
++	uart13: serial@894000 {
++		compatible = "qcom,geni-uart";
++		reg = <0 0x00894000 0 0x4000>;
++		interrupts = <GIC_SPI 587 IRQ_TYPE_LEVEL_HIGH 0>;
++		clocks = <&gcc GCC_QUPV3_WRAP2_S5_CLK>;
++		clock-names = "se";
++		interconnects = <&clk_virt MASTER_QUP_CORE_2 QCOM_ICC_TAG_ALWAYS
++					&clk_virt SLAVE_QUP_CORE_2 QCOM_ICC_TAG_ALWAYS>,
++					<&gem_noc MASTER_APPSS_PROC QCOM_ICC_TAG_ACTIVE_ONLY
++					&config_noc SLAVE_QUP_2 QCOM_ICC_TAG_ACTIVE_ONLY>;
++		interconnect-names = "qup-core",
++						"qup-config";
++		power-domains = <&rpmhpd RPMHPD_CX>;
++		operating-points-v2 = <&qup_opp_table_100mhz>;
++		pinctrl-0 = <&qup_uart13_default>;
++		pinctrl-names = "default";
++		status = "okay";
++	};
+ };
+ 
+ &remoteproc_adsp {
+@@ -1692,6 +1535,23 @@ wlan_en: wlan-en-state {
+ 		drive-strength = <8>;
+ 		bias-pull-down;
+ 	};
++
++	/* batocera - AYANEO controller UART pins */
++	qup_uart13_default: qup-uart13-default-state {
++		/* TX, RX */
++		pins = "gpio22", "gpio23";
++		function = "qup2_se5";
++		drive-strength = <2>;
++		bias-disable;
++	};
++
++	qup_uart13_sleep: qup-uart13-sleep-state {
++		/* TX, RX */
++		pins = "gpio22", "gpio23";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-pull-down;
++	};
+ };
+ 
+ &uart14 {
