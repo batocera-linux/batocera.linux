@@ -6,11 +6,12 @@ stayed on after the controller went down. Turn them off as for the
 WCN6750, whose power-up path it shares.
 ---
 diff --git a/drivers/bluetooth/hci_qca.c b/drivers/bluetooth/hci_qca.c
+index bdc13b7..3743738 100644
 --- a/drivers/bluetooth/hci_qca.c
 +++ b/drivers/bluetooth/hci_qca.c
-@@ -2390,6 +2390,7 @@
- 
+@@ -2335,6 +2335,7 @@ static void qca_power_off(struct hci_uart *hu)
  	case QCA_WCN6750:
+ 	case QCA_QCA2066:
  	case QCA_WCN6855:
 +	case QCA_WCN7750:
  		gpiod_set_value_cansleep(qcadev->bt_en, 0);

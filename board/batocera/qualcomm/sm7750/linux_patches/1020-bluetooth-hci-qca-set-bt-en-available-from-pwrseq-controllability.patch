@@ -45,23 +45,21 @@ boards: every sequencer they use reports controllable (BT_EN is wired on
 the WCN7850, WCN7860 and QCA6390 ones; the WCN3950 target has no callback),
 so the non-persistent setup and the power-off at BT off stay.]
 ---
- drivers/bluetooth/hci_qca.c | 23 ++++++++++++++++++-----
- 1 file changed, 18 insertions(+), 5 deletions(-)
-
 diff --git a/drivers/bluetooth/hci_qca.c b/drivers/bluetooth/hci_qca.c
+index 4286e1f..9b4d9ae 100644
 --- a/drivers/bluetooth/hci_qca.c
 +++ b/drivers/bluetooth/hci_qca.c
-@@ -2476,7 +2476,7 @@ static int qca_serdev_probe(struct serdev_device *serdev)
+@@ -2449,7 +2449,7 @@ static int qca_serdev_probe(struct serdev_device *serdev)
  	struct hci_dev *hdev;
  	const struct qca_device_data *data;
  	int err;
 -	bool power_ctrl_enabled = true;
 +	bool bt_en_available = true;
  
- 	qcadev = devm_kzalloc(&serdev->dev, sizeof(*qcadev), GFP_KERNEL);
+ 	qcadev = devm_kzalloc_obj(&serdev->dev, *qcadev);
  	if (!qcadev)
-@@ -2574,7 +2574,7 @@ static int qca_serdev_probe(struct serdev_device *serdev)
- 		    (data->soc_type == QCA_WCN6750 ||
+@@ -2547,7 +2547,7 @@ static int qca_serdev_probe(struct serdev_device *serdev)
+ 		     data->soc_type == QCA_QCA2066 ||
  		     data->soc_type == QCA_WCN6855 ||
  		     data->soc_type == QCA_WCN7850))
 -			power_ctrl_enabled = false;
@@ -69,7 +67,7 @@ diff --git a/drivers/bluetooth/hci_qca.c b/drivers/bluetooth/hci_qca.c
  
  		qcadev->sw_ctrl = devm_gpiod_get_optional(&serdev->dev, "swctrl",
  					       GPIOD_IN);
-@@ -2613,7 +2613,7 @@ static int qca_serdev_probe(struct serdev_device *serdev)
+@@ -2586,7 +2586,7 @@ static int qca_serdev_probe(struct serdev_device *serdev)
  		}
  
  		if (!qcadev->bt_en)
@@ -78,7 +76,7 @@ diff --git a/drivers/bluetooth/hci_qca.c b/drivers/bluetooth/hci_qca.c
  
  		qcadev->susclk = devm_clk_get_optional_enabled_with_rate(
  					&serdev->dev, NULL, SUSCLK_RATE_32KHZ);
-@@ -2622,7 +2622,20 @@ static int qca_serdev_probe(struct serdev_device *serdev)
+@@ -2595,7 +2595,20 @@ static int qca_serdev_probe(struct serdev_device *serdev)
  			return PTR_ERR(qcadev->susclk);
  		}
  	}
@@ -100,7 +98,7 @@ diff --git a/drivers/bluetooth/hci_qca.c b/drivers/bluetooth/hci_qca.c
  	err = hci_uart_register_device(&qcadev->serdev_hu, &qca_proto);
  	if (err) {
  		BT_ERR("serdev registration failed");
-@@ -2631,7 +2644,7 @@ static int qca_serdev_probe(struct serdev_device *serdev)
+@@ -2604,7 +2617,7 @@ static int qca_serdev_probe(struct serdev_device *serdev)
  
  	hdev = qcadev->serdev_hu.hdev;
  

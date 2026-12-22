@@ -10,9 +10,11 @@ PHY's power count goes unbalanced: it stays off with the controller
 running, or is left a reference it never drops. Remember whether the
 way down kept it powered and power it on on the way up only if not.
 ---
+diff --git a/drivers/ufs/host/ufs-qcom.c b/drivers/ufs/host/ufs-qcom.c
+index 829334c..fa3bec3 100644
 --- a/drivers/ufs/host/ufs-qcom.c
 +++ b/drivers/ufs/host/ufs-qcom.c
-@@ -1513,7 +1513,9 @@ static int ufs_qcom_setup_clocks(struct ufs_hba *hba, bool on,
+@@ -1542,7 +1542,9 @@ static int ufs_qcom_setup_clocks(struct ufs_hba *hba, bool on,
  				ufs_qcom_dev_ref_clk_ctrl(host, false);
  			}
  
@@ -23,7 +25,7 @@ way down kept it powered and power it on on the way up only if not.
  				err = phy_power_off(phy);
  				if (err) {
  					dev_err(hba->dev, "phy power off failed, ret=%d\n", err);
-@@ -1524,7 +1526,13 @@ static int ufs_qcom_setup_clocks(struct ufs_hba *hba, bool on,
+@@ -1553,7 +1555,13 @@ static int ufs_qcom_setup_clocks(struct ufs_hba *hba, bool on,
  		break;
  	case POST_CHANGE:
  		if (on) {
@@ -38,11 +40,13 @@ way down kept it powered and power it on on the way up only if not.
  				err = phy_power_on(phy);
  				if (err) {
  					dev_err(hba->dev, "phy power on failed, ret = %d\n", err);
+diff --git a/drivers/ufs/host/ufs-qcom.h b/drivers/ufs/host/ufs-qcom.h
+index d264769..6c847ea 100644
 --- a/drivers/ufs/host/ufs-qcom.h
 +++ b/drivers/ufs/host/ufs-qcom.h
-@@ -333,6 +333,8 @@ struct ufs_qcom_host {
- 	struct clk_bulk_data *clks;
- 	u32 num_clks;
+@@ -335,6 +335,8 @@ struct ufs_qcom_host {
+ 	struct clk *rx_lane0_sync_clk;
+ 	struct clk *rx_lane1_sync_clk;
  	bool is_lane_clks_enabled;
 +	/* setup_clocks(off) left the PHY powered (link parked in HIBERN8) */
 +	bool phy_kept_on;

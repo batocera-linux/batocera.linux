@@ -7,22 +7,11 @@ a board enables it with its firmware.
 
 Taken from RetroidPocket/linux branch retroidpocket/v7.3 (2209a42da1a8).
 ---
- arch/arm64/boot/dts/qcom/eliza.dtsi | 110 ++++++++++++++++++++++++++++
- 1 file changed, 110 insertions(+)
-
 diff --git a/arch/arm64/boot/dts/qcom/eliza.dtsi b/arch/arm64/boot/dts/qcom/eliza.dtsi
-index 04899a708..c53c16564 100644
+index 7a084fd..99be24a 100644
 --- a/arch/arm64/boot/dts/qcom/eliza.dtsi
 +++ b/arch/arm64/boot/dts/qcom/eliza.dtsi
-@@ -8,6 +8,7 @@
- #include <dt-bindings/clock/qcom,eliza-gcc.h>
- #include <dt-bindings/clock/qcom,eliza-gpucc.h>
- #include <dt-bindings/clock/qcom,eliza-tcsr.h>
-+#include <dt-bindings/clock/qcom,eliza-videocc.h>
- #include <dt-bindings/clock/qcom,rpmh.h>
- #include <dt-bindings/dma/qcom-gpi.h>
- #include <dt-bindings/gpio/gpio.h>
-@@ -2918,6 +2919,115 @@ usb_dwc3_ss: endpoint {
+@@ -3325,6 +3325,97 @@ usb_dwc3_ss: endpoint {
  			};
  		};
  
@@ -116,24 +105,6 @@ index 04899a708..c53c16564 100644
 +			};
 +		};
 +
-+		videocc: clock-controller@aaf0000 {
-+			compatible = "qcom,eliza-videocc";
-+			reg = <0x0 0xaaf0000 0x0 0x10000>;
-+
-+			clocks = <&bi_tcxo_div2>,
-+				 <&bi_tcxo_ao_div2>,
-+				 <&sleep_clk>,
-+				 <&gcc GCC_VIDEO_AHB_CLK>;
-+
-+			power-domains = <&rpmhpd RPMHPD_CX>,
-+					<&rpmhpd RPMHPD_MX>;
-+			required-opps = <&rpmhpd_opp_low_svs>,
-+					<&rpmhpd_opp_low_svs>;
-+
-+			#clock-cells = <1>;
-+			#reset-cells = <1>;
-+			#power-domain-cells = <1>;
-+		};
 +
  		mdss: display-subsystem@ae00000 {
  			compatible = "qcom,eliza-mdss";
