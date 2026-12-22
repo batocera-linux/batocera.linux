@@ -17,17 +17,12 @@ SM8650 LPASS pin controller which uses 23 pins.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- drivers/pinctrl/qcom/Kconfig                  |  10 +
- drivers/pinctrl/qcom/Makefile                 |   1 +
- .../pinctrl/qcom/pinctrl-palawan-lpass-lpi.c  | 218 ++++++++++++++++++
- 3 files changed, 229 insertions(+)
  create mode 100644 drivers/pinctrl/qcom/pinctrl-palawan-lpass-lpi.c
-
 diff --git a/drivers/pinctrl/qcom/Kconfig b/drivers/pinctrl/qcom/Kconfig
-index 18db350222..db87e5ee96 100644
+index 707067b..cd96a22 100644
 --- a/drivers/pinctrl/qcom/Kconfig
 +++ b/drivers/pinctrl/qcom/Kconfig
-@@ -72,6 +72,16 @@ config PINCTRL_MILOS_LPASS_LPI
+@@ -82,6 +82,16 @@ config PINCTRL_MILOS_LPASS_LPI
  	  (Low Power Island) found on the Qualcomm Technologies Inc Milos
  	  platform.
  
@@ -45,10 +40,10 @@ index 18db350222..db87e5ee96 100644
  	tristate "Qualcomm SC7280 and SM8350 LPASS LPI pin controller driver"
  	depends on ARM64 || COMPILE_TEST
 diff --git a/drivers/pinctrl/qcom/Makefile b/drivers/pinctrl/qcom/Makefile
-index 6159c03313..8a20069695 100644
+index e9eedd0..8b1ad84 100644
 --- a/drivers/pinctrl/qcom/Makefile
 +++ b/drivers/pinctrl/qcom/Makefile
-@@ -31,6 +31,7 @@ obj-$(CONFIG_PINCTRL_MSM8994)   += pinctrl-msm8994.o
+@@ -34,6 +34,7 @@ obj-$(CONFIG_PINCTRL_MSM8994)   += pinctrl-msm8994.o
  obj-$(CONFIG_PINCTRL_MSM8996)   += pinctrl-msm8996.o
  obj-$(CONFIG_PINCTRL_MSM8998)   += pinctrl-msm8998.o
  obj-$(CONFIG_PINCTRL_PALAWAN) += pinctrl-palawan.o
@@ -58,7 +53,7 @@ index 6159c03313..8a20069695 100644
  obj-$(CONFIG_PINCTRL_QCS615)    += pinctrl-qcs615.o
 diff --git a/drivers/pinctrl/qcom/pinctrl-palawan-lpass-lpi.c b/drivers/pinctrl/qcom/pinctrl-palawan-lpass-lpi.c
 new file mode 100644
-index 0000000000..cb9bc8ee5e
+index 0000000..cb9bc8e
 --- /dev/null
 +++ b/drivers/pinctrl/qcom/pinctrl-palawan-lpass-lpi.c
 @@ -0,0 +1,218 @@
@@ -280,6 +275,3 @@ index 0000000000..cb9bc8ee5e
 +module_platform_driver(lpi_pinctrl_driver);
 +MODULE_DESCRIPTION("Qualcomm Palawan LPI GPIO pin control driver");
 +MODULE_LICENSE("GPL");
--- 
-2.56.0
-

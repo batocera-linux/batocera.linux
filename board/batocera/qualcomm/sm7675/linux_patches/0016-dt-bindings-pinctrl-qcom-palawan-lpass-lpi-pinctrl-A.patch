@@ -9,13 +9,10 @@ of Qualcomm Palawan SoC.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- .../qcom,palawan-lpass-lpi-pinctrl.yaml       | 108 ++++++++++++++++++
- 1 file changed, 108 insertions(+)
  create mode 100644 Documentation/devicetree/bindings/pinctrl/qcom,palawan-lpass-lpi-pinctrl.yaml
-
 diff --git a/Documentation/devicetree/bindings/pinctrl/qcom,palawan-lpass-lpi-pinctrl.yaml b/Documentation/devicetree/bindings/pinctrl/qcom,palawan-lpass-lpi-pinctrl.yaml
 new file mode 100644
-index 0000000000..85f7f6e6e2
+index 0000000..85f7f6e
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/pinctrl/qcom,palawan-lpass-lpi-pinctrl.yaml
 @@ -0,0 +1,108 @@
@@ -127,6 +124,3 @@ index 0000000000..85f7f6e6e2
 +            bias-pull-down;
 +        };
 +    };
--- 
-2.56.0
-

@@ -7,14 +7,11 @@ Add Mobile Display Subsystem (MDSS) support for the Palawan platform.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- drivers/gpu/drm/msm/msm_mdss.c | 1 +
- 1 file changed, 1 insertion(+)
-
 diff --git a/drivers/gpu/drm/msm/msm_mdss.c b/drivers/gpu/drm/msm/msm_mdss.c
-index 9087c4b290..2bfd2bfa7e 100644
+index 259d362..1630b11 100644
 --- a/drivers/gpu/drm/msm/msm_mdss.c
 +++ b/drivers/gpu/drm/msm/msm_mdss.c
-@@ -531,6 +531,7 @@ static const struct of_device_id mdss_dt_match[] = {
+@@ -547,6 +547,7 @@ static const struct of_device_id mdss_dt_match[] = {
  	{ .compatible = "qcom,kaanapali-mdss", .data = &data_57k },
  	{ .compatible = "qcom,milos-mdss", .data = &data_14k },
  	{ .compatible = "qcom,msm8998-mdss", .data = &data_76k8 },
@@ -22,6 +19,3 @@ index 9087c4b290..2bfd2bfa7e 100644
  	{ .compatible = "qcom,qcm2290-mdss", .data = &data_76k8 },
  	{ .compatible = "qcom,qcs8300-mdss", .data = &data_74k },
  	{ .compatible = "qcom,sa8775p-mdss", .data = &data_74k },
--- 
-2.56.0
-

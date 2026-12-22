@@ -8,11 +8,8 @@ Document the CPUFREQ Hardware on the Palawan SoC.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- Documentation/devicetree/bindings/cpufreq/cpufreq-qcom-hw.yaml | 2 ++
- 1 file changed, 2 insertions(+)
-
 diff --git a/Documentation/devicetree/bindings/cpufreq/cpufreq-qcom-hw.yaml b/Documentation/devicetree/bindings/cpufreq/cpufreq-qcom-hw.yaml
-index 98eb36bff1..092f9835ea 100644
+index 98eb36b..092f983 100644
 --- a/Documentation/devicetree/bindings/cpufreq/cpufreq-qcom-hw.yaml
 +++ b/Documentation/devicetree/bindings/cpufreq/cpufreq-qcom-hw.yaml
 @@ -37,6 +37,7 @@ properties:
@@ -31,6 +28,3 @@ index 98eb36bff1..092f9835ea 100644
                - qcom,qcs8300-cpufreq-epss
                - qcom,sc7280-cpufreq-epss
                - qcom,sm8250-cpufreq-epss
--- 
-2.56.0
-

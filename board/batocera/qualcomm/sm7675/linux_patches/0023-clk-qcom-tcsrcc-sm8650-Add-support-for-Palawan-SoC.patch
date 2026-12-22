@@ -8,11 +8,8 @@ changes.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- drivers/clk/qcom/tcsrcc-sm8650.c | 1 +
- 1 file changed, 1 insertion(+)
-
 diff --git a/drivers/clk/qcom/tcsrcc-sm8650.c b/drivers/clk/qcom/tcsrcc-sm8650.c
-index 651e280679..de0a325aae 100644
+index 194aea6..8e793e8 100644
 --- a/drivers/clk/qcom/tcsrcc-sm8650.c
 +++ b/drivers/clk/qcom/tcsrcc-sm8650.c
 @@ -148,6 +148,7 @@ static const struct qcom_cc_desc tcsr_cc_sm8650_desc = {
@@ -23,6 +20,3 @@ index 651e280679..de0a325aae 100644
  	{ .compatible = "qcom,sm8650-tcsr" },
  	{ }
  };
--- 
-2.56.0
-

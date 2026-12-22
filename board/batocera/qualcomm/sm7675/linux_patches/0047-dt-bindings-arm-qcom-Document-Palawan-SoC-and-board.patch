@@ -8,14 +8,11 @@ Document Palawan SoC bindings and Qualcomm Reference Device
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- Documentation/devicetree/bindings/arm/qcom.yaml | 5 +++++
- 1 file changed, 5 insertions(+)
-
 diff --git a/Documentation/devicetree/bindings/arm/qcom.yaml b/Documentation/devicetree/bindings/arm/qcom.yaml
-index ff8a35df78..d720e5bd8b 100644
+index 121ca55..e295718 100644
 --- a/Documentation/devicetree/bindings/arm/qcom.yaml
 +++ b/Documentation/devicetree/bindings/arm/qcom.yaml
-@@ -192,6 +192,11 @@ properties:
+@@ -213,6 +213,11 @@ properties:
                - nothing,asteroids
            - const: qcom,milos
  
@@ -27,6 +24,3 @@ index ff8a35df78..d720e5bd8b 100644
        - items:
            - enum:
                - microsoft,dempsey
--- 
-2.56.0
-

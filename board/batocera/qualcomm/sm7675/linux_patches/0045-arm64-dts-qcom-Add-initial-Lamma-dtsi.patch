@@ -8,13 +8,10 @@ similar to the Snapdragon 8s Gen 3 (SM8635 / Palawan).
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- arch/arm64/boot/dts/qcom/lamma.dtsi | 76 +++++++++++++++++++++++++++++
- 1 file changed, 76 insertions(+)
  create mode 100644 arch/arm64/boot/dts/qcom/lamma.dtsi
-
 diff --git a/arch/arm64/boot/dts/qcom/lamma.dtsi b/arch/arm64/boot/dts/qcom/lamma.dtsi
 new file mode 100644
-index 0000000000..5748d8a2b5
+index 0000000..5748d8a
 --- /dev/null
 +++ b/arch/arm64/boot/dts/qcom/lamma.dtsi
 @@ -0,0 +1,76 @@
@@ -94,6 +91,3 @@ index 0000000000..5748d8a2b5
 +&llcc {
 +    compatible = "qcom,lamma-llcc";
 +};
--- 
-2.56.0
-

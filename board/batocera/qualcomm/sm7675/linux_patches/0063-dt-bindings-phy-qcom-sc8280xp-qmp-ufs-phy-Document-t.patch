@@ -10,14 +10,11 @@ compatible as fallback.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- .../devicetree/bindings/phy/qcom,sc8280xp-qmp-ufs-phy.yaml      | 2 ++
- 1 file changed, 2 insertions(+)
-
 diff --git a/Documentation/devicetree/bindings/phy/qcom,sc8280xp-qmp-ufs-phy.yaml b/Documentation/devicetree/bindings/phy/qcom,sc8280xp-qmp-ufs-phy.yaml
-index 4efe40c0dc..dd3302866e 100644
+index 10435a0..0b07d9f 100644
 --- a/Documentation/devicetree/bindings/phy/qcom,sc8280xp-qmp-ufs-phy.yaml
 +++ b/Documentation/devicetree/bindings/phy/qcom,sc8280xp-qmp-ufs-phy.yaml
-@@ -32,6 +32,7 @@ properties:
+@@ -36,6 +36,7 @@ properties:
            - enum:
                - qcom,eliza-qmp-ufs-phy
                - qcom,nord-qmp-ufs-phy
@@ -25,7 +22,7 @@ index 4efe40c0dc..dd3302866e 100644
            - const: qcom,sm8650-qmp-ufs-phy
        - items:
            - enum:
-@@ -112,6 +113,7 @@ allOf:
+@@ -118,6 +119,7 @@ allOf:
                - qcom,hawi-qmp-ufs-phy
                - qcom,milos-qmp-ufs-phy
                - qcom,msm8998-qmp-ufs-phy
@@ -33,6 +30,3 @@ index 4efe40c0dc..dd3302866e 100644
                - qcom,sa8775p-qmp-ufs-phy
                - qcom,sc7180-qmp-ufs-phy
                - qcom,sc7280-qmp-ufs-phy
--- 
-2.56.0
-

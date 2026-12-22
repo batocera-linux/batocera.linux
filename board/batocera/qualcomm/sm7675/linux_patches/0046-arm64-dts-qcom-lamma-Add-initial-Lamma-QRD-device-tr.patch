@@ -17,16 +17,12 @@ Add devicetree for the Lamma QRD
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- arch/arm64/boot/dts/qcom/Makefile      |    1 +
- arch/arm64/boot/dts/qcom/lamma-qrd.dts | 1003 ++++++++++++++++++++++++
- 2 files changed, 1004 insertions(+)
  create mode 100644 arch/arm64/boot/dts/qcom/lamma-qrd.dts
-
 diff --git a/arch/arm64/boot/dts/qcom/Makefile b/arch/arm64/boot/dts/qcom/Makefile
-index e44bfe3828..178455ce84 100644
+index bf918cb..d4b6ed6 100644
 --- a/arch/arm64/boot/dts/qcom/Makefile
 +++ b/arch/arm64/boot/dts/qcom/Makefile
-@@ -44,6 +44,7 @@ dtb-$(CONFIG_ARCH_QCOM)	+= ipq9574-rdp454.dtb
+@@ -50,6 +50,7 @@ dtb-$(CONFIG_ARCH_QCOM)	+= ipq9574-rdp454.dtb
  dtb-$(CONFIG_ARCH_QCOM)	+= ipq9650-rdp488.dtb
  dtb-$(CONFIG_ARCH_QCOM)	+= kaanapali-mtp.dtb
  dtb-$(CONFIG_ARCH_QCOM)	+= kaanapali-qrd.dtb
@@ -36,7 +32,7 @@ index e44bfe3828..178455ce84 100644
  lemans-evk-camera-csi1-imx577-dtbs	:= lemans-evk.dtb lemans-evk-camera-csi1-imx577.dtbo
 diff --git a/arch/arm64/boot/dts/qcom/lamma-qrd.dts b/arch/arm64/boot/dts/qcom/lamma-qrd.dts
 new file mode 100644
-index 0000000000..a3ab988aa9
+index 0000000..a3ab988
 --- /dev/null
 +++ b/arch/arm64/boot/dts/qcom/lamma-qrd.dts
 @@ -0,0 +1,1003 @@
@@ -1043,6 +1039,3 @@ index 0000000000..a3ab988aa9
 +&xo_board {
 +	clock-frequency = <76800000>;
 +};
--- 
-2.56.0
-

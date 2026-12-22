@@ -10,37 +10,31 @@ and DWC3 core framework.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- Documentation/devicetree/bindings/usb/qcom,snps-dwc3.yaml | 3 +++
- 1 file changed, 3 insertions(+)
-
 diff --git a/Documentation/devicetree/bindings/usb/qcom,snps-dwc3.yaml b/Documentation/devicetree/bindings/usb/qcom,snps-dwc3.yaml
-index ea60f7220a..f2e249e279 100644
+index b77c02c..f109d2d 100644
 --- a/Documentation/devicetree/bindings/usb/qcom,snps-dwc3.yaml
 +++ b/Documentation/devicetree/bindings/usb/qcom,snps-dwc3.yaml
-@@ -43,6 +43,7 @@ properties:
-           - qcom,msm8994-dwc3
+@@ -46,6 +46,7 @@ properties:
            - qcom,msm8996-dwc3
            - qcom,msm8998-dwc3
+           - qcom,nord-dwc3
 +          - qcom,palawan-dwc3
            - qcom,qcm2290-dwc3
            - qcom,qcs404-dwc3
            - qcom,qcs615-dwc3
-@@ -359,6 +360,7 @@ allOf:
-             enum:
+@@ -365,6 +366,7 @@ allOf:
                - qcom,eliza-dwc3
                - qcom,milos-dwc3
+               - qcom,nord-dwc3
 +              - qcom,palawan-dwc3
                - qcom,qcm2290-dwc3
                - qcom,qcs615-dwc3
                - qcom,sar2130p-dwc3
-@@ -551,6 +553,7 @@ allOf:
-               - qcom,ipq8064-dwc3
+@@ -576,6 +578,7 @@ allOf:
                - qcom,kaanapali-dwc3
                - qcom,maili-dwc3
+               - qcom,nord-dwc3
 +              - qcom,palawan-dwc3
                - qcom,qcs615-dwc3
                - qcom,qcs8300-dwc3
                - qcom,qdu1000-dwc3
--- 
-2.56.0
-

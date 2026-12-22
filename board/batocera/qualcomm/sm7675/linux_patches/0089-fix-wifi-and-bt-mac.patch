@@ -8,6 +8,8 @@ every boot and the BD address is a placeholder. Use the SoC serial, as
 sm8250 does (0014-fix-wifi-and-bt-mac.patch, from ROCKNIX), with the
 fallback per-radio offset applied in both branches.
 ---
+diff --git a/drivers/bluetooth/btqca.c b/drivers/bluetooth/btqca.c
+index 9f54e33..cc0f4b6 100644
 --- a/drivers/bluetooth/btqca.c
 +++ b/drivers/bluetooth/btqca.c
 @@ -13,6 +13,78 @@
@@ -89,7 +91,7 @@ fallback per-radio offset applied in both branches.
  int qca_read_soc_version(struct hci_dev *hdev, struct qca_btsoc_version *ver,
  			 enum qca_btsoc_type soc_type)
  {
-@@ -681,7 +753,7 @@
+@@ -681,7 +753,7 @@ int qca_set_bdaddr_rome(struct hci_dev *hdev, const bdaddr_t *bdaddr)
  }
  EXPORT_SYMBOL_GPL(qca_set_bdaddr_rome);
  
@@ -98,7 +100,7 @@ fallback per-radio offset applied in both branches.
  {
  	struct hci_rp_read_bd_addr *bda;
  	struct sk_buff *skb;
-@@ -757,6 +829,7 @@
+@@ -757,6 +829,7 @@ int qca_uart_setup(struct hci_dev *hdev, uint8_t baudrate,
  	u8 rom_ver = 0;
  	u32 soc_ver;
  	u16 boardid = 0;
@@ -106,7 +108,7 @@ fallback per-radio offset applied in both branches.
  
  	bt_dev_dbg(hdev, "QCA setup on UART");
  
-@@ -994,9 +1067,30 @@
+@@ -995,9 +1068,30 @@ int qca_uart_setup(struct hci_dev *hdev, uint8_t baudrate,
  		break;
  	}
  
@@ -116,14 +118,14 @@ fallback per-radio offset applied in both branches.
 +	err = generate_bdaddr_from_serial(hdev, &generated_bdaddr);
 +	if (err) {
 +		bt_dev_err(hdev, "Failed to generate BD_ADDR from serial number");
- 		return err;
++		return err;
 +	}
 +
 +	/* Set the generated BD_ADDR */
 +	err = qca_set_bdaddr(hdev, &generated_bdaddr);
 +	if (err) {
 +		bt_dev_err(hdev, "Failed to set the generated BD_ADDR from serial number");
-+		return err;
+ 		return err;
 +	}
 +
 +	/* Update hdev->public_addr and hdev->bdaddr */
@@ -139,9 +141,11 @@ fallback per-radio offset applied in both branches.
  
  	bt_dev_info(hdev, "QCA setup on UART is completed");
  
+diff --git a/drivers/net/wireless/ath/ath11k/mac.c b/drivers/net/wireless/ath/ath11k/mac.c
+index 1a237ad..421f9b1 100644
 --- a/drivers/net/wireless/ath/ath11k/mac.c
 +++ b/drivers/net/wireless/ath/ath11k/mac.c
-@@ -165,6 +165,91 @@
+@@ -165,6 +165,91 @@ static const struct ieee80211_channel ath11k_6ghz_channels[] = {
  	CHAN6G(2, 5935, 0),
  };
  
@@ -233,7 +237,7 @@ fallback per-radio offset applied in both branches.
  static struct ieee80211_rate ath11k_legacy_rates[] = {
  	{ .bitrate = 10,
  	  .hw_value = ATH11K_HW_RATE_CCK_LP_1M },
-@@ -10710,6 +10795,7 @@
+@@ -10710,6 +10795,7 @@ int ath11k_mac_register(struct ath11k_base *ab)
  	int i;
  	int ret;
  	u8 mac_addr[ETH_ALEN] = {};
@@ -241,7 +245,7 @@ fallback per-radio offset applied in both branches.
  
  	if (test_bit(ATH11K_FLAG_REGISTERED, &ab->dev_flags))
  		return 0;
-@@ -10727,6 +10813,10 @@
+@@ -10727,6 +10813,10 @@ int ath11k_mac_register(struct ath11k_base *ab)
  	for (i = 0; i < ab->num_radios; i++) {
  		pdev = &ab->pdevs[i];
  		ar = pdev->ar;
@@ -252,7 +256,7 @@ fallback per-radio offset applied in both branches.
  		if (ab->pdevs_macaddr_valid) {
  			ether_addr_copy(ar->mac_addr, pdev->mac_addr);
  		} else {
-@@ -10734,7 +10824,12 @@
+@@ -10734,7 +10824,12 @@ int ath11k_mac_register(struct ath11k_base *ab)
  				ether_addr_copy(ar->mac_addr, ab->mac_addr);
  			else
  				ether_addr_copy(ar->mac_addr, mac_addr);
@@ -266,9 +270,11 @@ fallback per-radio offset applied in both branches.
  		}
  
  		idr_init(&ar->txmgmt_idr);
+diff --git a/drivers/soc/qcom/socinfo.c b/drivers/soc/qcom/socinfo.c
+index 1a5f49c..c9c7a09 100644
 --- a/drivers/soc/qcom/socinfo.c
 +++ b/drivers/soc/qcom/socinfo.c
-@@ -237,6 +237,10 @@
+@@ -237,6 +237,10 @@ struct smem_image_version {
  };
  #endif /* CONFIG_DEBUG_FS */
  
@@ -279,7 +285,7 @@ fallback per-radio offset applied in both branches.
  struct qcom_socinfo {
  	struct soc_device *soc_dev;
  	struct soc_device_attribute attr;
-@@ -931,6 +935,9 @@
+@@ -934,6 +938,9 @@ static int qcom_socinfo_probe(struct platform_device *pdev)
  							le32_to_cpu(info->serial_num));
  		if (!qs->attr.serial_number)
  			return -ENOMEM;
@@ -289,7 +295,7 @@ fallback per-radio offset applied in both branches.
  	}
  
  	qs->soc_dev = soc_device_register(&qs->attr);
-@@ -954,6 +961,9 @@
+@@ -957,6 +964,9 @@ static void qcom_socinfo_remove(struct platform_device *pdev)
  	soc_device_unregister(qs->soc_dev);
  
  	socinfo_debugfs_exit(qs);

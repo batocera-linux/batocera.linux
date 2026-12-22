@@ -9,20 +9,15 @@ based devices.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- drivers/clk/qcom/Kconfig         |    8 +
- drivers/clk/qcom/Makefile        |    1 +
- drivers/clk/qcom/camcc-palawan.c | 3125 ++++++++++++++++++++++++++++++
- 3 files changed, 3134 insertions(+)
  create mode 100644 drivers/clk/qcom/camcc-palawan.c
-
 diff --git a/drivers/clk/qcom/Kconfig b/drivers/clk/qcom/Kconfig
-index 283cca5aca..497768e1be 100644
+index 27d0ab2..bfda7e1 100644
 --- a/drivers/clk/qcom/Kconfig
 +++ b/drivers/clk/qcom/Kconfig
-@@ -213,6 +213,14 @@ config CLK_NORD_GCC
- 	  SPI, I2C, USB, SD/UFS, PCIe etc. The clock controller is a combination
- 	  of GCC, SE_GCC, NE_GCC and NW_GCC.
- 
+@@ -284,6 +284,13 @@ config CLK_NORD_TCSRCC
+ 	help
+ 	  Support for the TCSR clock controller on Nord devices.
+ 	  Say Y if you want to use peripheral devices such as PCIe, USB, UFS etc.
 +config CLK_PALAWAN_CAMCC
 +	tristate "Palawan Camera Clock Controller"
 +	depends on ARM64 || COMPILE_TEST
@@ -30,25 +25,24 @@ index 283cca5aca..497768e1be 100644
 +	help
 +	  Support for the camera clock controller on Palawan devices.
 +	  Say Y if you want to support camera devices and camera functionality.
-+
+ 
  config CLK_SHIKRA_AUDIOCORECC
  	tristate "Shikra Audio Core Clock Controller"
- 	depends on ARM64 || COMPILE_TEST
 diff --git a/drivers/clk/qcom/Makefile b/drivers/clk/qcom/Makefile
-index daf25d583b..c2ca001921 100644
+index 6affb50..a25778a 100644
 --- a/drivers/clk/qcom/Makefile
 +++ b/drivers/clk/qcom/Makefile
-@@ -46,6 +46,7 @@ obj-$(CONFIG_CLK_NORD_DISPCC) += dispcc0-nord.o dispcc1-nord.o
- obj-$(CONFIG_CLK_NORD_GCC) += gcc-nord.o negcc-nord.o nwgcc-nord.o segcc-nord.o
+@@ -54,6 +54,7 @@ obj-$(CONFIG_CLK_NORD_GCC) += gcc-nord.o negcc-nord.o nwgcc-nord.o segcc-nord.o
  obj-$(CONFIG_CLK_NORD_GPUCC) += gpucc-nord.o gpu2cc-nord.o
  obj-$(CONFIG_CLK_NORD_TCSRCC) += tcsrcc-nord.o
+ obj-$(CONFIG_CLK_NORD_VIDEOCC) += videocc-glymur.o
 +obj-$(CONFIG_CLK_PALAWAN_CAMCC) += camcc-palawan.o
  obj-$(CONFIG_CLK_SHIKRA_AUDIOCORECC) += audiocorecc-shikra.o
  obj-$(CONFIG_CLK_SHIKRA_GCC) += gcc-shikra.o
  obj-$(CONFIG_CLK_X1E80100_CAMCC) += camcc-x1e80100.o
 diff --git a/drivers/clk/qcom/camcc-palawan.c b/drivers/clk/qcom/camcc-palawan.c
 new file mode 100644
-index 0000000000..a8acf4b246
+index 0000000..a8acf4b
 --- /dev/null
 +++ b/drivers/clk/qcom/camcc-palawan.c
 @@ -0,0 +1,3125 @@
@@ -3177,6 +3171,3 @@ index 0000000000..a8acf4b246
 +
 +MODULE_DESCRIPTION("QTI CAMCC Palawan Driver");
 +MODULE_LICENSE("GPL");
--- 
-2.56.0
-

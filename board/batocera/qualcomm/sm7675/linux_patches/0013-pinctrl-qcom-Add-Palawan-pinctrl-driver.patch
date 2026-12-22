@@ -7,17 +7,12 @@ Add Top Level Mode Multiplexer (pinctrl) support for the Palawan (e.g. SM8635) p
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- drivers/pinctrl/qcom/Kconfig.msm       |    8 +
- drivers/pinctrl/qcom/Makefile          |    1 +
- drivers/pinctrl/qcom/pinctrl-palawan.c | 1489 ++++++++++++++++++++++++
- 3 files changed, 1498 insertions(+)
  create mode 100644 drivers/pinctrl/qcom/pinctrl-palawan.c
-
 diff --git a/drivers/pinctrl/qcom/Kconfig.msm b/drivers/pinctrl/qcom/Kconfig.msm
-index 42875457b5..2024b74197 100644
+index e45c701..81463b9 100644
 --- a/drivers/pinctrl/qcom/Kconfig.msm
 +++ b/drivers/pinctrl/qcom/Kconfig.msm
-@@ -285,6 +285,14 @@ config PINCTRL_NORD
+@@ -304,6 +304,14 @@ config PINCTRL_NORD
  	  This is the pinctrl, pinmux and pinconf driver for the Qualcomm
  	  TLMM block found on the Qualcomm NORD platforms.
  
@@ -33,10 +28,10 @@ index 42875457b5..2024b74197 100644
  	tristate "Qualcomm QCM2290 pin controller driver"
  	depends on ARM64 || COMPILE_TEST
 diff --git a/drivers/pinctrl/qcom/Makefile b/drivers/pinctrl/qcom/Makefile
-index 43ecd246af..6159c03313 100644
+index a3daca7..e9eedd0 100644
 --- a/drivers/pinctrl/qcom/Makefile
 +++ b/drivers/pinctrl/qcom/Makefile
-@@ -30,6 +30,7 @@ obj-$(CONFIG_PINCTRL_MSM8976)	+= pinctrl-msm8976.o
+@@ -33,6 +33,7 @@ obj-$(CONFIG_PINCTRL_MSM8976)	+= pinctrl-msm8976.o
  obj-$(CONFIG_PINCTRL_MSM8994)   += pinctrl-msm8994.o
  obj-$(CONFIG_PINCTRL_MSM8996)   += pinctrl-msm8996.o
  obj-$(CONFIG_PINCTRL_MSM8998)   += pinctrl-msm8998.o
@@ -46,7 +41,7 @@ index 43ecd246af..6159c03313 100644
  obj-$(CONFIG_PINCTRL_QCS615)    += pinctrl-qcs615.o
 diff --git a/drivers/pinctrl/qcom/pinctrl-palawan.c b/drivers/pinctrl/qcom/pinctrl-palawan.c
 new file mode 100644
-index 0000000000..307077493e
+index 0000000..3070774
 --- /dev/null
 +++ b/drivers/pinctrl/qcom/pinctrl-palawan.c
 @@ -0,0 +1,1489 @@
@@ -1539,6 +1534,3 @@ index 0000000000..307077493e
 +
 +MODULE_DESCRIPTION("QTI Palawan TLMM driver");
 +MODULE_LICENSE("GPL");
--- 
-2.56.0
-

@@ -7,21 +7,15 @@ The Palawan shares the same UBWC 4.3 config with SM8550 and SM8650.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- drivers/soc/qcom/ubwc_config.c | 1 +
- 1 file changed, 1 insertion(+)
-
 diff --git a/drivers/soc/qcom/ubwc_config.c b/drivers/soc/qcom/ubwc_config.c
-index 23901a4c51..f42c37606b 100644
+index a4d8769..620e8b7 100644
 --- a/drivers/soc/qcom/ubwc_config.c
 +++ b/drivers/soc/qcom/ubwc_config.c
-@@ -127,6 +127,7 @@ static const struct of_device_id qcom_ubwc_configs[] __maybe_unused = {
- 	{ .compatible = "qcom,msm8976", .data = &no_ubwc_data },
+@@ -139,6 +139,7 @@ static const struct of_device_id qcom_ubwc_configs[] __maybe_unused = {
  	{ .compatible = "qcom,msm8996", .data = &ubwc_1_0_hbb15 },
  	{ .compatible = "qcom,msm8998", .data = &ubwc_1_0_hbb15 },
+ 	{ .compatible = "qcom,nord", .data = &glymur_data },
 +	{ .compatible = "qcom,palawan", .data = &ubwc_4_0_hbb16, },
  	{ .compatible = "qcom,qcm2290", .data = &ubwc_0_0_hbb15, },
  	{ .compatible = "qcom,qcm6490", .data = &ubwc_3_1_hbb14, },
  	{ .compatible = "qcom,qcs8300", .data = &ubwc_4_0_hbb16, },
--- 
-2.56.0
-

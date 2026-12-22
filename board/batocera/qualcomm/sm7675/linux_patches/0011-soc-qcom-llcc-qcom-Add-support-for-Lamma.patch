@@ -7,17 +7,17 @@ Add Last Level Cache Controller support for the Lamma SoC.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- drivers/soc/qcom/llcc-qcom.c | 160 +++++++++++++++++++++++++++++++++++
- 1 file changed, 160 insertions(+)
-
 diff --git a/drivers/soc/qcom/llcc-qcom.c b/drivers/soc/qcom/llcc-qcom.c
-index 4249f51511..bfb75042d0 100644
+index 0e64859..f320fc6 100644
 --- a/drivers/soc/qcom/llcc-qcom.c
 +++ b/drivers/soc/qcom/llcc-qcom.c
-@@ -1014,6 +1014,151 @@ static const struct llcc_slice_config kaanapali_data[] = {
- 	   },
- };
- 
+@@ -1173,6 +1173,154 @@ static const struct llcc_slice_config nord_data[] = {
+ 		.fixed_size = true,
+ 		.bonus_ways = 0xff,
+ 		.vict_prio = true,
++	},
++};
++
 +static const struct llcc_slice_config lamma_data[] = {
 +	{
 +		.usecase_id = LLCC_CPUSS,
@@ -166,10 +166,13 @@ index 4249f51511..bfb75042d0 100644
  static const struct llcc_slice_config palawan_data[] = {
  	{
  		.usecase_id = LLCC_CPUSS,
-@@ -4591,6 +4736,15 @@ static const struct qcom_llcc_config glymur_cfg[] = {
- 	},
- };
- 
+@@ -4758,6 +4906,18 @@ static const struct qcom_llcc_config nord_cfg[] = {
+ 		.edac_reg_offset = &llcc_v6_edac_reg_offset,
+ 		.num_banks	= 16,
+ 		.no_edac	= true,
++	},
++};
++
 +static const struct qcom_llcc_config lamma_cfg[] = {
 +	{
 +		.sct_data       = lamma_data,
@@ -182,10 +185,12 @@ index 4249f51511..bfb75042d0 100644
  static const struct qcom_llcc_config palawan_cfg[] = {
  	{
  		.sct_data       = palawan_data,
-@@ -4867,6 +5021,11 @@ static const struct qcom_sct_config glymur_cfgs = {
- 	.num_config	= ARRAY_SIZE(glymur_cfg),
- };
- 
+@@ -5037,6 +5197,13 @@ static const struct qcom_sct_config glymur_cfgs = {
+ static const struct qcom_sct_config nord_cfgs = {
+ 	.llcc_config	= nord_cfg,
+ 	.num_config	= ARRAY_SIZE(nord_cfg),
++};
++
 +static const struct qcom_sct_config lamma_cfgs = {
 +	.llcc_config	= lamma_cfg,
 +	.num_config	= ARRAY_SIZE(lamma_cfg),
@@ -194,14 +199,11 @@ index 4249f51511..bfb75042d0 100644
  static const struct qcom_sct_config palawan_cfgs = {
  	.llcc_config	= palawan_cfg,
  	.num_config	= ARRAY_SIZE(palawan_cfg),
-@@ -5810,6 +5969,7 @@ static const struct of_device_id qcom_llcc_of_match[] = {
- 	{ .compatible = "qcom,hawi-llcc", .data = &hawi_sct_cfgs },
+@@ -5985,6 +6152,7 @@ static const struct of_device_id qcom_llcc_of_match[] = {
  	{ .compatible = "qcom,ipq5424-llcc", .data = &ipq5424_cfgs},
  	{ .compatible = "qcom,kaanapali-llcc", .data = &kaanapali_cfgs},
+ 	{ .compatible = "qcom,nord-llcc", .data = &nord_cfgs},
 +	{ .compatible = "qcom,lamma-llcc", .data = &lamma_cfgs },
  	{ .compatible = "qcom,palawan-llcc", .data = &palawan_cfgs },
  	{ .compatible = "qcom,qcs615-llcc", .data = &qcs615_cfgs},
  	{ .compatible = "qcom,qcs8300-llcc", .data = &qcs8300_cfgs},
--- 
-2.56.0
-

@@ -8,11 +8,8 @@ to drive RGB leds on platforms using this PMIC.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- arch/arm64/boot/dts/qcom/pm7550.dtsi | 7 +++++++
- 1 file changed, 7 insertions(+)
-
 diff --git a/arch/arm64/boot/dts/qcom/pm7550.dtsi b/arch/arm64/boot/dts/qcom/pm7550.dtsi
-index b886c2397f..30014859a1 100644
+index b886c23..3001485 100644
 --- a/arch/arm64/boot/dts/qcom/pm7550.dtsi
 +++ b/arch/arm64/boot/dts/qcom/pm7550.dtsi
 @@ -63,5 +63,12 @@ pm7550_flash: led-controller@ee00 {
@@ -28,6 +25,3 @@ index b886c2397f..30014859a1 100644
 +		};
  	};
  };
--- 
-2.56.0
-

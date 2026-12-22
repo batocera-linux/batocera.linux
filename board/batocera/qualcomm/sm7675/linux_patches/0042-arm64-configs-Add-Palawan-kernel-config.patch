@@ -7,13 +7,10 @@ Provide a configuration for a kernel related to named platform.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- arch/arm64/configs/palawan.config | 1121 +++++++++++++++++++++++++++++
- 1 file changed, 1121 insertions(+)
  create mode 100644 arch/arm64/configs/palawan.config
-
 diff --git a/arch/arm64/configs/palawan.config b/arch/arm64/configs/palawan.config
 new file mode 100644
-index 0000000000..f0bafce060
+index 0000000..f0bafce
 --- /dev/null
 +++ b/arch/arm64/configs/palawan.config
 @@ -0,0 +1,1121 @@
@@ -1138,6 +1135,3 @@ index 0000000000..f0bafce060
 +CONFIG_DRM_TIDSS=n
 +CONFIG_DRM_POWERVR=n
 +CONFIG_DRM_PANTHOR=n
--- 
-2.56.0
-

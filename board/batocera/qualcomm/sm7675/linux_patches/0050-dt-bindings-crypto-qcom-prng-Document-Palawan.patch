@@ -7,11 +7,8 @@ Document Palawan SoC compatible for the True Random Number Generator.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- Documentation/devicetree/bindings/crypto/qcom,prng.yaml | 1 +
- 1 file changed, 1 insertion(+)
-
 diff --git a/Documentation/devicetree/bindings/crypto/qcom,prng.yaml b/Documentation/devicetree/bindings/crypto/qcom,prng.yaml
-index de323969fe..31937d646a 100644
+index de32396..31937d6 100644
 --- a/Documentation/devicetree/bindings/crypto/qcom,prng.yaml
 +++ b/Documentation/devicetree/bindings/crypto/qcom,prng.yaml
 @@ -26,6 +26,7 @@ properties:
@@ -22,6 +19,3 @@ index de323969fe..31937d646a 100644
                - qcom,qcs615-trng
                - qcom,qcs8300-trng
                - qcom,sa8255p-trng
--- 
-2.56.0
-

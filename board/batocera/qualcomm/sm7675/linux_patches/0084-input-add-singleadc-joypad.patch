@@ -20,7 +20,7 @@ present that path is unused; it is kept verbatim rather than removed so
 this stays a faithful port, and is worth deleting once the SPI path is
 confirmed on hardware.
 diff --git a/drivers/input/joystick/Kconfig b/drivers/input/joystick/Kconfig
-index 7755e5b454..317ef31e74 100644
+index 7755e5b..317ef31 100644
 --- a/drivers/input/joystick/Kconfig
 +++ b/drivers/input/joystick/Kconfig
 @@ -400,6 +400,19 @@ config JOYSTICK_N64
@@ -44,7 +44,7 @@ index 7755e5b454..317ef31e74 100644
  	tristate "Raspberry Pi Sense HAT joystick"
  	depends on INPUT && I2C
 diff --git a/drivers/input/joystick/Makefile b/drivers/input/joystick/Makefile
-index 9976f596a9..629751ef57 100644
+index 9976f59..629751e 100644
 --- a/drivers/input/joystick/Makefile
 +++ b/drivers/input/joystick/Makefile
 @@ -29,6 +29,7 @@ obj-$(CONFIG_JOYSTICK_PSXPAD_SPI)	+= psxpad-spi.o
@@ -57,7 +57,7 @@ index 9976f596a9..629751ef57 100644
  obj-$(CONFIG_JOYSTICK_SPACEBALL)	+= spaceball.o
 diff --git a/drivers/input/joystick/singleadc-joypad.c b/drivers/input/joystick/singleadc-joypad.c
 new file mode 100644
-index 0000000000..69e026110e
+index 0000000..ec0f8b8
 --- /dev/null
 +++ b/drivers/input/joystick/singleadc-joypad.c
 @@ -0,0 +1,1462 @@

@@ -10,15 +10,11 @@ for the controller on Palawan.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- drivers/clk/qcom/Kconfig         |  4 ++--
- drivers/clk/qcom/dispcc-sm8550.c | 22 +++++++++++++++++++++-
- 2 files changed, 23 insertions(+), 3 deletions(-)
-
 diff --git a/drivers/clk/qcom/Kconfig b/drivers/clk/qcom/Kconfig
-index 731fa01ace..cc2f6ce757 100644
+index 4dc8b70..a350e8b 100644
 --- a/drivers/clk/qcom/Kconfig
 +++ b/drivers/clk/qcom/Kconfig
-@@ -1596,11 +1596,11 @@ config SM_DISPCC_8450
+@@ -1692,11 +1692,11 @@ config SM_DISPCC_8450
  config SM_DISPCC_8550
  	tristate "SM8550 Display Clock Controller"
  	depends on ARM64 || COMPILE_TEST
@@ -33,7 +29,7 @@ index 731fa01ace..cc2f6ce757 100644
  	  splash screen.
  
 diff --git a/drivers/clk/qcom/dispcc-sm8550.c b/drivers/clk/qcom/dispcc-sm8550.c
-index 418dcea20f..5e19e116ce 100644
+index 030fc7e..1cd500d 100644
 --- a/drivers/clk/qcom/dispcc-sm8550.c
 +++ b/drivers/clk/qcom/dispcc-sm8550.c
 @@ -592,6 +592,20 @@ static const struct freq_tbl ftbl_disp_cc_mdss_mdp_clk_src[] = {
@@ -57,7 +53,7 @@ index 418dcea20f..5e19e116ce 100644
  static const struct freq_tbl ftbl_disp_cc_mdss_mdp_clk_src_sar2130p[] = {
  	F(200000000, P_DISP_CC_PLL0_OUT_MAIN, 3, 0, 0),
  	F(325000000, P_DISP_CC_PLL0_OUT_MAIN, 3, 0, 0),
-@@ -1755,6 +1769,7 @@ static const struct qcom_cc_desc disp_cc_sm8550_desc = {
+@@ -1765,6 +1779,7 @@ static const struct qcom_cc_desc disp_cc_sm8550_desc = {
  };
  
  static const struct of_device_id disp_cc_sm8550_match_table[] = {
@@ -65,7 +61,7 @@ index 418dcea20f..5e19e116ce 100644
  	{ .compatible = "qcom,sar2130p-dispcc" },
  	{ .compatible = "qcom,sm8550-dispcc" },
  	{ .compatible = "qcom,sm8650-dispcc" },
-@@ -1781,7 +1796,12 @@ static int disp_cc_sm8550_probe(struct platform_device *pdev)
+@@ -1791,7 +1806,12 @@ static int disp_cc_sm8550_probe(struct platform_device *pdev)
  		goto err_put_rpm;
  	}
  
@@ -79,6 +75,3 @@ index 418dcea20f..5e19e116ce 100644
  		lucid_ole_vco[0].max_freq = 2100000000;
  		disp_cc_mdss_mdp_clk_src.freq_tbl = ftbl_disp_cc_mdss_mdp_clk_src_sm8650;
  		disp_cc_mdss_dptx1_usb_router_link_intf_clk.clkr.hw.init->parent_hws[0] =
--- 
-2.56.0
-

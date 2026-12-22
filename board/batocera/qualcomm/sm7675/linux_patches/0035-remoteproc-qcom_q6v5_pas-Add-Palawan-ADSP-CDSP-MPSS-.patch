@@ -9,14 +9,11 @@ SoC using the q6v5-pas driver.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- drivers/remoteproc/qcom_q6v5_pas.c | 4 ++++
- 1 file changed, 4 insertions(+)
-
 diff --git a/drivers/remoteproc/qcom_q6v5_pas.c b/drivers/remoteproc/qcom_q6v5_pas.c
-index a005546c26..73ee88d7b4 100644
+index e7dfad2..12e2a08 100644
 --- a/drivers/remoteproc/qcom_q6v5_pas.c
 +++ b/drivers/remoteproc/qcom_q6v5_pas.c
-@@ -1844,6 +1844,10 @@ static const struct of_device_id qcom_pas_of_match[] = {
+@@ -2011,6 +2011,10 @@ static const struct of_device_id qcom_pas_of_match[] = {
  	{ .compatible = "qcom,nord-cdsp1-pas", .data = &nord_cdsp1_resource },
  	{ .compatible = "qcom,nord-cdsp2-pas", .data = &nord_cdsp2_resource },
  	{ .compatible = "qcom,nord-cdsp3-pas", .data = &nord_cdsp3_resource },
@@ -27,6 +24,3 @@ index a005546c26..73ee88d7b4 100644
  	{ .compatible = "qcom,qcs404-adsp-pas", .data = &adsp_resource_init },
  	{ .compatible = "qcom,qcs404-cdsp-pas", .data = &cdsp_resource_init },
  	{ .compatible = "qcom,qcs404-wcss-pas", .data = &wcss_resource_init },
--- 
-2.56.0
-

@@ -9,21 +9,15 @@ Document it.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- Documentation/devicetree/bindings/interconnect/qcom,osm-l3.yaml | 1 +
- 1 file changed, 1 insertion(+)
-
 diff --git a/Documentation/devicetree/bindings/interconnect/qcom,osm-l3.yaml b/Documentation/devicetree/bindings/interconnect/qcom,osm-l3.yaml
-index 3b8ebe17a9..be2486dd9f 100644
+index cd66856..fe5db27 100644
 --- a/Documentation/devicetree/bindings/interconnect/qcom,osm-l3.yaml
 +++ b/Documentation/devicetree/bindings/interconnect/qcom,osm-l3.yaml
-@@ -31,6 +31,7 @@ properties:
-       - items:
+@@ -32,6 +32,7 @@ properties:
            - enum:
                - qcom,eliza-epss-l3
+               - qcom,milos-epss-l3
 +              - qcom,palawan-epss-l3
                - qcom,sa8775p-epss-l3
                - qcom,sc7280-epss-l3
                - qcom,sc8280xp-epss-l3
--- 
-2.56.0
-

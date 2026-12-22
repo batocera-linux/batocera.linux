@@ -8,14 +8,11 @@ Document the Power Domain Controller on the Qualcomm Palawan SoC.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- .../devicetree/bindings/interrupt-controller/qcom,pdc.yaml       | 1 +
- 1 file changed, 1 insertion(+)
-
 diff --git a/Documentation/devicetree/bindings/interrupt-controller/qcom,pdc.yaml b/Documentation/devicetree/bindings/interrupt-controller/qcom,pdc.yaml
-index 8162a49d49..18f0c528ec 100644
+index 8401d3b..6350fcf 100644
 --- a/Documentation/devicetree/bindings/interrupt-controller/qcom,pdc.yaml
 +++ b/Documentation/devicetree/bindings/interrupt-controller/qcom,pdc.yaml
-@@ -33,6 +33,7 @@ properties:
+@@ -34,6 +34,7 @@ properties:
            - qcom,maili-pdc
            - qcom,milos-pdc
            - qcom,nord-pdc
@@ -23,6 +20,3 @@ index 8162a49d49..18f0c528ec 100644
            - qcom,qcs615-pdc
            - qcom,qcs8300-pdc
            - qcom,qdu1000-pdc
--- 
-2.56.0
-

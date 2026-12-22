@@ -9,14 +9,11 @@ which is practically being one GPU
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- Documentation/devicetree/bindings/display/msm/gpu.yaml | 1 +
- 1 file changed, 1 insertion(+)
-
 diff --git a/Documentation/devicetree/bindings/display/msm/gpu.yaml b/Documentation/devicetree/bindings/display/msm/gpu.yaml
-index e5efe2d35d..5c7c20792e 100644
+index c30de7f..b277a0e 100644
 --- a/Documentation/devicetree/bindings/display/msm/gpu.yaml
 +++ b/Documentation/devicetree/bindings/display/msm/gpu.yaml
-@@ -446,6 +446,7 @@ allOf:
+@@ -447,6 +447,7 @@ allOf:
                - qcom,adreno-690.0
                - qcom,adreno-730.1
                - qcom,adreno-43020100
@@ -24,6 +21,3 @@ index e5efe2d35d..5c7c20792e 100644
                - qcom,adreno-43030c00
                - qcom,adreno-43050a01
                - qcom,adreno-43050c01
--- 
-2.56.0
-

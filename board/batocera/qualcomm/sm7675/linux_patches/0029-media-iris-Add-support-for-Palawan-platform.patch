@@ -8,57 +8,9 @@ to SM8550. Introduce Palawan header that defines these capabilities.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- .../platform/qcom/iris/iris_platform_common.h |  1 +
- .../qcom/iris/iris_platform_palawan.h         | 24 ++++++++++++
- .../platform/qcom/iris/iris_platform_vpu3x.c  | 39 +++++++++++++++++++
- drivers/media/platform/qcom/iris/iris_probe.c |  4 ++
- 4 files changed, 68 insertions(+)
  create mode 100644 drivers/media/platform/qcom/iris/iris_platform_palawan.h
-
-diff --git a/drivers/media/platform/qcom/iris/iris_platform_common.h b/drivers/media/platform/qcom/iris/iris_platform_common.h
-index a9453d539f..94c4f7fee0 100644
---- a/drivers/media/platform/qcom/iris/iris_platform_common.h
-+++ b/drivers/media/platform/qcom/iris/iris_platform_common.h
-@@ -55,6 +55,7 @@ extern const struct iris_firmware_data iris_hfi_gen2_data;
- extern const struct iris_firmware_data iris_hfi_milos_data;
- 
- extern const struct iris_platform_data milos_data;
-+extern const struct iris_platform_data palawan_data;
- extern const struct iris_platform_data qcs8300_data;
- extern const struct iris_platform_data sc7280_data;
- extern const struct iris_platform_data sm8250_data;
-diff --git a/drivers/media/platform/qcom/iris/iris_platform_palawan.h b/drivers/media/platform/qcom/iris/iris_platform_palawan.h
-new file mode 100644
-index 0000000000..4eeb468f47
---- /dev/null
-+++ b/drivers/media/platform/qcom/iris/iris_platform_palawan.h
-@@ -0,0 +1,24 @@
-+/* SPDX-License-Identifier: GPL-2.0-only */
-+/*
-+ * Copyright (c) 2023-2024 Qualcomm Innovation Center, Inc. All rights reserved.
-+ * Copyright (c) 2026, Alexandr Zubtsov <devizure@mainlining.org>
-+ */
-+
-+#ifndef __IRIS_PLATFORM_PALAWAN_H__
-+#define __IRIS_PLATFORM_PALAWAN_H__
-+
-+static struct platform_inst_caps platform_inst_cap_palawan = {
-+	.min_frame_width = 96,
-+	.max_frame_width = 4096,
-+	.min_frame_height = 96,
-+	.max_frame_height = 4096,
-+	.max_mbpf = (4096 * 2176) / 256,
-+	.mb_cycles_vpp = 200,
-+	.mb_cycles_fw = 489583,
-+	.mb_cycles_fw_vpp = 66234,
-+	.num_comv = 0,
-+	.max_frame_rate = MAXIMUM_FPS,
-+	.max_operating_rate = MAXIMUM_FPS,
-+};
-+
-+#endif
 diff --git a/drivers/media/platform/qcom/iris/iris_platform_vpu3x.c b/drivers/media/platform/qcom/iris/iris_platform_vpu3x.c
-index 2c63adbc55..39b7f81c45 100644
+index e963cb1..5ae2d59 100644
 --- a/drivers/media/platform/qcom/iris/iris_platform_vpu3x.c
 +++ b/drivers/media/platform/qcom/iris/iris_platform_vpu3x.c
 @@ -12,6 +12,7 @@
@@ -69,7 +21,7 @@ index 2c63adbc55..39b7f81c45 100644
  #include "iris_platform_qcs8300.h"
  #include "iris_platform_sm8550.h"
  #include "iris_platform_sm8650.h"
-@@ -85,6 +86,44 @@ static const struct tz_cp_config tz_cp_config_vpu3[] = {
+@@ -87,6 +88,44 @@ static const struct tz_cp_config tz_cp_config_vpu3[] = {
  	},
  };
  
@@ -81,7 +33,7 @@ index 2c63adbc55..39b7f81c45 100644
 + * - inst_caps to platform_inst_cap_palawan
 + */
 +const struct iris_platform_data palawan_data = {
-+	.firmware_desc = &iris_vpu33_p4_gen2_desc,
++	.firmware_desc_gen2 = &iris_vpu33_p4_gen2_desc,
 +	.vpu_ops = &iris_vpu33_ops,
 +	.icc_tbl = iris_icc_info_vpu3x,
 +	.icc_tbl_size = ARRAY_SIZE(iris_icc_info_vpu3x),
@@ -114,21 +66,58 @@ index 2c63adbc55..39b7f81c45 100644
  /*
   * Shares most of SM8550 data except:
   * - inst_caps to platform_inst_cap_qcs8300
+diff --git a/drivers/media/platform/qcom/iris/iris_platform_common.h b/drivers/media/platform/qcom/iris/iris_platform_common.h
+index cddab9a..244b912 100644
+--- a/drivers/media/platform/qcom/iris/iris_platform_common.h
++++ b/drivers/media/platform/qcom/iris/iris_platform_common.h
+@@ -64,6 +64,7 @@ extern const struct platform_inst_slice_caps iris_ar50lt_slice_caps;
+ 
+ extern const struct iris_platform_data milos_data;
+ extern const struct iris_platform_data qcm2290_data;
++extern const struct iris_platform_data palawan_data;
+ extern const struct iris_platform_data qcs8300_data;
+ extern const struct iris_platform_data sc7280_data;
+ extern const struct iris_platform_data sm8250_data;
+diff --git a/drivers/media/platform/qcom/iris/iris_platform_palawan.h b/drivers/media/platform/qcom/iris/iris_platform_palawan.h
+new file mode 100644
+index 0000000..4eeb468
+--- /dev/null
++++ b/drivers/media/platform/qcom/iris/iris_platform_palawan.h
+@@ -0,0 +1,24 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++ * Copyright (c) 2023-2024 Qualcomm Innovation Center, Inc. All rights reserved.
++ * Copyright (c) 2026, Alexandr Zubtsov <devizure@mainlining.org>
++ */
++
++#ifndef __IRIS_PLATFORM_PALAWAN_H__
++#define __IRIS_PLATFORM_PALAWAN_H__
++
++static struct platform_inst_caps platform_inst_cap_palawan = {
++	.min_frame_width = 96,
++	.max_frame_width = 4096,
++	.min_frame_height = 96,
++	.max_frame_height = 4096,
++	.max_mbpf = (4096 * 2176) / 256,
++	.mb_cycles_vpp = 200,
++	.mb_cycles_fw = 489583,
++	.mb_cycles_fw_vpp = 66234,
++	.num_comv = 0,
++	.max_frame_rate = MAXIMUM_FPS,
++	.max_operating_rate = MAXIMUM_FPS,
++};
++
++#endif
 diff --git a/drivers/media/platform/qcom/iris/iris_probe.c b/drivers/media/platform/qcom/iris/iris_probe.c
-index 5e5d77736d..a87aea9460 100644
+index 343e44c..7a058ea 100644
 --- a/drivers/media/platform/qcom/iris/iris_probe.c
 +++ b/drivers/media/platform/qcom/iris/iris_probe.c
-@@ -426,6 +426,10 @@ static const struct of_device_id iris_dt_match[] = {
- 		.compatible = "qcom,milos-iris",
- 		.data = &milos_data,
- 	},
-+	{
+@@ -425,6 +425,8 @@ static const struct of_device_id iris_dt_match[] = {
+ 	{
+ 		.compatible = "qcom,qcm2290-venus",
+ 		.data = &qcm2290_data,
 +		.compatible = "qcom,palawan-iris",
 +		.data = &palawan_data,
-+	},
+ 	},
  	{
  		.compatible = "qcom,qcs8300-iris",
- 		.data = &qcs8300_data,
--- 
-2.56.0
-

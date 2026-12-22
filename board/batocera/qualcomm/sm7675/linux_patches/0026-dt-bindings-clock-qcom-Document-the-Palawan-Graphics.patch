@@ -9,16 +9,12 @@ Controller (GPUCC).
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- .../bindings/clock/qcom,sm8450-gpucc.yaml     |  2 +
- .../dt-bindings/clock/qcom,palawan-gpucc.h    | 56 +++++++++++++++++++
- 2 files changed, 58 insertions(+)
  create mode 100644 include/dt-bindings/clock/qcom,palawan-gpucc.h
-
 diff --git a/Documentation/devicetree/bindings/clock/qcom,sm8450-gpucc.yaml b/Documentation/devicetree/bindings/clock/qcom,sm8450-gpucc.yaml
-index 2a2d37c594..761adeb4d3 100644
+index 7eca456..6a1354e 100644
 --- a/Documentation/devicetree/bindings/clock/qcom,sm8450-gpucc.yaml
 +++ b/Documentation/devicetree/bindings/clock/qcom,sm8450-gpucc.yaml
-@@ -20,6 +20,7 @@ description: |
+@@ -21,6 +21,7 @@ description: |
      include/dt-bindings/clock/qcom,milos-gpucc.h
      include/dt-bindings/clock/qcom,nord-gpu2cc.h
      include/dt-bindings/clock/qcom,nord-gpucc.h
@@ -26,7 +22,7 @@ index 2a2d37c594..761adeb4d3 100644
      include/dt-bindings/clock/qcom,sar2130p-gpucc.h
      include/dt-bindings/clock/qcom,sm4450-gpucc.h
      include/dt-bindings/clock/qcom,sm8450-gpucc.h
-@@ -37,6 +38,7 @@ properties:
+@@ -39,6 +40,7 @@ properties:
        - qcom,milos-gpucc
        - qcom,nord-gpu2cc
        - qcom,nord-gpucc
@@ -36,7 +32,7 @@ index 2a2d37c594..761adeb4d3 100644
        - qcom,sm8450-gpucc
 diff --git a/include/dt-bindings/clock/qcom,palawan-gpucc.h b/include/dt-bindings/clock/qcom,palawan-gpucc.h
 new file mode 100644
-index 0000000000..ca55ef162f
+index 0000000..ca55ef1
 --- /dev/null
 +++ b/include/dt-bindings/clock/qcom,palawan-gpucc.h
 @@ -0,0 +1,56 @@
@@ -96,6 +92,3 @@ index 0000000000..ca55ef162f
 +#define GPU_CC_GX_GDSC		1
 +
 +#endif
--- 
-2.56.0
-

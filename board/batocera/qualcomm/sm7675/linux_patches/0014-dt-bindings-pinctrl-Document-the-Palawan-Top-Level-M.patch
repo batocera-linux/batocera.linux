@@ -8,13 +8,10 @@ Document the Top Level Mode Multiplexer on the Palawan (e.g. SM8635) Platform.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- .../bindings/pinctrl/qcom,palawan-tlmm.yaml   | 139 ++++++++++++++++++
- 1 file changed, 139 insertions(+)
  create mode 100644 Documentation/devicetree/bindings/pinctrl/qcom,palawan-tlmm.yaml
-
 diff --git a/Documentation/devicetree/bindings/pinctrl/qcom,palawan-tlmm.yaml b/Documentation/devicetree/bindings/pinctrl/qcom,palawan-tlmm.yaml
 new file mode 100644
-index 0000000000..13679d0c86
+index 0000000..13679d0
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/pinctrl/qcom,palawan-tlmm.yaml
 @@ -0,0 +1,139 @@
@@ -157,6 +154,3 @@ index 0000000000..13679d0c86
 +        };
 +    };
 +...
--- 
-2.56.0
-

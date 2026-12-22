@@ -6,8 +6,8 @@ output poll work, which gives up on a busy mode config lock and retries a
 full poll period (10s) later. Compositors then miss the output for 10s,
 and fbdev can act on the event after the writer dropped DRM master.
 Send it from the write itself.
-
 diff --git a/drivers/gpu/drm/drm_sysfs.c b/drivers/gpu/drm/drm_sysfs.c
+index 7b16d32..7338e98 100644
 --- a/drivers/gpu/drm/drm_sysfs.c
 +++ b/drivers/gpu/drm/drm_sysfs.c
 @@ -23,6 +23,7 @@
@@ -18,7 +18,7 @@ diff --git a/drivers/gpu/drm/drm_sysfs.c b/drivers/gpu/drm/drm_sysfs.c
  #include <drm/drm_connector.h>
  #include <drm/drm_device.h>
  #include <drm/drm_file.h>
-@@ -192,6 +193,7 @@
+@@ -192,6 +193,7 @@ static ssize_t status_store(struct device *device,
  	struct drm_connector *connector = to_drm_connector(device);
  	struct drm_device *dev = connector->dev;
  	enum drm_connector_force old_force;
@@ -26,7 +26,7 @@ diff --git a/drivers/gpu/drm/drm_sysfs.c b/drivers/gpu/drm/drm_sysfs.c
  	int ret;
  
  	ret = mutex_lock_interruptible(&dev->mode_config.mutex);
-@@ -219,10 +221,19 @@
+@@ -219,10 +221,19 @@ static ssize_t status_store(struct device *device,
  		connector->funcs->fill_modes(connector,
  					     dev->mode_config.max_width,
  					     dev->mode_config.max_height);

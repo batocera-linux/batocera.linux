@@ -7,13 +7,10 @@ Add a devicetree description for the Palawan (Snapdragon 8s Gen 3 / SM8635) SoC.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- arch/arm64/boot/dts/qcom/palawan.dtsi | 5679 +++++++++++++++++++++++++
- 1 file changed, 5679 insertions(+)
  create mode 100644 arch/arm64/boot/dts/qcom/palawan.dtsi
-
 diff --git a/arch/arm64/boot/dts/qcom/palawan.dtsi b/arch/arm64/boot/dts/qcom/palawan.dtsi
 new file mode 100644
-index 0000000000..df8ff6334c
+index 0000000..df8ff63
 --- /dev/null
 +++ b/arch/arm64/boot/dts/qcom/palawan.dtsi
 @@ -0,0 +1,5679 @@
@@ -5696,6 +5693,3 @@ index 0000000000..df8ff6334c
 +			     <GIC_PPI 12 IRQ_TYPE_LEVEL_LOW 0>;
 +	};
 +};
--- 
-2.56.0
-

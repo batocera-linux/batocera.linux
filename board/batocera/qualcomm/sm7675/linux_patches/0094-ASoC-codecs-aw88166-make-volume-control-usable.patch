@@ -18,9 +18,8 @@ control as PlaybackVolume in an ALSA UCM profile.
 
 Adapted for aw88166 from Val Packett's aw88261 series.
 ---
-
 diff --git a/sound/soc/codecs/aw88166.c b/sound/soc/codecs/aw88166.c
-index 48bab4996..2b4ab9c15 100644
+index 311359d..50b0c38 100644
 --- a/sound/soc/codecs/aw88166.c
 +++ b/sound/soc/codecs/aw88166.c
 @@ -16,6 +16,7 @@
@@ -115,7 +114,7 @@ index 48bab4996..2b4ab9c15 100644
  	aw88166_parse_channel_dt(aw88166);
  
 diff --git a/sound/soc/codecs/aw88166.h b/sound/soc/codecs/aw88166.h
-index 846413db8..41fd8adba 100644
+index 846413d..41fd8ad 100644
 --- a/sound/soc/codecs/aw88166.h
 +++ b/sound/soc/codecs/aw88166.h
 @@ -539,8 +539,8 @@

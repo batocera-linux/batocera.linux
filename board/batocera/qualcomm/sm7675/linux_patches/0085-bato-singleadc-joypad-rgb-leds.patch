@@ -26,12 +26,11 @@ the tag and recomputes the CRC with crc_itu_t(). The template frame
 carried a stale CRC, which is why poking its LED bytes never did anything.
 
 As on stock, the LEDs stay off at boot until userspace commits a state.
-
 diff --git a/drivers/input/joystick/Kconfig b/drivers/input/joystick/Kconfig
-index 0e46401f4..e78b3f9be 100644
+index 317ef31..d896755 100644
 --- a/drivers/input/joystick/Kconfig
 +++ b/drivers/input/joystick/Kconfig
-@@ -408,6 +408,7 @@ config JOYSTICK_SINGLEADC_JOYPAD
+@@ -404,6 +404,7 @@ config JOYSTICK_SINGLEADC_JOYPAD
  	tristate "Single-ADC / MCU SPI handheld gamepad"
  	depends on OF
  	depends on SPI
@@ -40,7 +39,7 @@ index 0e46401f4..e78b3f9be 100644
  	  Say Y here to enable support for the handheld gamepad found on
  	  Anbernic SM4450 devices such as the RG 55G1, where the digital
 diff --git a/drivers/input/joystick/singleadc-joypad.c b/drivers/input/joystick/singleadc-joypad.c
-index 69e026110..69e661e5c 100644
+index ec0f8b8..d2ac607 100644
 --- a/drivers/input/joystick/singleadc-joypad.c
 +++ b/drivers/input/joystick/singleadc-joypad.c
 @@ -7,6 +7,7 @@
@@ -283,7 +282,7 @@ index 69e026110..69e661e5c 100644
  	NULL,
  };
  ATTRIBUTE_GROUPS(joypad);
-@@ -1367,6 +1561,9 @@ static int sprd_spi_mcu_probe(struct spi_device *spi)
+@@ -1371,6 +1565,9 @@ static int sprd_spi_mcu_probe(struct spi_device *spi)
  		return -ENOMEM;
  	}
  	memcpy(smd->tx_buf, joypad_mcu_tx_cmd, min_t(int, smd->buf_len, 64));

@@ -10,13 +10,9 @@ symlink qcom,palawan-dispcc to the qcom,sm8550-dispcc header file.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- Documentation/devicetree/bindings/clock/qcom,sm8550-dispcc.yaml | 2 ++
- include/dt-bindings/clock/qcom,palawan-dispcc.h                 | 1 +
- 2 files changed, 3 insertions(+)
  create mode 120000 include/dt-bindings/clock/qcom,palawan-dispcc.h
-
 diff --git a/Documentation/devicetree/bindings/clock/qcom,sm8550-dispcc.yaml b/Documentation/devicetree/bindings/clock/qcom,sm8550-dispcc.yaml
-index 61f58fbd5b..563f2519c0 100644
+index 61f58fb..563f251 100644
 --- a/Documentation/devicetree/bindings/clock/qcom,sm8550-dispcc.yaml
 +++ b/Documentation/devicetree/bindings/clock/qcom,sm8550-dispcc.yaml
 @@ -17,6 +17,7 @@ description: |
@@ -37,12 +33,9 @@ index 61f58fbd5b..563f2519c0 100644
        - qcom,sm8650-dispcc
 diff --git a/include/dt-bindings/clock/qcom,palawan-dispcc.h b/include/dt-bindings/clock/qcom,palawan-dispcc.h
 new file mode 120000
-index 0000000000..c0a291188f
+index 0000000..c0a2911
 --- /dev/null
 +++ b/include/dt-bindings/clock/qcom,palawan-dispcc.h
 @@ -0,0 +1 @@
 +qcom,sm8550-dispcc.h
 \ No newline at end of file
--- 
-2.56.0
-

@@ -7,17 +7,12 @@ The Anbernic RG DDS has two NV3051F video mode LCDs on two DSI lanes
 each, 720x1200 on top and 720x960 at the bottom. Init sequences, reset
 timing and modes are from the stock device tree.
 ---
- drivers/gpu/drm/panel/Kconfig                 |   9 +
- drivers/gpu/drm/panel/Makefile                |   1 +
- .../gpu/drm/panel/panel-newvision-nv3051f.c   | 340 +++++++++++++++++
- 3 files changed, 350 insertions(+)
  create mode 100644 drivers/gpu/drm/panel/panel-newvision-nv3051f.c
-
 diff --git a/drivers/gpu/drm/panel/Kconfig b/drivers/gpu/drm/panel/Kconfig
-index 67fc671341..f1bff5d693 100644
+index 7a520b4..ec4043f 100644
 --- a/drivers/gpu/drm/panel/Kconfig
 +++ b/drivers/gpu/drm/panel/Kconfig
-@@ -602,6 +602,15 @@ config DRM_PANEL_NEWVISION_NV3051D
+@@ -614,6 +614,15 @@ config DRM_PANEL_NEWVISION_NV3051D
  	  This driver supports the NV3051D based panel found on the Anbernic
  	  RG353P and RG353V.
  
@@ -34,10 +29,10 @@ index 67fc671341..f1bff5d693 100644
  	tristate "NewVision NV3052C RGB/SPI panel"
  	depends on OF && SPI
 diff --git a/drivers/gpu/drm/panel/Makefile b/drivers/gpu/drm/panel/Makefile
-index 3b523cf378..e1c92b7a20 100644
+index da51759..361d960 100644
 --- a/drivers/gpu/drm/panel/Makefile
 +++ b/drivers/gpu/drm/panel/Makefile
-@@ -58,6 +58,7 @@ obj-$(CONFIG_DRM_PANEL_MAGNACHIP_D53E6EA8966) += panel-magnachip-d53e6ea8966.o
+@@ -59,6 +59,7 @@ obj-$(CONFIG_DRM_PANEL_MAGNACHIP_D53E6EA8966) += panel-magnachip-d53e6ea8966.o
  obj-$(CONFIG_DRM_PANEL_MOTOROLA_MOT) += panel-motorola-mot.o
  obj-$(CONFIG_DRM_PANEL_NEC_NL8048HL11) += panel-nec-nl8048hl11.o
  obj-$(CONFIG_DRM_PANEL_NEWVISION_NV3051D) += panel-newvision-nv3051d.o
@@ -47,7 +42,7 @@ index 3b523cf378..e1c92b7a20 100644
  obj-$(CONFIG_DRM_PANEL_NOVATEK_NT35532) += panel-novatek-nt35532.o
 diff --git a/drivers/gpu/drm/panel/panel-newvision-nv3051f.c b/drivers/gpu/drm/panel/panel-newvision-nv3051f.c
 new file mode 100644
-index 0000000000..e8ad2deefa
+index 0000000..1d00984
 --- /dev/null
 +++ b/drivers/gpu/drm/panel/panel-newvision-nv3051f.c
 @@ -0,0 +1,340 @@

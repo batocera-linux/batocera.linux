@@ -9,11 +9,8 @@ CPU-LLCC and a BWMONv5 for DDR-LLCC paths.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- .../devicetree/bindings/interconnect/qcom,msm8998-bwmon.yaml    | 2 ++
- 1 file changed, 2 insertions(+)
-
 diff --git a/Documentation/devicetree/bindings/interconnect/qcom,msm8998-bwmon.yaml b/Documentation/devicetree/bindings/interconnect/qcom,msm8998-bwmon.yaml
-index 21b4e04727..9e56939fc4 100644
+index f696991..0dea675 100644
 --- a/Documentation/devicetree/bindings/interconnect/qcom,msm8998-bwmon.yaml
 +++ b/Documentation/devicetree/bindings/interconnect/qcom,msm8998-bwmon.yaml
 @@ -30,6 +30,7 @@ properties:
@@ -24,14 +21,11 @@ index 21b4e04727..9e56939fc4 100644
                - qcom,qcm2290-cpu-bwmon
                - qcom,qcs615-cpu-bwmon
                - qcom,qcs8300-cpu-bwmon
-@@ -50,6 +51,7 @@ properties:
-           - enum:
+@@ -51,6 +52,7 @@ properties:
                - qcom,eliza-llcc-bwmon
                - qcom,hawi-llcc-bwmon
+               - qcom,milos-cpu-bwmon
 +              - qcom,palawan-llcc-bwmon
                - qcom,qcs615-llcc-bwmon
                - qcom,qcs8300-llcc-bwmon
                - qcom,sa8775p-llcc-bwmon
--- 
-2.56.0
-
