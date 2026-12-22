@@ -80,6 +80,7 @@
 - AYANEO Pocket S 2K volume buttons were swapped and its touchscreen and extra buttons did not work
 - AYN Odin could reboot instead of powering off
 - AYN Odin 3 and Odin 3 Portal headphones cut out at high volume
+- AYN Odin froze when going to sleep
 - Azahar could not load newly created save states
 - Backglass showed a different system to EmulationStation after waking from the screensaver on the system view
 - Black screen on X11 with NVIDIA Optimus and other PRIME setups, the compositor ran on the offload GPU
@@ -350,7 +351,7 @@
 - PipeWire to 1.6.6
 - Qt6 to 6.11.3
 - Qualcomm QCS6490 device kernel updated to 7.3.7
-- Qualcomm SDM845 device kernel updated to 7.3.7
+- Qualcomm SDM845 device kernel updated to 7.4
 - Qualcomm SM4450 device kernel updated to 7.4
 - Qualcomm SM6115 device kernel updated to 7.4
 - Qualcomm SM8250 device kernel updated to 7.4
