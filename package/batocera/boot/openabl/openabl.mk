@@ -4,7 +4,7 @@
 #
 ################################################################################
 
-OPENABL_VERSION = 1.3
+OPENABL_VERSION = 1.4
 OPENABL_SOURCE = openabl-v$(OPENABL_VERSION)-source.tar.xz
 OPENABL_SITE = https://github.com/OpenHandheldCollective/OpenABL/releases/download/v$(OPENABL_VERSION)
 OPENABL_LICENSE = GPL-3.0+
@@ -16,39 +16,23 @@ OPENABL_DEPENDENCIES = host-clang host-lld host-python3 host-python-setuptools \
 OPENABL_CHIPSET = $(if $(filter sm7750,$(BATOCERA_ARCH)),q7790,$(BATOCERA_ARCH))
 OPENABL_IMAGE = abl_signed-$(call UPPERCASE,$(OPENABL_CHIPSET)).elf
 
-# Per-chipset settings from upstream's build.sh
+# Per-chipset settings from upstream's Core/Soc.c (Chipset, AblSign, Abl)
 OPENABL_SIGN = -v7
 OPENABL_PARAMS = PVMFW_ENABLED=true DISABLE_KERNEL_PROTOCOL=0
-OPENABL_SOC_FEATURES =
-OPENABL_STANDARD_BOOT_FEATURES =
 
 ifeq ($(OPENABL_CHIPSET),sdm845)
 OPENABL_SIGN = -v5
 OPENABL_PARAMS = PVMFW_ENABLED=false DISABLE_KERNEL_PROTOCOL=1
-OPENABL_SOC_FEATURES = loader-quirks
-else ifeq ($(OPENABL_CHIPSET),sm4450)
-OPENABL_SOC_FEATURES = sdcc-sm4450
 else ifeq ($(OPENABL_CHIPSET),sm6115)
 OPENABL_SIGN = -v6
 OPENABL_PARAMS = PVMFW_ENABLED=false DISABLE_KERNEL_PROTOCOL=0 \
 	ABL_USB_HOST_BUNDLED_STACK=1 TARGET_SOC_SM6115=1
-OPENABL_SOC_FEATURES = loader-quirks
-else ifeq ($(OPENABL_CHIPSET),sm7675)
-OPENABL_SOC_FEATURES = sdcc-sm7675
 else ifeq ($(OPENABL_CHIPSET),sm8250)
 OPENABL_SIGN = -v6
 OPENABL_PARAMS = PVMFW_ENABLED=false
-else ifeq ($(OPENABL_CHIPSET),q7790)
-OPENABL_SOC_FEATURES = park-display
-else ifeq ($(OPENABL_CHIPSET),sm8650)
-OPENABL_SOC_FEATURES = park-display
-else ifeq ($(OPENABL_CHIPSET),sm8750)
-OPENABL_SOC_FEATURES = park-display
+else ifeq ($(OPENABL_CHIPSET),sm8475)
+OPENABL_PARAMS = PVMFW_ENABLED=false DISABLE_KERNEL_PROTOCOL=0
 endif
-
-OPENABL_FEATURES = \
-	$(if $(BR2_PACKAGE_OPENABL_STANDARD_BOOT),$(OPENABL_STANDARD_BOOT_FEATURES)) \
-	$(OPENABL_SOC_FEATURES)
 
 OPENABL_PARAMS += \
 	PREBUILT_HOST_TOOLS="BUILD_CC=$(HOSTCC_NOCCACHE) BUILD_CXX=$(HOSTCXX_NOCCACHE) EXTRA_OPTFLAGS=-Wno-error COPT=-std=gnu17" \
@@ -77,7 +61,6 @@ define OPENABL_BUILD_CMDS
 	ln -sf $(HOST_DIR)/bin/clang.br_real $(@D)/bin/clang
 	ln -sf $(TARGET_LD) $(@D)/bin/aarch64-linux-gnu-ld
 	$(OPENABL_ENV) $(MAKE) -C $(@D) LD=lld-link PYTHON=$(HOST_DIR)/bin/python3 \
-		FEATURES=$(subst $(space),$(comma),$(strip $(OPENABL_FEATURES))) \
 		OUT=build/menu
 	cp $(@D)/build/menu/openabl-menu.efi $(@D)/build/edk2/QcomModulePkg/Prebuilt/OpenAblMenu/
 	# Image tag for firmware updates (Core/AblImage.h), as upstream's Scripts/abl.sh writes it.
