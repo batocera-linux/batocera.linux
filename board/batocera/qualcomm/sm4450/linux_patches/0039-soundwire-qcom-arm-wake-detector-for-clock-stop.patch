@@ -2,21 +2,20 @@ From: sunshineinabox <aqemail@gmail.com>
 Subject: [PATCH] soundwire: qcom: use EE0 link manager so wake reaches the CPU
 
 ---
-
 diff --git a/drivers/soundwire/qcom.c b/drivers/soundwire/qcom.c
-index 55678a30c..0fc3ce8b1 100644
+index a4cb628..28d3271 100644
 --- a/drivers/soundwire/qcom.c
 +++ b/drivers/soundwire/qcom.c
-@@ -25,7 +25,7 @@
- #define SWRM_COMP_SW_RESET					0x008
- #define SWRM_COMP_STATUS					0x014
- #define SWRM_LINK_MANAGER_EE					0x018
--#define SWRM_EE_CPU						1
-+#define SWRM_EE_CPU						0
- #define SWRM_FRM_GEN_ENABLED					BIT(0)
- #define SWRM_VERSION_1_3_0					0x01030000
- #define SWRM_VERSION_1_5_1					0x01050001
-@@ -825,6 +825,10 @@ static irqreturn_t qcom_swrm_irq_handler(int irq, void *dev_id)
+@@ -272,7 +272,7 @@ static const struct qcom_swrm_data swrm_v1_5_data = {
+ 	.default_cols = 16,
+ 	.max_reg = SWR_V1_3_MSTR_MAX_REG_ADDR,
+ 	.reg_layout = swrm_v1_3_reg_layout,
+-	.ee = SWRM_EE_CPU,
++	.ee = SWRM_EE_CPU0,
+ };
+ 
+ static const struct qcom_swrm_data swrm_v1_6_data = {
+@@ -884,6 +884,10 @@ static irqreturn_t qcom_swrm_irq_handler(int irq, void *dev_id)
  			case SWRM_INTERRUPT_STATUS_CLK_STOP_FINISHED_V2:
  				break;
  			case SWRM_INTERRUPT_STATUS_EXT_CLK_STOP_WAKEUP:
