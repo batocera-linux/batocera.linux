@@ -48,6 +48,10 @@ jobs:
       - name: Set up Python Environment
         uses: './.github/actions/setup-python'
 
+      - name: Link stubs
+        shell: bash
+        run: ln -sf ../vendor/cairo python-src/stubs/cairo
+
       - name: Prek hooks
         env:
           UV_NO_SYNC: 1

@@ -20,12 +20,11 @@
 
 from __future__ import annotations
 
-import ctypes
 import json
 import logging
 import subprocess
 import sys
-from typing import Any, ClassVar, cast
+from typing import ClassVar
 
 import gi
 
@@ -33,7 +32,9 @@ from batocera_bezel_overlay.overlay import Overlay
 
 try:
     gi.require_version('Gtk', '3.0')
+    gi.require_foreign('cairo')
 
+    import cairo
     from gi.repository import Gdk, GLib, Gtk
 except (ImportError, ValueError) as exc:
     print('Error: Dependencies not met.', exc)
@@ -80,66 +81,15 @@ class WaylandOverlay(Overlay):
 
     def _apply_input_passthrough(self) -> bool:
         """Make the mapped layer surface ignore pointer and touch input."""
-        # Buildroot disables PyCairo support in python-gobject, so Cairo regions
-        # cannot be passed through GI. Call the native GDK/Cairo APIs directly.
         try:
             gdk_window = self.get_window()
             if gdk_window is None:
                 _log.error('Wayland input pass-through: no Gdk.Window available')
                 return False
 
-            capsule = cast('Any', gdk_window).__gpointer__
-
-            pyapi = ctypes.pythonapi
-            pyapi.PyCapsule_GetName.argtypes = [ctypes.py_object]
-            pyapi.PyCapsule_GetName.restype = ctypes.c_char_p
-            pyapi.PyCapsule_GetPointer.argtypes = [
-                ctypes.py_object,
-                ctypes.c_char_p,
-            ]
-            pyapi.PyCapsule_GetPointer.restype = ctypes.c_void_p
-
-            capsule_name = pyapi.PyCapsule_GetName(capsule)
-            gdk_ptr = pyapi.PyCapsule_GetPointer(capsule, capsule_name)
-
-            libcairo = ctypes.CDLL('libcairo.so.2')
-            libgdk = ctypes.CDLL('libgdk-3.so.0')
-
-            libcairo.cairo_region_create.argtypes = []
-            libcairo.cairo_region_create.restype = ctypes.c_void_p
-            libcairo.cairo_region_destroy.argtypes = [ctypes.c_void_p]
-            libcairo.cairo_region_destroy.restype = None
-
-            libgdk.gdk_window_input_shape_combine_region.argtypes = [
-                ctypes.c_void_p,
-                ctypes.c_void_p,
-                ctypes.c_int,
-                ctypes.c_int,
-            ]
-            libgdk.gdk_window_input_shape_combine_region.restype = None
-
-            libgdk.gdk_window_invalidate_rect.argtypes = [
-                ctypes.c_void_p,
-                ctypes.c_void_p,
-                ctypes.c_int,
-            ]
-            libgdk.gdk_window_invalidate_rect.restype = None
-
-            region = libcairo.cairo_region_create()
-            try:
-                libgdk.gdk_window_input_shape_combine_region(
-                    gdk_ptr,
-                    region,
-                    0,
-                    0,
-                )
-                libgdk.gdk_window_invalidate_rect(
-                    gdk_ptr,
-                    None,
-                    0,
-                )
-            finally:
-                libcairo.cairo_region_destroy(region)
+            region = cairo.Region()
+            gdk_window.input_shape_combine_region(region, 0, 0)
+            gdk_window.invalidate_rect(None, False)
 
             _log.debug('Wayland input pass-through configured successfully.')
         except Exception:

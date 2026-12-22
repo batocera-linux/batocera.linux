@@ -87,7 +87,7 @@ members = [
     'python-src/*',
     './package/batocera/utils/hotkeygen',
 ]
-exclude = ['python-src/stubs', 'python-src/scripts']
+exclude = ['python-src/stubs', 'python-src/scripts', 'python-src/vendor']
 
 [tool.pytest]
 minversion = "9.0"
@@ -123,6 +123,7 @@ exclude = [
     "output",
     "dl",
     "python-src/stubs/configobj/validate.pyi",
+    "python-src/vendor",
 ]
 stubPath = "python-src/stubs"
 
@@ -147,7 +148,7 @@ deprecateTypingAliases = true
 enableTypeIgnoreComments = false  # Force pyright: ignore comments
 
 [tool.ruff]
-extend-exclude = [".venv*", "buildroot*", "output", "dl"]
+extend-exclude = [".venv*", "buildroot*", "output", "dl", "python-src/vendor"]
 line-length = 120
 target-version = "py314"
 
@@ -186,6 +187,7 @@ project-excludes = [
     "output",
     "dl",
     "python-src/stubs/configobj/validate.pyi",
+    "python-src/vendor",
 ]
 python-platform = "linux"
 python-version = "3.14.0"
