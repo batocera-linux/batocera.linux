@@ -8,26 +8,19 @@ Coordinate a single core teardown and signal completion after cleanup.
 Signed-off-by: Junhao Xie <bigfoot@radxa.com>
 (cherry picked from commit 4e94efbb5b43f80297423e17f07e9f73d9bb64d7)
 ---
- drivers/media/platform/qcom/iris/iris_core.c              | 35 ++++++++++
- drivers/media/platform/qcom/iris/iris_core.h              |  4 ++
- drivers/media/platform/qcom/iris/iris_hfi_gen1_response.c | 11 +--
- drivers/media/platform/qcom/iris/iris_hfi_gen2_response.c | 13 +---
- drivers/media/platform/qcom/iris/iris_probe.c             |  4 +-
- 5 files changed, 46 insertions(+), 21 deletions(-)
-
 diff --git a/drivers/media/platform/qcom/iris/iris_core.c b/drivers/media/platform/qcom/iris/iris_core.c
-index 111111111111..222222222222 100644
+index 316fb1b..7a62290 100644
 --- a/drivers/media/platform/qcom/iris/iris_core.c
 +++ b/drivers/media/platform/qcom/iris/iris_core.c
-@@ -8,6 +8,7 @@
- 
+@@ -9,6 +9,7 @@
  #include "iris_core.h"
+ #include "iris_ctrls.h"
  #include "iris_firmware.h"
 +#include "iris_instance.h"
  #include "iris_state.h"
  #include "iris_vpu_common.h"
  
-@@ -39,6 +40,40 @@ void iris_core_deinit(struct iris_core *core)
+@@ -40,6 +41,40 @@ void iris_core_deinit(struct iris_core *core)
  		pm_runtime_put_sync(core->dev);
  }
  
@@ -69,10 +62,10 @@ index 111111111111..222222222222 100644
  {
  	int ret;
 diff --git a/drivers/media/platform/qcom/iris/iris_core.h b/drivers/media/platform/qcom/iris/iris_core.h
-index 111111111111..222222222222 100644
+index 3e4cf65..3deebc8 100644
 --- a/drivers/media/platform/qcom/iris/iris_core.h
 +++ b/drivers/media/platform/qcom/iris/iris_core.h
-@@ -117,6 +117,7 @@ struct iris_core {
+@@ -122,6 +122,7 @@ struct iris_core {
  	struct iris_core_power			power;
  	const struct iris_hfi_sys_ops		*hfi_sys_ops;
  	struct completion			core_init_done;
@@ -80,7 +73,7 @@ index 111111111111..222222222222 100644
  	u32					intr_status;
  	struct delayed_work			sys_error_handler;
  	struct list_head			instances;
-@@ -127,5 +128,8 @@ struct iris_core {
+@@ -133,5 +134,8 @@ struct iris_core {
  
  int iris_core_init(struct iris_core *core);
  void iris_core_deinit(struct iris_core *core);
@@ -90,7 +83,7 @@ index 111111111111..222222222222 100644
  
  #endif
 diff --git a/drivers/media/platform/qcom/iris/iris_hfi_gen1_response.c b/drivers/media/platform/qcom/iris/iris_hfi_gen1_response.c
-index 111111111111..222222222222 100644
+index 0a2b2d6..a54915e 100644
 --- a/drivers/media/platform/qcom/iris/iris_hfi_gen1_response.c
 +++ b/drivers/media/platform/qcom/iris/iris_hfi_gen1_response.c
 @@ -218,7 +218,6 @@ static void
@@ -119,7 +112,7 @@ index 111111111111..222222222222 100644
  
  static void
 diff --git a/drivers/media/platform/qcom/iris/iris_hfi_gen2_response.c b/drivers/media/platform/qcom/iris/iris_hfi_gen2_response.c
-index 111111111111..222222222222 100644
+index ee563d4..9918663 100644
 --- a/drivers/media/platform/qcom/iris/iris_hfi_gen2_response.c
 +++ b/drivers/media/platform/qcom/iris/iris_hfi_gen2_response.c
 @@ -275,21 +275,13 @@ static int iris_hfi_gen2_handle_session_error(struct iris_inst *inst,
@@ -146,7 +139,7 @@ index 111111111111..222222222222 100644
  
  	return 0;
  }
-@@ -1020,7 +1012,6 @@ void iris_hfi_gen2_response_handler(struct iris_core *core)
+@@ -1021,7 +1013,6 @@ void iris_hfi_gen2_response_handler(struct iris_core *core)
  		struct iris_hfi_packet pkt = {.type = HFI_SYS_ERROR_WD_TIMEOUT};
  
  		dev_err(core->dev, "cpu watchdog error received\n");
@@ -155,10 +148,10 @@ index 111111111111..222222222222 100644
  
  		return;
 diff --git a/drivers/media/platform/qcom/iris/iris_probe.c b/drivers/media/platform/qcom/iris/iris_probe.c
-index 111111111111..222222222222 100644
+index 343e44c..dfb643e 100644
 --- a/drivers/media/platform/qcom/iris/iris_probe.c
 +++ b/drivers/media/platform/qcom/iris/iris_probe.c
-@@ -216,7 +216,7 @@ static void iris_sys_error_handler(struct work_struct *work)
+@@ -271,7 +271,7 @@ static void iris_sys_error_handler(struct work_struct *work)
  			container_of(work, struct iris_core, sys_error_handler.work);
  
  	iris_core_deinit(core);
@@ -167,7 +160,7 @@ index 111111111111..222222222222 100644
  }
  
  static int iris_probe(struct platform_device *pdev)
-@@ -234,6 +234,8 @@ static int iris_probe(struct platform_device *pdev)
+@@ -289,6 +289,8 @@ static int iris_probe(struct platform_device *pdev)
  	core->state = IRIS_CORE_DEINIT;
  	mutex_init(&core->lock);
  	init_completion(&core->core_init_done);
@@ -176,6 +169,3 @@ index 111111111111..222222222222 100644
  
  	core->response_packet = devm_kzalloc(core->dev, IFACEQ_CORE_PKT_SIZE, GFP_KERNEL);
  	if (!core->response_packet)
--- 
-Armbian
-

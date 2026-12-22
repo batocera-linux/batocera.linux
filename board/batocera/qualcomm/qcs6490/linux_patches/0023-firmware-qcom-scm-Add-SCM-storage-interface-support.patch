@@ -11,13 +11,8 @@ via TrustZone, making it inaccessible from the non-secure world.
 Signed-off-by: Junhao Xie <bigfoot@radxa.com>
 Tested-by: Xilin Wu <sophon@radxa.com>
 ---
- drivers/firmware/qcom/qcom_scm.c       | 161 ++++++++++
- drivers/firmware/qcom/qcom_scm.h       |   3 +
- include/linux/firmware/qcom/qcom_scm.h |  34 ++
- 3 files changed, 198 insertions(+)
-
 diff --git a/drivers/firmware/qcom/qcom_scm.c b/drivers/firmware/qcom/qcom_scm.c
-index 111111111111..222222222222 100644
+index b1a821d..fe97f7c 100644
 --- a/drivers/firmware/qcom/qcom_scm.c
 +++ b/drivers/firmware/qcom/qcom_scm.c
 @@ -78,6 +78,27 @@ struct qcom_scm_mem_map_info {
@@ -66,7 +61,7 @@ index 111111111111..222222222222 100644
  #define QSEECOM_MAX_APP_NAME_SIZE		64
  #define SHMBRIDGE_RESULT_NOTSUPP		4
  
-@@ -2568,6 +2600,132 @@ static void qcom_scm_qtee_init(struct qcom_scm *scm)
+@@ -2499,6 +2531,132 @@ static void qcom_scm_qtee_init(struct qcom_scm *scm)
  	devm_add_action_or_reset(scm->dev, qcom_scm_qtee_free, qtee_dev);
  }
  
@@ -199,7 +194,7 @@ index 111111111111..222222222222 100644
  /**
   * qcom_scm_is_available() - Checks if SCM is available
   */
-@@ -2941,6 +3099,9 @@ static int qcom_scm_probe(struct platform_device *pdev)
+@@ -2868,6 +3026,9 @@ static int qcom_scm_probe(struct platform_device *pdev)
  	/* Initialize the Gunyah watchdog platform device. */
  	qcom_scm_gunyah_wdt_init(scm);
  
@@ -207,10 +202,10 @@ index 111111111111..222222222222 100644
 +	qcom_scm_storage_init(scm);
 +
  	return 0;
+ }
  
- err_rmem:
 diff --git a/drivers/firmware/qcom/qcom_scm.h b/drivers/firmware/qcom/qcom_scm.h
-index 111111111111..222222222222 100644
+index cf90a56..627d32c 100644
 --- a/drivers/firmware/qcom/qcom_scm.h
 +++ b/drivers/firmware/qcom/qcom_scm.h
 @@ -150,6 +150,9 @@ int qcom_scm_shm_bridge_enable(struct device *scm_dev);
@@ -224,7 +219,7 @@ index 111111111111..222222222222 100644
  #define QCOM_SCM_WAITQ_RESUME			0x02
  #define QCOM_SCM_WAITQ_GET_WQ_CTX		0x03
 diff --git a/include/linux/firmware/qcom/qcom_scm.h b/include/linux/firmware/qcom/qcom_scm.h
-index 111111111111..222222222222 100644
+index a0a6bc0..330ee40 100644
 --- a/include/linux/firmware/qcom/qcom_scm.h
 +++ b/include/linux/firmware/qcom/qcom_scm.h
 @@ -53,6 +53,36 @@ enum qcom_scm_ice_cipher {
@@ -264,7 +259,7 @@ index 111111111111..222222222222 100644
  #define QCOM_SCM_PERM_READ       0x4
  #define QCOM_SCM_PERM_WRITE      0x2
  #define QCOM_SCM_PERM_EXEC       0x1
-@@ -195,4 +225,8 @@ int qcom_scm_qtee_invoke_smc(phys_addr_t inbuf, size_t inbuf_size,
+@@ -166,4 +196,8 @@ int qcom_scm_qtee_invoke_smc(phys_addr_t inbuf, size_t inbuf_size,
  int qcom_scm_qtee_callback_response(phys_addr_t buf, size_t buf_size,
  				    u64 *result, u64 *response_type);
  
@@ -273,6 +268,3 @@ index 111111111111..222222222222 100644
 +			      u64 lba, void *payload, size_t size);
 +
  #endif
--- 
-Armbian
-
