@@ -14,7 +14,10 @@
 #   Yellow       = Standby (real suspend)
 #
 
-LED="/sys/class/leds/power-led"
+# AYN: rgb:status, AYANEO Pockets: power-led
+for LED in /sys/class/leds/rgb:status /sys/class/leds/power-led; do
+    [ -d "${LED}" ] && break
+done
 
 BAT_CAP="/sys/class/power_supply/battery/capacity"
 BAT_STATUS="/sys/class/power_supply/battery/status"

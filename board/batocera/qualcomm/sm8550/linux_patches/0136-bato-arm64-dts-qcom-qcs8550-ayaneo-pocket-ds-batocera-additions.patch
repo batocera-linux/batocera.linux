@@ -1,0 +1,436 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Subject: [PATCH] arm64: dts: qcom: qcs8550-ayaneo-pocket-ds: Batocera additions
+
+Add the top panel, the lid switch, DP audio, the microphones and the
+higher GPU speed bins. Keep the ST7703 rails, the GT911 supply and pins,
+the panel rail discharge and L0s off from our Pocket DS bring-up, and
+disable QCE.
+---
+diff --git a/arch/arm64/boot/dts/qcom/qcs8550-ayaneo-pocket-ds.dts b/arch/arm64/boot/dts/qcom/qcs8550-ayaneo-pocket-ds.dts
+index 72c8166..a0604d8 100644
+--- a/arch/arm64/boot/dts/qcom/qcs8550-ayaneo-pocket-ds.dts
++++ b/arch/arm64/boot/dts/qcom/qcs8550-ayaneo-pocket-ds.dts
+@@ -6,6 +6,7 @@
+ 
+ /dts-v1/;
+ 
++#include <dt-bindings/input/gpio-keys.h>
+ #include <dt-bindings/input/input.h>
+ #include <dt-bindings/leds/common.h>
+ #include <dt-bindings/regulator/qcom,rpmh-regulator.h>
+@@ -45,7 +46,7 @@ chosen {
+ 	gpio-keys {
+ 		compatible = "gpio-keys";
+ 
+-		pinctrl-0 = <&volume_up_n>;
++		pinctrl-0 = <&volume_up_n>, <&hall_lid_n>;
+ 		pinctrl-names = "default";
+ 
+ 		key-volume-up {
+@@ -54,6 +55,19 @@ key-volume-up {
+ 			gpios = <&pm8550_gpios 6 GPIO_ACTIVE_LOW>;
+ 			debounce-interval = <15>;
+ 		};
++		/* batocera - lid switch */
++		switch-lid {
++			label = "Hall Lid Sensor";
++			gpios = <&tlmm 166 GPIO_ACTIVE_LOW>;
++			linux,input-type = <EV_SW>;
++			linux,code = <SW_LID>;
++			/* batocera - debounce the hall sensor */
++			debounce-interval = <100>;
++			linux,can-disable;
++			wakeup-event-action = <EV_ACT_DEASSERTED>;
++			wakeup-source;
++		};
++
+ 	};
+ 
+ 	pmic-glink {
+@@ -201,7 +215,8 @@ hyp_ext_tags_mem: hyp-ext-tags-region@fce00000 {
+ 			no-map;
+ 		};
+ 
+-		splash_region: splash-region@b8000000 {
++		/* batocera - OpenABL looks the region up as splash_region */
++		splash_region: splash_region@b8000000 {
+ 			reg = <0x0 0xb8000000 0x0 0x2b00000>;
+ 			no-map;
+ 		};
+@@ -212,7 +227,10 @@ sound {
+ 		model = "SM8550-APS";
+ 
+ 		audio-routing = "SpkrLeft IN", "WSA_SPK1 OUT",
+-				"SpkrRight IN", "WSA_SPK2 OUT";
++				"SpkrRight IN", "WSA_SPK2 OUT",
++				/* batocera - microphones */
++				"VA DMIC0", "vdd-micb",
++				"VA DMIC1", "vdd-micb";
+ 
+ 		wsa-dai-link {
+ 			link-name = "WSA Playback";
+@@ -248,6 +266,46 @@ platform {
+ 				sound-dai = <&q6apm>;
+ 			};
+ 		};
++		/* batocera - DP audio */
++		dp0-dai-link {
++			link-name = "DP0 Playback";
++			cpu {
++				sound-dai = <&q6apmbedai DISPLAY_PORT_RX_0>;
++			};
++
++			platform {
++				sound-dai = <&q6apm>;
++			};
++
++			codec {
++				sound-dai = <&mdss_dp0>;
++			};
++		};
++
++	};
++
++	/* batocera - the ST7703 needs VDD and the 1.8 V/3.3 V enables before it leaves reset */
++	vreg_panel1_vdd: regulator-panel1-vdd {
++		compatible = "regulator-fixed";
++		regulator-name = "panel1-vdd";
++		regulator-min-microvolt = <1200000>;
++		regulator-max-microvolt = <1200000>;
++		vin-supply = <&vreg_l11b_1p2>;
++		regulator-always-on;
++	};
++	vreg_panel1_1v8: regulator-panel1-1v8 {
++		compatible = "regulator-fixed";
++		regulator-name = "panel1-1v8";
++		gpio = <&tlmm 41 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++		regulator-always-on;
++	};
++	vreg_panel1_3v3: regulator-panel1-3v3 {
++		compatible = "regulator-fixed";
++		regulator-name = "panel1-3v3";
++		gpio = <&tlmm 42 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++		regulator-always-on;
+ 	};
+ 
+ 	tca6424_vcc: tca6424-vcc-regulator {
+@@ -323,6 +381,9 @@ vreg_panel1_iovcc: panel1-iovcc-regulator {
+ 
+ 		gpios = <&tca6408 0 GPIO_ACTIVE_HIGH>;
+ 		enable-active-high;
++
++		/* batocera - pca953x suspend cuts its VCC, keep this rail linked to it */
++		vin-supply = <&tca6424_vcc>;
+ 	};
+ 
+ 	vdd_fan_5v0: vdd-fan-5v0-regulator {
+@@ -352,6 +413,9 @@ vdd_ts: vdd-ts-regulator {
+ 
+ 		gpios = <&tca6408 1 GPIO_ACTIVE_HIGH>;
+ 		enable-active-high;
++
++		/* batocera - pca953x suspend cuts its VCC, keep this rail linked to it */
++		vin-supply = <&tca6424_vcc>;
+ 	};
+ 
+ 	vph_pwr: vph-pwr-regulator {
+@@ -818,6 +882,11 @@ &gpi_dma2 {
+ 	status = "okay";
+ };
+ 
++/* batocera - QCE depends on BROKEN, an unbound consumer keeps every NoC at its peak vote */
++&crypto {
++	status = "disabled";
++};
++
+ &gpu {
+ 	status = "okay";
+ };
+@@ -826,6 +895,59 @@ &gpu_zap_shader {
+ 	firmware-name = "qcom/sm8550/a740_zap.mbn";
+ };
+ 
++/* batocera - higher GPU speed bins */
++&gpu_opp_table {
++/* Additional speedbin for Adreno A32
++	719000000  RPMH_REGULATOR_LEVEL_SVS_L2
++	746000000 RPMH_REGULATOR_LEVEL_NOM
++	794000000 RPMH_REGULATOR_LEVEL_NOM_L1
++	827000000 RPMH_REGULATOR_LEVEL_TURBO
++	860000000 RPMH_REGULATOR_LEVEL_TURBO_L1
++	1000000000 RPMH_REGULATOR_LEVEL_TURBO_L2
++*/
++	opp-719000000 {
++		opp-hz = /bits/ 64 <719000000>;
++		opp-level = <RPMH_REGULATOR_LEVEL_SVS_L2>;
++		opp-peak-kBps = <10687500>; // Level 7
++		qcom,opp-acd-level = <0x882e5ffd>;
++	};
++
++	opp-746000000 {
++		opp-hz = /bits/ 64 <746000000>;
++		opp-level = <RPMH_REGULATOR_LEVEL_NOM>;
++		opp-peak-kBps = <10687500>; // Level 7
++		qcom,opp-acd-level = <0x882e5ffd>;
++	};
++
++	opp-794000000 {
++		opp-hz = /bits/ 64 <794000000>;
++		opp-level = <RPMH_REGULATOR_LEVEL_NOM_L1>;
++		opp-peak-kBps = <14398438>; // Level 8
++		qcom,opp-acd-level = <0xa82d5ffd>;
++	};
++
++	opp-827000000 {
++		opp-hz = /bits/ 64 <827000000>;
++		opp-level = <RPMH_REGULATOR_LEVEL_TURBO>;
++		opp-peak-kBps = <16500000>; // Level 9
++		qcom,opp-acd-level = <0xa82d5ffd>;
++	};
++
++	opp-860000000 {
++		opp-hz = /bits/ 64 <860000000>;
++		opp-level = <RPMH_REGULATOR_LEVEL_TURBO_L1>;
++		opp-peak-kBps = <16500000>; // Level 9
++		qcom,opp-acd-level = <0x882d5ffd>;
++	};
++
++	opp-1000000000 {
++		opp-hz = /bits/ 64 <1000000000>;
++		opp-level = <RPMH_REGULATOR_LEVEL_TURBO_L2>;
++		opp-peak-kBps = <16500000>; // Level 9
++		qcom,opp-acd-level = <0x882d5ffd>;
++	};
++};
++
+ &i2c0 {
+ 	clock-frequency = <400000>;
+ 
+@@ -845,17 +967,23 @@ backlight: backlight@2e {
+ 		compatible = "silergy,sy7758";
+ 		reg = <0x2e>;
+ 
+-		enable-gpios = <&tlmm 42 GPIO_ACTIVE_HIGH>;
++		/* batocera - gpio42 is the always-on panel1 3.3 V rail */
+ 	};
+ 
+ 	sgm3804: regulator@3e {
+ 		compatible = "sgmicro,sgm3804";
+ 		reg = <0x3e>;
++		/* batocera - hold the enables high */
++		pinctrl-0 = <&panel_pwr_active>;
++		pinctrl-names = "default";
+ 
+ 		vin-supply = <&vph_pwr>;
+ 
+ 		sgm3804_pos: pos {
+ 			regulator-name = "panel1_avdd";
++			/* batocera - discharge the panel rails when off */
++			regulator-active-discharge = <1>;
++			regulator-boot-on;
+ 			regulator-min-microvolt = <5200000>;
+ 			regulator-max-microvolt = <5200000>;
+ 
+@@ -864,6 +992,9 @@ sgm3804_pos: pos {
+ 
+ 		sgm3804_neg: neg {
+ 			regulator-name = "panel1_avee";
++			/* batocera - discharge the panel rails when off */
++			regulator-active-discharge = <1>;
++			regulator-boot-on;
+ 			regulator-min-microvolt = <5200000>;
+ 			regulator-max-microvolt = <5200000>;
+ 
+@@ -890,6 +1021,8 @@ touchscreen@5d {
+ 		irq-gpios = <&tlmm 39 GPIO_ACTIVE_HIGH>;
+ 
+ 		VDDIO-supply = <&vdd_ts>;
++		/* batocera - analog supply */
++		AVDD28-supply = <&vdd_ts>;
+ 
+ 		pinctrl-0 = <&ts2_reset>, <&ts2_irq>;
+ 		pinctrl-names = "default";
+@@ -900,7 +1033,8 @@ touchscreen@5d {
+ };
+ 
+ &i2c4 {
+-	clock-frequency = <100000>;
++	/* batocera - full touch report rate */
++	clock-frequency = <400000>;
+ 
+ 	status = "okay";
+ 
+@@ -1003,6 +1137,45 @@ &mdss_dp0_out {
+ 	data-lanes = <0 1 2 3>;
+ };
+ 
++/* batocera - top panel */
++&mdss_dsi0 {
++	vdda-supply = <&vreg_l3e_1p2>;
++
++	status = "okay";
++
++	panel@0 {
++		compatible = "chipone,icna3512";
++		reg = <0>;
++
++		vci-supply = <&vreg_l13b_3p0>;
++		vddio-supply = <&vreg_l12b_1p8>;
++
++		reset-gpios = <&tlmm 133 GPIO_ACTIVE_LOW>;
++		rotation = <270>;
++
++		pinctrl-0 = <&sde_dsi_active>, <&sde_te_active>;
++		pinctrl-1 = <&sde_dsi_suspend>, <&sde_te_suspend>;
++		pinctrl-names = "default", "sleep";
++
++		port {
++			panel0_in: endpoint {
++				remote-endpoint = <&mdss_dsi0_out>;
++			};
++		};
++	};
++};
++
++&mdss_dsi0_out {
++	remote-endpoint = <&panel0_in>;
++	data-lanes = <0 1 2 3>;
++};
++
++&mdss_dsi0_phy {
++	vdds-supply = <&vreg_l1e_0p88>;
++
++	status = "okay";
++};
++
+ &mdss_dsi1 {
+ 	vdda-supply = <&vreg_l3e_1p2>;
+ 
+@@ -1013,6 +1186,8 @@ panel@0 {
+ 		reg = <0>;
+ 
+ 		vcc-supply = <&sgm3804_pos>;
++		/* batocera - negative rail */
++		avee-supply = <&sgm3804_neg>;
+ 		iovcc-supply = <&vreg_panel1_iovcc>;
+ 
+ 		reset-gpios = <&tca6408 2 GPIO_ACTIVE_LOW>;
+@@ -1042,7 +1217,9 @@ &mdss_dsi1_phy {
+ 	status = "okay";
+ };
+ 
++/* batocera - L0s on the WiFi link floods correctable AER errors */
+ &pcie0 {
++	aspm-no-l0s;
+ 	wake-gpios = <&tlmm 96 GPIO_ACTIVE_HIGH>;
+ 	perst-gpios = <&tlmm 94 GPIO_ACTIVE_LOW>;
+ 
+@@ -1161,29 +1338,7 @@ fan_pwm_sleep: fan-pwm-sleep-state {
+ &pm8550_pwm {
+ 	status = "okay";
+ 
+-	multi-led {
+-		color = <LED_COLOR_ID_RGB>;
+-		function = LED_FUNCTION_STATUS;
+-		label = "Power Status";
+-
+-		#address-cells = <1>;
+-		#size-cells = <0>;
+-
+-		led@1 {
+-			reg = <1>;
+-			color = <LED_COLOR_ID_RED>;
+-		};
+-
+-		led@2 {
+-			reg = <2>;
+-			color = <LED_COLOR_ID_GREEN>;
+-		};
+-
+-		led@3 {
+-			reg = <3>;
+-			color = <LED_COLOR_ID_BLUE>;
+-		};
+-	};
++	/* batocera - no status LED fitted */
+ };
+ 
+ &pm8550b_eusb2_repeater {
+@@ -1633,11 +1788,13 @@ ts_int_sleep: ts-int-sleep-state {
+ 		drive-strength = <2>;
+ 	};
+ 
++	/* batocera - pull the GT911 IRQ up */
+ 	ts2_irq: ts2-irq-state {
+ 		pins = "gpio39";
+ 		function = "gpio";
+ 		drive-strength = <8>;
+-		bias-disable;
++		bias-pull-up;
++		input-enable;
+ 	};
+ 
+ 	sde_dsi1_active: sde-dsi1-active-state {
+@@ -1655,13 +1812,59 @@ sde_dsi1_suspend: sde-dsi1-suspend-state {
+ 		bias-pull-down;
+ 	};
+ 
++	/* batocera - drive the GT911 out of reset */
+ 	ts2_reset: ts2-reset-state {
+ 		pins = "gpio38";
+ 		function = "gpio";
+ 		drive-strength = <8>;
++		bias-disable;
++		output-high;
++	};
++
++	/* batocera - lid, panel power and top panel pins */
++	hall_lid_n: hall-lid-n-state {
++		pins = "gpio166";
++		function = "gpio";
++		bias-disable; // Batocera - push-pull hall output, a pull-up leaks while the lid is closed
++		output-disable;
++	};
++
++	panel_pwr_active: panel-pwr-active-state {
++	    pins = "gpio152", "gpio153";
++	    function = "gpio";
++	    drive-strength = <8>;
++	    bias-disable;
++	    output-high;
++	};
++
++	sde_dsi_active: sde-dsi-active-state {
++		pins = "gpio133";
++		function = "gpio";
++		drive-strength = <8>;
++		bias-disable;
++		output-high;
++	};
++
++	sde_dsi_suspend: sde-dsi-suspend-state {
++		pins = "gpio133";
++		function = "gpio";
++		drive-strength = <2>;
+ 		bias-pull-down;
+ 	};
+-};
++
++	sde_te_active: sde-te-active-state {
++		pins = "gpio86";
++		function = "mdp_vsync";
++		drive-strength = <2>;
++		bias-pull-down;
++	};
++
++	sde_te_suspend: sde-te-suspend-state {
++		pins = "gpio86";
++		function = "mdp_vsync";
++		drive-strength = <2>;
++		bias-pull-down;
++	};};
+ 
+ &uart7 {
+ 	status = "okay";

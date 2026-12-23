@@ -12,7 +12,10 @@ esac
 
 DAEMON="/usr/bin/battery_led_status"
 PIDFILE="/var/run/battery-led-status.pid"
-LED="/sys/class/leds/power-led"
+# AYN: rgb:status, AYANEO Pockets: power-led
+for LED in /sys/class/leds/rgb:status /sys/class/leds/power-led; do
+    [ -d "${LED}" ] && break
+done
 
 [ -d "${LED}" ] || exit 0
 

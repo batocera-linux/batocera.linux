@@ -38,8 +38,8 @@ index 0000000..dc5211e
 +	Comment "Speaker playback"
 +
 +        Include.wsmspk1e.File "/codecs/qcom-lpass/wsa-macro/SpeakerEnableSeq.conf"
++        Include.wsaspkd.File "/AYANEO/Pocket/SpeakerSeq.conf"
 +        Include.wsmspk1d.File "/codecs/qcom-lpass/wsa-macro/SpeakerDisableSeq.conf"
-+        Include.wsaspkd.File "/codecs/wsa884x/two-speakers/SpeakerSeq.conf"
 +
 +	Value {
 +		PlaybackChannels 2
@@ -77,6 +77,40 @@ index 0000000..dc5211e
 +#                CapturePCM "hw:${CardId},4"
 +#        }
 +#}
+diff --git a/ucm2/AYANEO/Pocket/SpeakerSeq.conf b/ucm2/AYANEO/Pocket/SpeakerSeq.conf
+new file mode 100644
+--- /dev/null
++++ b/ucm2/AYANEO/Pocket/SpeakerSeq.conf
+@@ -0,0 +1,29 @@
++# WSA884x two-speaker sequence without a fixed PA Volume: PipeWire owns the
++# Speakers volume and a profile switch must not reset it.
++EnableSequence [
++	cset "name='SpkrLeft COMP Switch' 1"
++	cset "name='SpkrLeft BOOST Switch' 1"
++	cset "name='SpkrLeft DAC Switch' 1"
++	cset "name='SpkrLeft PBR Switch' 1"
++	cset "name='SpkrLeft VISENSE Switch' 0"
++	cset "name='SpkrLeft WSA MODE' 0"
++	cset "name='SpkrRight COMP Switch' 1"
++	cset "name='SpkrRight BOOST Switch' 1"
++	cset "name='SpkrRight DAC Switch' 1"
++	cset "name='SpkrRight PBR Switch' 1"
++	cset "name='SpkrRight VISENSE Switch' 0"
++	cset "name='SpkrRight WSA MODE' 0"
++]
++
++DisableSequence [
++	cset "name='SpkrLeft COMP Switch' 0"
++	cset "name='SpkrLeft BOOST Switch' 0"
++	cset "name='SpkrLeft DAC Switch' 0"
++	cset "name='SpkrLeft PBR Switch' 0"
++	cset "name='SpkrLeft VISENSE Switch' 0"
++	cset "name='SpkrRight COMP Switch' 0"
++	cset "name='SpkrRight BOOST Switch' 0"
++	cset "name='SpkrRight DAC Switch' 0"
++	cset "name='SpkrRight PBR Switch' 0"
++	cset "name='SpkrRight VISENSE Switch' 0"
++]
 diff --git a/ucm2/conf.d/sm8550/SM8550-APS.conf b/ucm2/conf.d/sm8550/SM8550-APS.conf
 new file mode 120000
 index 0000000..414976a

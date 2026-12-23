@@ -1,0 +1,65 @@
+From 14a809d223bd81af8f689f56485079b9070a5a40 Mon Sep 17 00:00:00 2001
+From: Aaron Kling <webgeek1234@gmail.com>
+Date: Sun, 22 Nov 2026 15:46:17 -0600
+Subject: arm64: dts: qcom: qcs8550-retroidpocket-nova: Enable panel
+
+This is supported by the Ilitek ili7836a driver.
+
+Signed-off-by: Aaron Kling <webgeek1234@gmail.com>
+Link: https://patch.msgid.link/20261122-rp-qcs8550-display-v1-2-d513d9819a34@gmail.com
+Signed-off-by: Bjorn Andersson <andersson@kernel.org>
+---
+ .../boot/dts/qcom/qcs8550-retroidpocket-nova.dts   | 37 ++++++++++++++++++++++
+ 1 file changed, 37 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/qcs8550-retroidpocket-nova.dts b/arch/arm64/boot/dts/qcom/qcs8550-retroidpocket-nova.dts
+index ef1356f4c34ce..11689f1bc3d8f 100644
+--- a/arch/arm64/boot/dts/qcom/qcs8550-retroidpocket-nova.dts
++++ b/arch/arm64/boot/dts/qcom/qcs8550-retroidpocket-nova.dts
+@@ -80,6 +80,43 @@
+ 	};
+ };
+ 
++&mdss_dsi0 {
++	vdda-supply = <&vreg_l3e_1p2>;
++
++	status = "okay";
++
++	panel@0 {
++		reg = <0>;
++		compatible = "retroidpocket,nova-panel", "ilitek,ili7836a";
++
++		pinctrl-0 = <&dsi_p_rst_active>, <&dsi_p_te_active>;
++		pinctrl-1 = <&dsi_p_rst_suspend>, <&dsi_p_te_suspend>;
++		pinctrl-names = "default", "sleep";
++
++		vddio-supply = <&vdd_disp_1v8>;
++		avdd-supply = <&vdd_disp_2v8>;
++
++		reset-gpios = <&tlmm 133 GPIO_ACTIVE_LOW>;
++
++		port {
++			panel0_in: endpoint {
++				remote-endpoint = <&mdss_dsi0_out>;
++			};
++		};
++	};
++};
++
++&mdss_dsi0_out {
++	remote-endpoint = <&panel0_in>;
++	data-lanes = <0 1 2 3>;
++};
++
++&mdss_dsi0_phy {
++	vdds-supply = <&vreg_l1e_0p88>;
++
++	status = "okay";
++};
++
+ &mdss_dsi1 {
+ 	status = "disabled";
+ };
+-- 
+cgit 1.3.1-korg
+

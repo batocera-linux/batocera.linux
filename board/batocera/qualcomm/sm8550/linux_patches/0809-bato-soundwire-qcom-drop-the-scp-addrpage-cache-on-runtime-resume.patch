@@ -1,0 +1,24 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Subject: [PATCH] soundwire: qcom: drop the SCP_ADDRPAGE cache on runtime resume
+
+Linux 7.4 caches each slave's SCP_ADDRPAGE1/2 and only invalidates the
+cache on enumeration. Slaves that lose power across system sleep come
+back with the page registers reset, the cached pages are skipped and
+every paged transfer fails, so the WSA884x speakers stay dead after
+resume. Invalidate the cache whenever the bus resumes.
+
+---
+diff --git a/drivers/soundwire/qcom.c b/drivers/soundwire/qcom.c
+--- a/drivers/soundwire/qcom.c
++++ b/drivers/soundwire/qcom.c
+@@ -1804,6 +1804,10 @@ static int __maybe_unused swrm_runtime_resume(struct device *dev)
+ 	clk_prepare_enable(ctrl->hclk);
+ 	enable_irq(ctrl->irq);
+ 
++	/* Slaves may have lost SCP_ADDRPAGE1/2 while the bus was down */
++	memset(ctrl->page1_cache, 0xff, sizeof(ctrl->page1_cache));
++	memset(ctrl->page2_cache, 0xff, sizeof(ctrl->page2_cache));
++
+ 	if (ctrl->clock_stop_not_supported) {
+ 		reinit_completion(&ctrl->enumeration);
+ 		ctrl->reg_write(ctrl, SWRM_COMP_SW_RESET, 0x01);

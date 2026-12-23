@@ -1,0 +1,727 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Subject: [PATCH] arm64: dts: qcom: qcs8550-ayntec-common: Batocera additions
+
+Add what the AYN/Retroid boards need on Batocera: the internal gamepad
+MCU, haptics, the OpenABL splash region and the board SD DLL tuning.
+Disable QCE and the little-core power collapse state, and drop the fan
+trip points, since qcom-fan drives the fan from userspace.
+---
+diff --git a/arch/arm64/boot/dts/qcom/qcs8550-ayntec-common.dtsi b/arch/arm64/boot/dts/qcom/qcs8550-ayntec-common.dtsi
+index d567708..6422766 100644
+--- a/arch/arm64/boot/dts/qcom/qcs8550-ayntec-common.dtsi
++++ b/arch/arm64/boot/dts/qcom/qcs8550-ayntec-common.dtsi
+@@ -3,6 +3,7 @@
+  * Copyright (c) 2025, Teguh Sobirin.
+  */
+ 
++#include <dt-bindings/input/qcom,hv-haptics.h>
+ #include <dt-bindings/leds/common.h>
+ #include <dt-bindings/regulator/qcom,rpmh-regulator.h>
+ #include "qcs8550.dtsi"
+@@ -30,6 +31,7 @@ / {
+ 	aliases {
+ 		serial0 = &uart7;
+ 		serial1 = &uart14;
++		serial2 = &uart15;
+ 	};
+ 
+ 	/* The tzlog label is required by ABL to apply a dtbo, but it can be on any node */
+@@ -192,6 +194,12 @@ hyp_ext_tags_mem: hyp-ext-tags-region@fce00000 {
+ 			reg = <0 0xfce00000 0 0x2900000>;
+ 			no-map;
+ 		};
++
++		/* batocera - OpenABL keeps the boot splash on screen through a node named splash_region */
++		splash_region: splash_region@b8000000 {
++			reg = <0 0xb8000000 0 0x2b00000>;
++			no-map;
++		};
+ 	};
+ 
+ 	sound {
+@@ -270,391 +278,7 @@ platform {
+ 		};
+ 	};
+ 
+-	thermal-zones {
+-		cpu0-thermal {
+-			polling-delay = <200>;
+-
+-			trips {
+-				cpuss0_active0: cpu-active0 {
+-					temperature = <50000>;
+-					hysteresis = <4000>;
+-					type = "active";
+-				};
+-
+-				cpuss0_active1: cpu-active1 {
+-					temperature = <55000>;
+-					hysteresis = <4000>;
+-					type = "active";
+-				};
+-
+-				cpuss0_active2: cpu-active2 {
+-					temperature = <60000>;
+-					hysteresis = <4000>;
+-					type = "active";
+-				};
+-
+-				cpuss0_active3: cpu-active3 {
+-					temperature = <65000>;
+-					hysteresis = <4000>;
+-					type = "active";
+-				};
+-
+-				cpuss0_active4: cpu-active4 {
+-					temperature = <70000>;
+-					hysteresis = <4000>;
+-					type = "active";
+-				};
+-
+-				cpuss0_active5: cpu-active5 {
+-					temperature = <75000>;
+-					hysteresis = <4000>;
+-					type = "active";
+-				};
+-
+-				cpuss0_active6: cpu-active6 {
+-					temperature = <80000>;
+-					hysteresis = <4000>;
+-					type = "active";
+-				};
+-
+-				cpuss0_active7: cpu-active7 {
+-					temperature = <85000>;
+-					hysteresis = <4000>;
+-					type = "active";
+-				};
+-			};
+-
+-			cooling-maps {
+-				map0 {
+-					cooling-device = <&pwm_fan 0 1>;
+-					trip = <&cpuss0_active0>;
+-				};
+-
+-				map1 {
+-					cooling-device = <&pwm_fan 1 2>;
+-					trip = <&cpuss0_active1>;
+-				};
+-
+-				map2 {
+-					cooling-device = <&pwm_fan 2 3>;
+-					trip = <&cpuss0_active2>;
+-				};
+-
+-				map3 {
+-					cooling-device = <&pwm_fan 3 4>;
+-					trip = <&cpuss0_active3>;
+-				};
+-
+-				map4 {
+-					cooling-device = <&pwm_fan 4 5>;
+-					trip = <&cpuss0_active4>;
+-				};
+-
+-				map5 {
+-					cooling-device = <&pwm_fan 5 6>;
+-					trip = <&cpuss0_active5>;
+-				};
+-
+-				map6 {
+-					cooling-device = <&pwm_fan 6 7>;
+-					trip = <&cpuss0_active6>;
+-				};
+-
+-				map7 {
+-					cooling-device = <&pwm_fan 7 8>;
+-					trip = <&cpuss0_active7>;
+-				};
+-			};
+-		};
+-
+-		cpu3-bottom-thermal {
+-			polling-delay = <200>;
+-
+-			trips {
+-				cpuss3_active0: cpu-active0 {
+-					temperature = <50000>;
+-					hysteresis = <4000>;
+-					type = "active";
+-				};
+-
+-				cpuss3_active1: cpu-active1 {
+-					temperature = <55000>;
+-					hysteresis = <4000>;
+-					type = "active";
+-				};
+-
+-				cpuss3_active2: cpu-active2 {
+-					temperature = <60000>;
+-					hysteresis = <4000>;
+-					type = "active";
+-				};
+-
+-				cpuss3_active3: cpu-active3 {
+-					temperature = <65000>;
+-					hysteresis = <4000>;
+-					type = "active";
+-				};
+-
+-				cpuss3_active4: cpu-active4 {
+-					temperature = <70000>;
+-					hysteresis = <4000>;
+-					type = "active";
+-				};
+-
+-				cpuss3_active5: cpu-active5 {
+-					temperature = <75000>;
+-					hysteresis = <4000>;
+-					type = "active";
+-				};
+-
+-				cpuss3_active6: cpu-active6 {
+-					temperature = <80000>;
+-					hysteresis = <4000>;
+-					type = "active";
+-				};
+-
+-				cpuss3_active7: cpu-active7 {
+-					temperature = <85000>;
+-					hysteresis = <4000>;
+-					type = "active";
+-				};
+-			};
+-
+-			cooling-maps {
+-				map0 {
+-					cooling-device = <&pwm_fan 0 1>;
+-					trip = <&cpuss3_active0>;
+-				};
+-
+-				map1 {
+-					cooling-device = <&pwm_fan 1 2>;
+-					trip = <&cpuss3_active1>;
+-				};
+-
+-				map2 {
+-					cooling-device = <&pwm_fan 2 3>;
+-					trip = <&cpuss3_active2>;
+-				};
+-
+-				map3 {
+-					cooling-device = <&pwm_fan 3 4>;
+-					trip = <&cpuss3_active3>;
+-				};
+-
+-				map4 {
+-					cooling-device = <&pwm_fan 4 5>;
+-					trip = <&cpuss3_active4>;
+-				};
+-
+-				map5 {
+-					cooling-device = <&pwm_fan 5 6>;
+-					trip = <&cpuss3_active5>;
+-				};
+-
+-				map6 {
+-					cooling-device = <&pwm_fan 6 7>;
+-					trip = <&cpuss3_active6>;
+-				};
+-
+-				map7 {
+-					cooling-device = <&pwm_fan 7 8>;
+-					trip = <&cpuss3_active7>;
+-				};
+-			};
+-		};
+-
+-		cpu7-bottom-thermal {
+-			polling-delay = <200>;
+-
+-			trips {
+-				cpuss7_active0: cpu-active0 {
+-					temperature = <50000>;
+-					hysteresis = <4000>;
+-					type = "active";
+-				};
+-
+-				cpuss7_active1: cpu-active1 {
+-					temperature = <55000>;
+-					hysteresis = <4000>;
+-					type = "active";
+-				};
+-
+-				cpuss7_active2: cpu-active2 {
+-					temperature = <60000>;
+-					hysteresis = <4000>;
+-					type = "active";
+-				};
+-
+-				cpuss7_active3: cpu-active3 {
+-					temperature = <65000>;
+-					hysteresis = <4000>;
+-					type = "active";
+-				};
+-
+-				cpuss7_active4: cpu-active4 {
+-					temperature = <70000>;
+-					hysteresis = <4000>;
+-					type = "active";
+-				};
+-
+-				cpuss7_active5: cpu-active5 {
+-					temperature = <75000>;
+-					hysteresis = <4000>;
+-					type = "active";
+-				};
+-
+-				cpuss7_active6: cpu-active6 {
+-					temperature = <80000>;
+-					hysteresis = <4000>;
+-					type = "active";
+-				};
+-
+-				cpuss7_active7: cpu-active7 {
+-					temperature = <85000>;
+-					hysteresis = <4000>;
+-					type = "active";
+-				};
+-			};
+-
+-			cooling-maps {
+-				map0 {
+-					cooling-device = <&pwm_fan 0 1>;
+-					trip = <&cpuss7_active0>;
+-				};
+-
+-				map1 {
+-					cooling-device = <&pwm_fan 1 2>;
+-					trip = <&cpuss7_active1>;
+-				};
+-
+-				map2 {
+-					cooling-device = <&pwm_fan 2 3>;
+-					trip = <&cpuss7_active2>;
+-				};
+-
+-				map3 {
+-					cooling-device = <&pwm_fan 3 4>;
+-					trip = <&cpuss7_active3>;
+-				};
+-
+-				map4 {
+-					cooling-device = <&pwm_fan 4 5>;
+-					trip = <&cpuss7_active4>;
+-				};
+-
+-				map5 {
+-					cooling-device = <&pwm_fan 5 6>;
+-					trip = <&cpuss7_active5>;
+-				};
+-
+-				map6 {
+-					cooling-device = <&pwm_fan 6 7>;
+-					trip = <&cpuss7_active6>;
+-				};
+-
+-				map7 {
+-					cooling-device = <&pwm_fan 7 8>;
+-					trip = <&cpuss7_active7>;
+-				};
+-			};
+-		};
+-
+-		gpuss-0-thermal {
+-			polling-delay = <200>;
+-
+-			trips {
+-				gpuss0_active0: gpu-active0 {
+-					temperature = <50000>;
+-					hysteresis = <4000>;
+-					type = "active";
+-				};
+-
+-				gpuss0_active1: gpu-active1 {
+-					temperature = <55000>;
+-					hysteresis = <4000>;
+-					type = "active";
+-				};
+-
+-				gpuss0_active2: gpu-active2 {
+-					temperature = <60000>;
+-					hysteresis = <4000>;
+-					type = "active";
+-				};
+-
+-				gpuss0_active3: gpu-active3 {
+-					temperature = <65000>;
+-					hysteresis = <4000>;
+-					type = "active";
+-				};
+-
+-				gpuss0_active4: gpu-active4 {
+-					temperature = <70000>;
+-					hysteresis = <4000>;
+-					type = "active";
+-				};
+-
+-				gpuss0_active5: gpu-active5 {
+-					temperature = <75000>;
+-					hysteresis = <4000>;
+-					type = "active";
+-				};
+-
+-				gpuss0_active6: gpu-active6 {
+-					temperature = <80000>;
+-					hysteresis = <4000>;
+-					type = "active";
+-				};
+-
+-				gpuss0_active7: gpu-active7 {
+-					temperature = <85000>;
+-					hysteresis = <4000>;
+-					type = "active";
+-				};
+-			};
+-
+-			cooling-maps {
+-				map0 {
+-					cooling-device = <&pwm_fan 0 1>;
+-					trip = <&gpuss0_active0>;
+-				};
+-
+-				map1 {
+-					cooling-device = <&pwm_fan 1 2>;
+-					trip = <&gpuss0_active1>;
+-				};
+-
+-				map2 {
+-					cooling-device = <&pwm_fan 2 3>;
+-					trip = <&gpuss0_active2>;
+-				};
+-
+-				map3 {
+-					cooling-device = <&pwm_fan 3 4>;
+-					trip = <&gpuss0_active3>;
+-				};
+-
+-				map4 {
+-					cooling-device = <&pwm_fan 4 5>;
+-					trip = <&gpuss0_active4>;
+-				};
+-
+-				map5 {
+-					cooling-device = <&pwm_fan 5 6>;
+-					trip = <&gpuss0_active5>;
+-				};
+-
+-				map6 {
+-					cooling-device = <&pwm_fan 6 7>;
+-					trip = <&gpuss0_active6>;
+-				};
+-
+-				map7 {
+-					cooling-device = <&pwm_fan 7 8>;
+-					trip = <&gpuss0_active7>;
+-				};
+-			};
+-		};
+-	};
++	/* batocera - no fan trip points, qcom-fan drives the fan from userspace */
+ 
+ 	usb0-sbu-mux {
+ 		compatible = "pericom,pi3usb102", "gpio-sbu-mux";
+@@ -701,6 +325,8 @@ vdd_mcu_3v3: vdd-mcu-3v3-regulator {
+ 		regulator-max-microvolt = <3300000>;
+ 
+ 		gpio = <&tlmm 99 GPIO_ACTIVE_HIGH>;
++		/* batocera - let the gamepad MCU power up */
++		startup-delay-us = <10000>;
+ 		regulator-always-on;
+ 		regulator-boot-on;
+ 		enable-active-high;
+@@ -1184,6 +810,11 @@ vreg_l3g_1p2: ldo3 {
+ 	};
+ };
+ 
++/* batocera - QCE depends on BROKEN, an unbound consumer keeps every NoC at its peak vote */
++&crypto {
++	status = "disabled";
++};
++
+ &gpi_dma1 {
+ 	status = "okay";
+ };
+@@ -1238,6 +869,11 @@ &iris {
+ 	status = "okay";
+ };
+ 
++/* batocera - keep the little cores out of rail power collapse */
++&little_cpu_sleep_0 {
++	status = "disabled";
++};
++
+ &lpass_tlmm {
+ 	lpi_i2s3_active: lpi_i2s3-active-state {
+ 		sck-pins {
+@@ -1407,6 +1043,207 @@ led@3 {
+ 	};
+ };
+ 
++/* batocera - haptics */
++&pm8550b {
++	pm8550b_hv_haptics: qcom,hv-haptics@f000 {
++		compatible = "qcom,hv-haptics";
++		reg = <0xf000>, <0xf100>, <0xf200>;
++		interrupts = <0x07 0xf0 0x1 IRQ_TYPE_EDGE_RISING>;
++		interrupt-names = "fifo-empty";
++		qcom,vmax-mv = <5000>;
++		qcom,brake-mode = <BRAKE_CLOSE_LOOP>;
++		qcom,brake-pattern = /bits/ 8 <0xff 0x3f 0x1f>;
++		qcom,lra-period-us = <5880>;
++		qcom,drv-sig-shape = <WF_SINE>;
++		qcom,brake-sig-shape = <WF_SINE>;
++		qcom,use-erm = <0x01>;
++		nvmem-names = "hap_cfg_sdam";
++		nvmem = <&pmk8550_sdam_9d00>;
++		status = "ok";
++
++		hap_swr_slave_reg: qcom,hap-swr-slave-reg {
++			regulator-name = "hap-swr-slave-reg";
++		};
++
++		effect_0 {
++			qcom,effect-id = <0x00>;
++			/* qcom,wf-auto-res-disable; */
++			qcom,wf-brake-pattern = /bits/ 8 <0x0 0x0 0x0>;
++			qcom,wf-pattern-data =  <0x15f 0x00 0x00>,
++						<0x17f 0x00 0x00>,
++						<0x19f 0x00 0x00>,
++						<0x1df 0x00 0x00>,
++						<0x1df 0x00 0x00>,
++						<0x19f 0x00 0x00>,
++						<0x17f 0x00 0x00>,
++						<0x15f 0x00 0x00>;
++			qcom,wf-pattern-period-us = <5880>;
++			qcom,wf-vmax-mv = <5000>;
++		};
++
++		effect_1 {
++			qcom,effect-id = <0x01>;
++			/* qcom,wf-auto-res-disable; */
++			qcom,wf-brake-pattern = /bits/ 8 <0x0 0x0 0x0>;
++			qcom,wf-pattern-data =  <0x01f 0x00 0x00>,
++						<0x03f 0x00 0x00>,
++						<0x05f 0x00 0x00>,
++						<0x07f 0x00 0x00>,
++						<0x17f 0x00 0x00>,
++						<0x15f 0x00 0x00>,
++						<0x13f 0x00 0x00>,
++						<0x11f 0x00 0x00>;
++			qcom,wf-pattern-period-us = <5880>;
++			qcom,wf-vmax-mv = <3200>;
++		};
++
++		effect_2 {
++			qcom,effect-id = <0x02>;
++			/* qcom,wf-auto-res-disable; */
++			qcom,wf-brake-pattern = /bits/ 8 <0x0 0x0 0x0>;
++			qcom,wf-pattern-data =  <0x01f 0x00 0x00>,
++						<0x03f 0x00 0x00>,
++						<0x05f 0x00 0x00>,
++						<0x07f 0x00 0x00>,
++						<0x17f 0x00 0x00>,
++						<0x15f 0x00 0x00>,
++						<0x13f 0x00 0x00>,
++						<0x11f 0x00 0x00>;
++			qcom,wf-pattern-period-us = <5880>;
++			qcom,wf-vmax-mv = <3200>;
++		};
++
++		effect_3 {
++			qcom,effect-id = <0x03>;
++			/* qcom,wf-auto-res-disable; */
++			qcom,wf-brake-pattern = /bits/ 8 <0x0 0x0 0x0>;
++			qcom,wf-pattern-data =  <0x01f 0x00 0x00>,
++						<0x03f 0x00 0x00>,
++						<0x05f 0x00 0x00>,
++						<0x07f 0x00 0x00>,
++						<0x17f 0x00 0x00>,
++						<0x15f 0x00 0x00>,
++						<0x13f 0x00 0x00>,
++						<0x11f 0x00 0x00>;
++			qcom,wf-pattern-period-us = <5880>;
++			qcom,wf-vmax-mv = <3200>;
++		};
++
++		effect_4 {
++			qcom,effect-id = <0x04>;
++			/* qcom,wf-auto-res-disable; */
++			qcom,wf-brake-pattern = /bits/ 8 <0x0 0x0 0x0>;
++			qcom,wf-pattern-data =  <0x01f 0x00 0x00>,
++						<0x03f 0x00 0x00>,
++						<0x05f 0x00 0x00>,
++						<0x07f 0x00 0x00>,
++						<0x17f 0x00 0x00>,
++						<0x15f 0x00 0x00>,
++						<0x13f 0x00 0x00>,
++						<0x11f 0x00 0x00>;
++			qcom,wf-pattern-period-us = <5880>;
++			qcom,wf-vmax-mv = <3200>;
++		};
++
++		effect_5 {
++			qcom,effect-id = <0x05>;
++			/* qcom,wf-auto-res-disable; */
++			qcom,wf-brake-pattern = /bits/ 8 <0x0 0x0 0x0>;
++			qcom,wf-pattern-data =  <0x11f 0x00 0x00>,
++						<0x13f 0x00 0x00>,
++						<0x15f 0x00 0x00>,
++						<0x17f 0x00 0x00>,
++						<0x17f 0x00 0x00>,
++						<0x15f 0x00 0x00>,
++						<0x13f 0x00 0x00>,
++						<0x11f 0x00 0x00>;
++			qcom,wf-pattern-period-us = <5880>;
++			qcom,wf-vmax-mv = <5000>;
++		};
++
++		primitive_0 {
++			qcom,primitive-id = <0x00>;
++			qcom,wf-auto-res-disable;
++			qcom,wf-brake-pattern = /bits/ 8 <0x0 0x0 0x0>;
++			qcom,wf-pattern-data = <0x00 0x00 0x00 0x00 0x00 0x00>;
++			qcom,wf-pattern-period-us = <5880>;
++			qcom,wf-vmax-mv = <2400>;
++		};
++
++		primitive_1 {
++			qcom,primitive-id = <0x01>;
++			qcom,wf-auto-res-disable;
++			qcom,wf-brake-pattern = /bits/ 8 <0x0 0x0 0x0>;
++			qcom,wf-pattern-data = <0xff 0x00 0x00 0x7f 0x00 0x00>;
++			qcom,wf-pattern-period-us = <5880>;
++			qcom,wf-vmax-mv = <2400>;
++		};
++
++		primitive_2 {
++			qcom,primitive-id = <0x02>;
++			qcom,wf-auto-res-disable;
++			qcom,wf-brake-pattern = /bits/ 8 <0x0 0x0 0x0>;
++			qcom,wf-pattern-data = <0xff 0x00 0x00 0x7f 0x00 0x00>;
++			qcom,wf-pattern-period-us = <5880>;
++			qcom,wf-vmax-mv = <2400>;
++		};
++
++		primitive_3 {
++			qcom,primitive-id = <0x03>;
++			qcom,wf-auto-res-disable;
++			qcom,wf-brake-pattern = /bits/ 8 <0x0 0x0 0x0>;
++			qcom,wf-pattern-data = <0xff 0x00 0x00 0x7f 0x00 0x00>;
++			qcom,wf-pattern-period-us = <5880>;
++			qcom,wf-vmax-mv = <2400>;
++		};
++
++		primitive_4 {
++			qcom,primitive-id = <0x04>;
++			qcom,wf-auto-res-disable;
++			qcom,wf-brake-pattern = /bits/ 8 <0x0 0x0 0x0>;
++			qcom,wf-pattern-data = <0xff 0x00 0x00 0x7f 0x00 0x00>;
++			qcom,wf-pattern-period-us = <5880>;
++			qcom,wf-vmax-mv = <2400>;
++		};
++
++		primitive_5 {
++			qcom,primitive-id = <0x05>;
++			qcom,wf-auto-res-disable;
++			qcom,wf-brake-pattern = /bits/ 8 <0x0 0x0 0x0>;
++			qcom,wf-pattern-data = <0xff 0x00 0x00 0x7f 0x00 0x00>;
++			qcom,wf-pattern-period-us = <5880>;
++			qcom,wf-vmax-mv = <2400>;
++		};
++
++		primitive_6 {
++			qcom,primitive-id = <0x06>;
++			qcom,wf-auto-res-disable;
++			qcom,wf-brake-pattern = /bits/ 8 <0x0 0x0 0x0>;
++			qcom,wf-pattern-data = <0xff 0x00 0x00 0x7f 0x00 0x00>;
++			qcom,wf-pattern-period-us = <5880>;
++			qcom,wf-vmax-mv = <2400>;
++		};
++
++		primitive_7 {
++			qcom,primitive-id = <0x07>;
++			qcom,wf-auto-res-disable;
++			qcom,wf-brake-pattern = /bits/ 8 <0x0 0x0 0x0>;
++			qcom,wf-pattern-data = <0xff 0x00 0x00 0x7f 0x00 0x00>;
++			qcom,wf-pattern-period-us = <5880>;
++			qcom,wf-vmax-mv = <2400>;
++		};
++
++		primitive_8 {
++			qcom,primitive-id = <0x08>;
++			qcom,wf-auto-res-disable;
++			qcom,wf-brake-pattern = /bits/ 8 <0x0 0x0 0x0>;
++			qcom,wf-pattern-data = <0xff 0x00 0x00 0x7f 0x00 0x00>;
++			qcom,wf-pattern-period-us = <5880>;
++			qcom,wf-vmax-mv = <2400>;
++		};
++	};
++};
++
+ &pm8550b_eusb2_repeater {
+ 	qcom,tune-usb2-disc-thres = /bits/ 8 <0x6>;
+ 	qcom,tune-usb2-amplitude = /bits/ 8 <0xb>;
+@@ -1415,6 +1252,14 @@ &pm8550b_eusb2_repeater {
+ 	vdd3-supply = <&vreg_l5b_3p1>;
+ };
+ 
++/* batocera - haptics config storage */
++&pmk8550 {
++	pmk8550_sdam_9d00: nvram@9d00 {
++		compatible = "qcom,spmi-sdam";
++		reg = <0x9d00>;
++	};
++};
++
+ &pmk8550_gpios {
+ 	pmk8550_sleep_clk: sleep-clk-state {
+ 		pins = "gpio3";
+@@ -1497,6 +1342,9 @@ &sdhc_2 {
+ 	no-sdio;
+ 	no-mmc;
+ 
++	/* batocera - board DLL tuning */
++	qcom,dll-config = <0x0007442c>;
++
+ 	status = "okay";
+ };
+ 
+@@ -1768,6 +1616,26 @@ bluetooth {
+ 	};
+ };
+ 
++/* batocera - internal gamepad MCU */
++&uart15 {
++	status = "okay";
++
++	gamepad: gamepad {
++		compatible = "gamepad,rsinput";
++
++		gamepad-name = "AYN Odin2 Gamepad";
++		gamepad-bus = <0x0003>;
++		gamepad-vid = <0x2020>;
++		gamepad-pid = <0x3001>;
++		gamepad-rev = <0x0001>;
++
++		vdd-supply = <&vreg_bob2>;
++		enable-gpios = <&tlmm 12 GPIO_ACTIVE_HIGH>;
++		pinctrl-0 = <&mcu_en_active>;
++		pinctrl-names = "default";
++	};
++};
++
+ &ufs_mem_hc {
+ 	reset-gpios = <&tlmm 210 GPIO_ACTIVE_LOW>;
+ 	vcc-supply = <&vreg_l17b_2p5>;

@@ -1,0 +1,42 @@
+From d9f5592aa3feaf2aac574364706faa40721019be Mon Sep 17 00:00:00 2001
+From: Aaron Kling <webgeek1234@gmail.com>
+Date: Sun, 22 Nov 2026 15:46:16 -0600
+Subject: arm64: dts: qcom: qcs8550-retroidpocket-nova: Remove pwm backlight
+
+This device does not use a pwm backlight, it has a backlight controlled
+by dcs commands via the panel.
+
+Signed-off-by: Aaron Kling <webgeek1234@gmail.com>
+Fixes: d4b2991e1d19 ("arm64: dts: qcom: qcs8550: Add Retroid Pocket Nova")
+Link: https://patch.msgid.link/20261122-rp-qcs8550-display-v1-1-d513d9819a34@gmail.com
+Signed-off-by: Bjorn Andersson <andersson@kernel.org>
+---
+ arch/arm64/boot/dts/qcom/qcs8550-retroidpocket-nova.dts | 12 ------------
+ 1 file changed, 12 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/qcs8550-retroidpocket-nova.dts b/arch/arm64/boot/dts/qcom/qcs8550-retroidpocket-nova.dts
+index 0a0546977a026..ef1356f4c34ce 100644
+--- a/arch/arm64/boot/dts/qcom/qcs8550-retroidpocket-nova.dts
++++ b/arch/arm64/boot/dts/qcom/qcs8550-retroidpocket-nova.dts
+@@ -10,18 +10,6 @@
+ 	model = "Retroid Pocket Nova";
+ 	compatible = "retroidpocket,nova", "qcom,qcs8550", "qcom,sm8550";
+ 
+-	backlight: backlight {
+-		compatible = "pwm-backlight";
+-		pwms = <&pmk8550_pwm 0 860000>;
+-		brightness-levels = <1023 0>;
+-		num-interpolated-steps = <1023>;
+-		default-brightness-level = <600>;
+-		power-supply = <&vph_pwr>;
+-		enable-gpios = <&pmk8550_gpios 5 GPIO_ACTIVE_HIGH>;
+-		pinctrl-0 = <&pwm_backlight_default>;
+-		pinctrl-names = "default";
+-	};
+-
+ 	vdd_disp_1v8: regulator-vdd-disp-1v8 {
+ 		compatible = "regulator-fixed";
+ 		regulator-name = "vdd_disp_1v8";
+-- 
+cgit 1.3.1-korg
+

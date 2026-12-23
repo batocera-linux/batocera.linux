@@ -5,11 +5,11 @@
 
 /dts-v1/;
 
-#include "qcs8550-ayn-common.dtsi"
+#include "qcs8550-ayntec-common.dtsi"
 
 / {
 	model = "AYN Odin 2";
-	compatible = "ayn,odin2", "qcom,qcs8550", "qcom,sm8550";
+	compatible = "ayntec,odin2", "qcom,qcs8550", "qcom,sm8550";
 	qcom,msm-id = <603 0x20000>;
 	qcom,board-id = <0x1001f 0>;
 
@@ -308,17 +308,17 @@
 };
 
 &remoteproc_adsp {
-	firmware-name = "qcom/sm8550/ayn/odin2/adsp.mbn",
-			"qcom/sm8550/ayn/odin2/adsp_dtb.mbn";
+	firmware-name = "qcom/sm8550/ayntec/odin2/adsp.mbn",
+			"qcom/sm8550/ayntec/odin2/adsp_dtb.mbn";
 	status = "okay";
 };
 
 &spk_amp_l {
-	firmware-name = "qcom/sm8550/ayn/odin2/aw883xx_acf.bin";
+	firmware-name = "qcom/sm8550/ayntec/odin2/aw883xx_acf.bin";
 };
 
 &spk_amp_r {
-	firmware-name = "qcom/sm8550/ayn/odin2/aw883xx_acf.bin";
+	firmware-name = "qcom/sm8550/ayntec/odin2/aw883xx_acf.bin";
 };
 
 &tlmm {
