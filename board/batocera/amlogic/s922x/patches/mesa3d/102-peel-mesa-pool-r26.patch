@@ -1,0 +1,71 @@
+Peel-3DS mesa-pool-r26
+From https://github.com/ievy3/Peel-3DS/blob/0dc0967/test-device/r26/mesa-pool-r26.patch
+MIT, as the files it changes.
+
+--- a/src/gallium/drivers/panfrost/pan_mempool.c
++++ b/src/gallium/drivers/panfrost/pan_mempool.c
+@@ -4,9 +4,12 @@
+  * SPDX-License-Identifier: MIT
+  */
+ 
++#include <stdlib.h>
+ #include <unistd.h>
+ #include <sys/mman.h>
+ 
++#include "util/u_atomic.h"
++
+ #include "pan_context.h"
+ #include "pan_device.h"
+ #include "pan_mempool.h"
+@@ -26,6 +29,36 @@
+  * packed with conservative lifetime handling.
+  */
+ 
++/* Every BO of a batch costs kernel calls of its own (a wait and two madvise per
++ * trip through the BO cache) and a lookup, a lock and a fence in each submit
++ * the batch makes. A batch with many draws fills dozens of 64 KiB slabs, so
++ * each further slab of an owned pool is twice as big as the one before, up to
++ * PAN_POOL_GROW_KB (default 512; 64 or less: all slabs alike, as upstream).
++ * What stays unused is less than what the batch has used. Unowned pools keep
++ * their size: their BOs live as long as the longest-lived thing in them.
++ */
++static size_t
++panfrost_pool_next_slab(const struct panfrost_pool *pool)
++{
++   static int cached = -1;
++   int max_kb = p_atomic_read(&cached);
++   if (max_kb < 0) {
++      const char *e = getenv("PAN_POOL_GROW_KB");
++      max_kb = CLAMP(e ? atoi(e) : 512, 0, 4096);
++      p_atomic_set(&cached, max_kb);
++   }
++
++   size_t slab = pool->base.slab_size;
++   if (!pool->owned)
++      return slab;
++
++   for (unsigned n = panfrost_pool_num_bos((struct panfrost_pool *)pool);
++        n > 0 && slab * 2 <= (size_t)max_kb * 1024; n--)
++      slab *= 2;
++
++   return slab;
++}
++
+ static struct panfrost_bo *
+ panfrost_pool_alloc_backing(struct panfrost_pool *pool, size_t bo_sz)
+ {
+@@ -153,9 +186,12 @@
+ #endif
+ 
+    /* If we don't fit, allocate a new backing */
+-   if (unlikely(bo == NULL || (offset + sz) >= pool->base.slab_size)) {
++   size_t room = !bo           ? 0
++                 : pool->owned ? panfrost_bo_size(bo)
++                               : pool->base.slab_size;
++   if (unlikely(bo == NULL || (offset + sz) >= room)) {
+       bo = panfrost_pool_alloc_backing(
+-         pool, ALIGN_POT(MAX2(pool->base.slab_size, sz), 4096));
++         pool, ALIGN_POT(MAX2(panfrost_pool_next_slab(pool), sz), 4096));
+       if (!bo)
+          return (struct pan_ptr){0};
+ 

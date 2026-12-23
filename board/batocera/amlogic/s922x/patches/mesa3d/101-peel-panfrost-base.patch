@@ -1,0 +1,2897 @@
+Peel-3DS Panfrost/glthread changes: Mesa tree of the v0.1.4 source asset
+(PeeledOS v8.6 patches + r24u) against stock Mesa 26.3.1.
+From https://github.com/ievy3/Peel-3DS/releases/download/v0.1.4/Peel-3DS-v0.1.4-source.tar.gz
+MIT, as the files it changes.
+
+--- a/src/compiler/glsl/gl_nir_linker.c
++++ b/src/compiler/glsl/gl_nir_linker.c
+@@ -26,6 +26,10 @@
+ #include "nir_xfb_info.h"
+ #include "gl_nir.h"
+ #include "gl_nir_linker.h"
++#include "glsl_to_nir.h"
++#include "util/os_time.h"
++#include "util/simple_mtx.h"
++#include "c11/threads.h"
+ #include "gl_nir_link_varyings.h"
+ #include "linker_util.h"
+ #include "string_to_uint_map.h"
+@@ -205,6 +209,226 @@
+    nir_validate_shader(shader, "after function inlining and return lowering");
+ }
+ 
++/* rgds-plus: whether the calls reachable from `impl` end */
++static bool
++calls_end(nir_function_impl *impl, struct set *done, unsigned depth)
++{
++   if (_mesa_set_search(done, impl))
++      return true;
++   if (depth > 128)
++      return false;
++   nir_foreach_block(block, impl) {
++      nir_foreach_instr(instr, block) {
++         if (instr->type == nir_instr_type_call &&
++             !calls_end(nir_instr_as_call(instr)->callee->impl, done, depth + 1))
++            return false;
++      }
++   }
++   _mesa_set_add(done, impl);
++   return true;
++}
++
++/* rgds-plus: A vertex shader is often linked with one fragment shader after
++ * another. What linking does to it before it meets the other stage is the
++ * same every time, and most of the work for a shader of many functions and
++ * global variables. Done here once, on the shader object: functions inlined,
++ * variables turned into SSA values, optimized. The linker goes over it again,
++ * and finds little left to do.
++ *
++ * Only for a shader that is whole: one that calls a function defined in
++ * another shader object is left as it is.
++ */
++static void
++tidy_compiled_shader(const struct pipe_screen *screen, nir_shader *nir)
++{
++   nir_function_impl *main_func = nir_shader_get_entrypoint(nir);
++   if (!main_func)
++      return;
++
++   /* Every call gets the one function of that name with a body */
++   nir_foreach_function_impl(impl, nir) {
++      nir_foreach_block(block, impl) {
++         nir_foreach_instr(instr, block) {
++            if (instr->type != nir_instr_type_call)
++               continue;
++            nir_call_instr *call = nir_instr_as_call(instr);
++            if (call->callee->impl)
++               continue;
++            nir_function *found = NULL;
++            unsigned count = 0;
++            nir_foreach_function(func, nir) {
++               if (func->impl && strcmp(func->name, call->callee->name) == 0) {
++                  found = func;
++                  count++;
++               }
++            }
++            if (count != 1 || found->num_params != call->callee->num_params)
++               return;
++            call->callee = found;
++         }
++      }
++   }
++   struct set *done = _mesa_pointer_set_create(NULL);
++   bool ends = true;
++   nir_foreach_function_impl(impl, nir) {
++      ends = ends && calls_end(impl, done, 0);
++   }
++   _mesa_set_destroy(done, NULL);
++   if (!ends)
++      return;
++
++   /* As link_intrastage_shaders */
++   nir_builder b = nir_builder_create(main_func);
++   nir_foreach_function_impl(impl, nir) {
++      if (strncmp(impl->function->name, "gl_mesa_tmp", 11) == 0) {
++         nir_call_instr *call = nir_call_instr_create(nir, impl->function);
++         b.cursor = nir_before_block(nir_start_block(main_func));
++         nir_builder_instr_insert(&b, &call->instr);
++      }
++   }
++   gl_nir_inline_functions(&screen->caps, nir);
++
++   /* As preprocess_shader */
++   const nir_variable_mode temps = nir_var_function_temp | nir_var_shader_temp;
++   NIR_PASS(_, nir, nir_split_var_copies);
++   NIR_PASS(_, nir, nir_lower_global_vars_to_local);
++   NIR_PASS(_, nir, nir_lower_var_copies);
++   NIR_PASS(_, nir, nir_remove_dead_variables, temps, NULL);
++   if (nir->options->lower_to_scalar) {
++      NIR_PASS(_, nir, nir_opt_copy_prop_vars);
++      NIR_PASS(_, nir, nir_lower_alu_to_scalar,
++               nir->options->lower_to_scalar_filter, NULL);
++   }
++   NIR_PASS(_, nir, nir_opt_constant_folding);
++   gl_nir_opts(nir);
++   NIR_PASS(_, nir, nir_remove_dead_variables, temps, NULL);
++   nir_sweep(nir);
++}
++
++/* Tidied vertex shaders by source, for every context of the process: the
++ * threads that make programs each have a context of their own. A shader being
++ * tidied by another thread is waited for. The least recently used goes.
++ */
++#define TIDIED_MAX 48
++static struct {
++   uint8_t source[BLAKE3_OUT_LEN];
++   const nir_shader_compiler_options *options;
++   nir_shader *nir;
++   uint64_t used;
++   enum { TIDIED_FREE, TIDIED_MAKING, TIDIED_THERE } state;
++} tidied[TIDIED_MAX];
++static uint64_t tidied_clock;
++static simple_mtx_t tidied_lock = SIMPLE_MTX_INITIALIZER;
++static once_flag tidied_once = ONCE_FLAG_INIT;
++static bool tidied_enabled;
++
++static void
++tidied_init(void)
++{
++   const char *value = getenv("PEEL_GLSL_TIDY_VS");
++   tidied_enabled = value != NULL && value[0] == '1';
++   /* The kept shaders point to types, which go with their last user */
++   if (tidied_enabled)
++      glsl_type_singleton_init_or_ref();
++}
++
++/* The branches of a shader that says so (by a uniform called peel_general) go
++ * one way for a whole draw. Skipping what is not needed is worth far more
++ * there than the branch costs.
++ */
++static void
++keep_branches(nir_shader *nir)
++{
++   nir_foreach_uniform_variable(var, nir) {
++      if (!var->name || strcmp(var->name, "peel_general") != 0)
++         continue;
++      nir_foreach_function_impl(impl, nir) {
++         nir_foreach_block(block, impl) {
++            nir_if *nif = nir_block_get_following_if(block);
++            if (nif)
++               nif->control = nir_selection_control_dont_flatten;
++         }
++      }
++      return;
++   }
++}
++
++/* Only the state and the key of an entry being made are touched by others */
++nir_shader *
++gl_nir_from_vertex_ir(const struct pipe_screen *screen, struct gl_shader *shader,
++                      const uint8_t *source_blake3)
++{
++   const nir_shader_compiler_options *options = screen->nir_options[shader->Stage];
++
++   call_once(&tidied_once, tidied_init);
++   if (shader->Stage != MESA_SHADER_VERTEX) {
++      nir_shader *other = glsl_to_nir(shader, options, source_blake3);
++      if (other && shader->Stage == MESA_SHADER_FRAGMENT)
++         keep_branches(other);
++      return other;
++   }
++   if (!tidied_enabled)
++      return glsl_to_nir(shader, options, source_blake3);
++
++   int slot;
++   for (;;) {
++      bool making = false;
++      slot = -1;
++      simple_mtx_lock(&tidied_lock);
++      for (unsigned i = 0; i < TIDIED_MAX; i++) {
++         if (tidied[i].state == TIDIED_FREE || tidied[i].options != options ||
++             memcmp(tidied[i].source, source_blake3, BLAKE3_OUT_LEN) != 0)
++            continue;
++         if (tidied[i].state == TIDIED_MAKING) {
++            making = true;
++            break;
++         }
++         tidied[i].used = ++tidied_clock;
++         nir_shader *nir = nir_shader_clone(NULL, tidied[i].nir);
++         simple_mtx_unlock(&tidied_lock);
++         ralloc_free(shader->ir);
++         shader->ir = NULL;
++         return nir;
++      }
++      if (!making) {
++         for (unsigned i = 0; i < TIDIED_MAX; i++) {
++            if (tidied[i].state == TIDIED_MAKING)
++               continue;
++            if (tidied[i].state == TIDIED_FREE) {
++               slot = i;
++               break;
++            }
++            if (slot < 0 || tidied[i].used < tidied[slot].used)
++               slot = i;
++         }
++         if (slot >= 0) {
++            ralloc_free(tidied[slot].nir);
++            tidied[slot].nir = NULL;
++            tidied[slot].state = TIDIED_MAKING;
++            tidied[slot].options = options;
++            memcpy(tidied[slot].source, source_blake3, BLAKE3_OUT_LEN);
++         }
++      }
++      simple_mtx_unlock(&tidied_lock);
++      if (!making)
++         break;
++      os_time_sleep(2000);
++   }
++
++   nir_shader *nir = glsl_to_nir(shader, options, source_blake3);
++   tidy_compiled_shader(screen, nir);
++   if (slot >= 0) {
++      nir_shader *kept = nir_shader_clone(NULL, nir);
++      simple_mtx_lock(&tidied_lock);
++      tidied[slot].nir = kept;
++      tidied[slot].used = ++tidied_clock;
++      tidied[slot].state = TIDIED_THERE;
++      simple_mtx_unlock(&tidied_lock);
++   }
++   return nir;
++}
++
++
+ static void
+ array_length_to_const(nir_shader *shader)
+ {
+--- a/src/compiler/glsl/gl_nir_linker.h
++++ b/src/compiler/glsl/gl_nir_linker.h
+@@ -60,6 +60,9 @@
+ 
+ void gl_nir_opts(nir_shader *nir);
+ 
++/* rgds-plus */
++nir_shader *gl_nir_from_vertex_ir(const struct pipe_screen *screen, struct gl_shader *shader, const uint8_t *source_blake3);
++
+ void gl_nir_detect_recursion_linked(struct gl_shader_program *prog,
+                                     nir_shader *shader);
+ 
+--- a/src/compiler/glsl/glsl_parser_extras.cpp
++++ b/src/compiler/glsl/glsl_parser_extras.cpp
+@@ -40,6 +40,7 @@
+ #include "glsl_parser_extras.h"
+ #include "glsl_parser.h"
+ #include "glsl_to_nir.h"
++#include "gl_nir_linker.h"
+ #include "ir_optimization.h"
+ #include "builtin_functions.h"
+ #include "pipe/p_screen.h"
+@@ -2558,8 +2559,7 @@
+    if (shader->CompileStatus == COMPILE_SUCCESS) {
+       memcpy(shader->compiled_source_blake3, source_blake3, BLAKE3_OUT_LEN);
+ 
+-      shader->nir = glsl_to_nir(shader, ctx->screen->nir_options[shader->Stage],
+-                                source_blake3);
++      shader->nir = gl_nir_from_vertex_ir(ctx->screen, shader, source_blake3);
+    }
+ 
+    delete state->symbols;
+--- a/src/gallium/drivers/panfrost/pan_bo.c
++++ b/src/gallium/drivers/panfrost/pan_bo.c
+@@ -7,6 +7,7 @@
+ #include <fcntl.h>
+ #include <pthread.h>
+ #include <stdio.h>
++#include <stdlib.h>
+ #include <xf86drm.h>
+ 
+ #include "pan_bo.h"
+@@ -35,6 +36,115 @@
+  * around the linked list.
+  */
+ 
++/* PeeledOS (perf/mesa-cpu/INVESTIGATE.md): two opt-in BO cache CPU savings.
++ *
++ * PAN_BO_KEEP_MAP=1: a BO that goes back into the BO cache keeps its CPU
++ * mapping. Reusing it then needs no DRM_IOCTL_PANFROST_MMAP_BO, no mmap() and
++ * no page faults on the first CPU writes, and putting it back needs no
++ * munmap(). The mapping is dropped when the BO is really freed (stale-BO
++ * eviction, evict-all, a BO the kernel purged, or a BO that cannot be cached).
++ *
++ * Memory bound: a live user mapping holds a pages_use_count reference on the
++ * shmem object, so if the kernel shrinker purges a cached BO that is still
++ * mapped (drm_gem_shmem_purge_locked() zaps the PTEs and marks it purged),
++ * the pages are only really released once we munmap. To keep the amount of
++ * cache memory the shrinker cannot give back small on a ~1 GB device, only
++ * PAN_BO_KEEP_MAP_MB (default 16) MiB of cached BOs keep their mapping, and a
++ * single BO larger than a quarter of that is always unmapped. Purged BOs are
++ * detected on reuse (pan_kmod_bo_make_unevictable() fails) and freed, and
++ * stale-BO eviction frees everything older than ~2 s anyway.
++ *
++ * PAN_BO_CACHE_NO_LABEL=1: no kernel BO label ioctl when a BO goes into the
++ * cache or comes out of it. Kernel labels are only visible in debugfs. Fresh
++ * allocations are still labelled, and the userspace label is always kept.
++ *
++ * Both are off unless set, and both are forced off while a PAN_MESA_DEBUG
++ * mode that traces, dumps or guards BOs is active.
++ */
++static int
++pan_bo_env_flag(const char *name, int *cached)
++{
++   int v = p_atomic_read(cached);
++   if (v < 0) {
++      const char *e = getenv(name);
++      v = (e && atoi(e) > 0) ? 1 : 0;
++      p_atomic_set(cached, v);
++   }
++   return v;
++}
++
++#ifdef PAN_DBG_OVERFLOW
++#define PAN_BO_DEBUG_MODES                                                     \
++   (PAN_DBG_TRACE | PAN_DBG_SYNC | PAN_DBG_DUMP | PAN_DBG_OVERFLOW)
++#else
++#define PAN_BO_DEBUG_MODES (PAN_DBG_TRACE | PAN_DBG_SYNC | PAN_DBG_DUMP)
++#endif
++
++static bool
++pan_bo_keep_map(const struct panfrost_device *dev)
++{
++   static int keep_map = -1;
++   return pan_bo_env_flag("PAN_BO_KEEP_MAP", &keep_map) &&
++          !(dev->debug & PAN_BO_DEBUG_MODES);
++}
++
++static bool
++pan_bo_relabel_on_reuse(const struct panfrost_device *dev)
++{
++   static int no_label = -1;
++   return !pan_bo_env_flag("PAN_BO_CACHE_NO_LABEL", &no_label) ||
++          (dev->debug & PAN_BO_DEBUG_MODES);
++}
++
++static void panfrost_bo_munmap(struct panfrost_bo *bo);
++
++static size_t
++pan_bo_keep_map_cap(void)
++{
++   static int cap_mb = -1;
++   int v = p_atomic_read(&cap_mb);
++   if (v < 0) {
++      const char *e = getenv("PAN_BO_KEEP_MAP_MB");
++      v = e ? atoi(e) : 16;
++      v = CLAMP(v, 0, 256);
++      p_atomic_set(&cap_mb, v);
++   }
++   return (size_t)v << 20;
++}
++
++/* Called with bo_cache.lock held when a BO goes into the cache. Without
++ * PAN_BO_KEEP_MAP the BO was already unmapped by panfrost_bo_unreference(). */
++static void
++pan_bo_cache_keep_or_unmap(struct panfrost_bo *bo)
++{
++   struct panfrost_device *dev = bo->dev;
++
++   if (!bo->ptr.cpu)
++      return;
++
++   size_t size = panfrost_bo_size(bo);
++   size_t cap = pan_bo_keep_map_cap();
++
++   if (pan_bo_keep_map(dev) && size <= cap / 4 &&
++       dev->bo_cache.kept_map_bytes + size <= cap) {
++      dev->bo_cache.kept_map_bytes += size;
++   } else {
++      panfrost_bo_munmap(bo);
++   }
++}
++
++/* Called with bo_cache.lock held when a BO leaves the cache (reused or
++ * freed). Every cached BO that is still mapped was counted on the way in. */
++static void
++pan_bo_cache_unkeep(struct panfrost_bo *bo)
++{
++   if (bo->ptr.cpu) {
++      size_t size = panfrost_bo_size(bo);
++      assert(bo->dev->bo_cache.kept_map_bytes >= size);
++      bo->dev->bo_cache.kept_map_bytes -= size;
++   }
++}
++
+ static uint32_t
+ to_kmod_bo_flags(uint32_t flags)
+ {
+@@ -129,6 +239,12 @@
+    struct pan_kmod_vm *vm = bo->dev->kmod.vm;
+    uint64_t gpu_va = bo->ptr.gpu;
+ 
++   /* With PAN_BO_KEEP_MAP a cached BO may still be CPU-mapped. Without it
++    * ptr.cpu is already NULL here and this does nothing. Must run before
++    * reset_bo_slot(), which clears ptr.
++    */
++   panfrost_bo_munmap(bo);
++
+    /* reset_bo_slot() will undo the poisoning done in simple_mtx_destroy(), but
+     * we need it for the valgrind annotation.
+     */
+@@ -203,6 +319,7 @@
+       /* This one works, splice it out of the cache */
+       list_del(&entry->bucket_link);
+       list_del(&entry->lru_link);
++      pan_bo_cache_unkeep(entry);
+ 
+       if (!pan_kmod_bo_make_unevictable(entry->kmod_bo)) {
+          panfrost_bo_free(entry);
+@@ -210,6 +327,7 @@
+       }
+       /* Let's go! */
+       bo = entry;
++      bo->frag_written = 0; /* every fence was waited for above */
+       break;
+    }
+    pthread_mutex_unlock(&dev->bo_cache.lock);
+@@ -238,6 +356,7 @@
+ 
+       list_del(&entry->bucket_link);
+       list_del(&entry->lru_link);
++      pan_bo_cache_unkeep(entry);
+       panfrost_bo_free(entry);
+    }
+ }
+@@ -274,8 +393,15 @@
+     */
+    panfrost_bo_cache_evict_stale_bos(dev);
+ 
++   /* PAN_BO_KEEP_MAP: keep the CPU mapping if the budget allows, otherwise
++    * drop it now. Done after stale eviction so freed budget is reusable. */
++   pan_bo_cache_keep_or_unmap(bo);
++
+    /* Update the label to help debug BO cache memory usage issues */
+-   panfrost_bo_set_label(bo, "Unused (BO cache)");
++   if (pan_bo_relabel_on_reuse(dev))
++      panfrost_bo_set_label(bo, "Unused (BO cache)");
++   else
++      panfrost_bo_replace_label(bo, "Unused (BO cache)", false);
+ 
+    /* Must be last */
+    pthread_mutex_unlock(&dev->bo_cache.lock);
+@@ -298,6 +424,7 @@
+       list_for_each_entry_safe(struct panfrost_bo, entry, bucket, bucket_link) {
+          list_del(&entry->bucket_link);
+          list_del(&entry->lru_link);
++         pan_bo_cache_unkeep(entry);
+          panfrost_bo_free(entry);
+       }
+    }
+@@ -309,6 +436,28 @@
+ {
+    PAN_TRACE_FUNC(PAN_TRACE_GL_BO);
+ 
++   if (bo->dev && bo->dev->glthread_safe) {
++      /* PAN_GLTHREAD_SAFE: the application thread (glthread upload buffers)
++       * and the gl thread may lazily map the same BO at the same time.
++       * Publish the mapping with a compare-and-swap; the loser drops its own
++       * mapping and uses the winner's. munmap only happens at refcnt 0, when
++       * no thread can be mapping the BO.
++       */
++      if (p_atomic_read(&bo->ptr.cpu))
++         return 0;
++
++      void *cpu =
++         pan_kmod_bo_mmap(bo->kmod_bo, PROT_READ | PROT_WRITE, MAP_SHARED, NULL);
++      if (cpu == MAP_FAILED)
++         return p_atomic_read(&bo->ptr.cpu) ? 0 : -1;
++
++      void *old = p_atomic_cmpxchg_ptr(&bo->ptr.cpu, NULL, cpu);
++      if (old != NULL)
++         os_munmap(cpu, panfrost_bo_size(bo));
++
++      return 0;
++   }
++
+    if (bo->ptr.cpu)
+       return 0;
+ 
+@@ -347,6 +496,7 @@
+                    size, label);
+ 
+    struct panfrost_bo *bo;
++   bool from_cache = true;
+ 
+    if (dev->debug & PAN_DBG_DUMP) {
+       /* Make sure to CPU-map all BOs except growable ones, so that
+@@ -372,8 +522,10 @@
+     * to make space for the new allocation.
+     */
+    bo = panfrost_bo_cache_fetch(dev, size, flags, label, true);
+-   if (!bo)
++   if (!bo) {
+       bo = panfrost_bo_alloc(dev, size, flags, label);
++      from_cache = false;
++   }
+    if (!bo)
+       bo = panfrost_bo_cache_fetch(dev, size, flags, label, false);
+    if (!bo) {
+@@ -406,7 +558,10 @@
+                                panfrost_bo_size(bo), NULL);
+    }
+ 
+-   panfrost_bo_set_label(bo, label);
++   /* A BO taken from the cache already had a kernel label; skip the ioctl
++    * when PAN_BO_CACHE_NO_LABEL is set. */
++   panfrost_bo_replace_label(bo, label,
++                             !from_cache || pan_bo_relabel_on_reuse(dev));
+    bo->seqno++;
+ 
+    return bo;
+@@ -444,8 +599,11 @@
+     * the slot has been returned already.
+     */
+    if (bo->dev && p_atomic_read(&bo->refcnt) == 0) {
+-      /* When the reference count goes to zero, we need to cleanup */
+-      panfrost_bo_munmap(bo);
++      /* When the reference count goes to zero, we need to cleanup. With
++       * PAN_BO_KEEP_MAP, panfrost_bo_cache_put() decides whether the
++       * mapping stays (within budget) and panfrost_bo_free() drops it. */
++      if (!pan_bo_keep_map(dev))
++         panfrost_bo_munmap(bo);
+ 
+       if (dev->debug & (PAN_DBG_TRACE | PAN_DBG_SYNC))
+          pandecode_inject_free(dev->decode_ctx, bo->ptr.gpu,
+--- a/src/gallium/drivers/panfrost/pan_bo.h
++++ b/src/gallium/drivers/panfrost/pan_bo.h
+@@ -79,6 +79,11 @@
+ 
+    /* Lock used to protect concurrent access to flags and label. */
+    simple_mtx_t lock;
++
++   /* PAN_JM_OVERLAP: a fragment job has written this BO since it was last
++    * known idle. Sticky for as long as the BO stays in use.
++    */
++   uint8_t frag_written;
+ };
+ 
+ static inline size_t
+--- a/src/gallium/drivers/panfrost/pan_cmdstream.c
++++ b/src/gallium/drivers/panfrost/pan_cmdstream.c
+@@ -3172,6 +3172,13 @@
+    unsigned dirty_3d = ctx->dirty;
+    unsigned dirty = ctx->dirty_shader[st];
+ 
++   /* PAN_JM_OVERLAP: what the fragment stage binds here is not read by the
++    * vertex/tiler chain (the vertex stage adds its own uses separately).
++    */
++   bool saved_scope = batch->frag_only_scope;
++   if (frag)
++      batch->frag_only_scope = true;
++
+    if (ss->info.has_shader_clk_instr)
+       batch->need_job_req_cycle_count = true;
+ 
+@@ -3238,6 +3245,8 @@
+          panfrost_emit_image_texbuf_attribs(batch, &batch->attrib_bufs[st], st);
+    }
+ #endif
++
++   batch->frag_only_scope = saved_scope;
+ }
+ 
+ static inline void
+@@ -4003,6 +4012,10 @@
+     * panfrost_launch_grid_on_batch does). */
+    batch->compute_count++;
+ 
++   struct panfrost_device *dev = pan_device(pctx->screen);
++   if (dev->jm_overlap_stats_on)
++      p_atomic_inc(&dev->jm_overlap_stats.copy_buffer);
++
+    panfrost_flush_all_batches(ctx, "Compute buffer copy post-barrier");
+ }
+ #endif
+--- a/src/gallium/drivers/panfrost/pan_context.c
++++ b/src/gallium/drivers/panfrost/pan_context.c
+@@ -615,6 +615,16 @@
+    if (panfrost->writers)
+       _mesa_hash_table_destroy(panfrost->writers, NULL);
+ 
++   /* rgds-plus */
++   if (getenv("PAN_SHADER_STATS"))
++      fprintf(stderr,
++              "panfrost: vertex shaders %u made, %u times one that was there; "
++              "prepared NIR %u from the disk cache, %u made\n",
++              panfrost->live_vs_misses, panfrost->live_vs_hits,
++              panfrost->nir_cache_hits, panfrost->nir_cache_misses);
++   if (panfrost->live_vs)
++      _mesa_hash_table_destroy(panfrost->live_vs, NULL);
++
+    if (panfrost->blitter)
+       util_blitter_destroy(panfrost->blitter);
+ 
+--- a/src/gallium/drivers/panfrost/pan_context.h
++++ b/src/gallium/drivers/panfrost/pan_context.h
+@@ -269,6 +269,10 @@
+     * detect stale entries when a BO or its handle is recycled.
+     */
+    struct util_dynarray bo_access;
++
++   /* rgds-plus: the vertex shaders that are there, by the hash of their NIR */
++   struct hash_table *live_vs;
++   unsigned live_vs_hits, live_vs_misses, nir_cache_hits, nir_cache_misses;
+ };
+ 
+ /* Corresponds to the CSO */
+@@ -465,6 +469,10 @@
+ 
+    /* If gl_FragColor was lowered, we need to optimize the stores later */
+    bool fragcolor_lowered;
++
++   /* rgds-plus: how many CSOs of the state tracker this vertex shader stands
++    * for (see panfrost_create_shader_state); 0 if it is not shared. */
++   unsigned live_refcnt;
+ };
+ 
+ /* The binary artefacts of compiling a shader. This differs from
+@@ -517,6 +525,17 @@
+ 
+ void panfrost_disk_cache_init(struct panfrost_screen *screen);
+ 
++/* rgds-plus: the NIR of a shader as panfrost_create_shader_state leaves it,
++ * kept in the disk cache under the hash of the NIR it was made of */
++void panfrost_disk_cache_store_nir(struct disk_cache *cache,
++                                   const struct panfrost_uncompiled_shader *uncompiled,
++                                   const nir_shader *nir);
++nir_shader *panfrost_disk_cache_retrieve_nir(
++   struct disk_cache *cache,
++   const struct panfrost_uncompiled_shader *uncompiled,
++   const struct nir_shader_compiler_options *options,
++   uint32_t *noperspective_varyings);
++
+ bool panfrost_nir_remove_fragcolor_stores(nir_shader *s, unsigned nr_cbufs);
+ 
+ bool panfrost_nir_lower_sysvals(nir_shader *s, unsigned arch,
+--- a/src/gallium/drivers/panfrost/pan_device.c
++++ b/src/gallium/drivers/panfrost/pan_device.c
+@@ -3,11 +3,16 @@
+  * SPDX-License-Identifier: MIT
+  */
+ 
++#include <inttypes.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
+ #include <xf86drm.h>
+ 
+ #include "drm-uapi/panfrost_drm.h"
+ #include "util/hash_table.h"
+ #include "util/macros.h"
++#include "util/u_atomic.h"
+ #include "util/u_math.h"
+ #include "util/u_thread.h"
+ #include "pan_bo.h"
+@@ -28,6 +33,71 @@
+    return dev->compressed_formats & BITFIELD_BIT(texfeat_bit);
+ }
+ 
++static bool
++panfrost_env_on(const char *name)
++{
++   const char *e = getenv(name);
++
++   return e && !strcmp(e, "1");
++}
++
++static void
++panfrost_jm_overlap_init(struct panfrost_device *dev)
++{
++   if (!panfrost_env_on("PAN_JM_OVERLAP"))
++      return;
++
++   if (dev->arch != 6 && dev->arch != 7)
++      return;
++
++   if (dev->debug & (PAN_DBG_TRACE | PAN_DBG_SYNC | PAN_DBG_DUMP)) {
++      fprintf(stderr, "PAN_JM_OVERLAP: off (PAN_MESA_DEBUG trace/sync/dump)\n");
++      return;
++   }
++
++   /* The polygon lists live in the tiler heap, so a tiler job running next to
++    * the previous batch's fragment job needs a heap of its own.
++    */
++   dev->tiler_heap2 = panfrost_bo_create(
++      dev, 128 * 1024 * 1024, PAN_BO_INVISIBLE | PAN_BO_GROWABLE,
++      "Tiler heap 2");
++   if (!dev->tiler_heap2) {
++      fprintf(stderr, "PAN_JM_OVERLAP: off (no second tiler heap)\n");
++      return;
++   }
++
++   dev->jm_overlap = true;
++   dev->jm_overlap_full_lists = panfrost_env_on("PAN_JM_OVERLAP_FULL");
++   dev->jm_overlap_stats_on = panfrost_env_on("PAN_JM_OVERLAP_STATS");
++
++   fprintf(stderr, "PAN_JM_OVERLAP: on (v%u%s%s)\n", dev->arch,
++           dev->jm_overlap_full_lists ? ", diagnostic full BO lists" : "",
++           dev->jm_overlap_stats_on ? ", stats" : "");
++}
++
++void
++panfrost_jm_overlap_print_stats(const struct panfrost_device *dev)
++{
++   const struct panfrost_jm_overlap_stats *s = &dev->jm_overlap_stats;
++   const uint64_t *f = s->full;
++
++   fprintf(stderr,
++           "PAN_JM_OVERLAP stats: batches=%" PRIu64 " reduced=%" PRIu64
++           " pending_reduced=%" PRIu64 " pending_full=%" PRIu64
++           " full[frag_only=%" PRIu64 " compute_only=%" PRIu64
++           " vt_only=%" PRIu64 " diag=%" PRIu64 " compute=%" PRIu64
++           " query=%" PRIu64 " vertex_write=%" PRIu64 " jm_ctx=%" PRIu64
++           " ext_fence=%" PRIu64 "] kept[frag_written=%" PRIu64
++           " shared=%" PRIu64 "] omitted=%" PRIu64 " copy_buffer=%u\n",
++           s->batches, s->reduced, s->pending_reduced, s->pending_full,
++           f[PAN_JM_FULL_FRAG_ONLY], f[PAN_JM_FULL_COMPUTE_ONLY],
++           f[PAN_JM_FULL_VT_ONLY], f[PAN_JM_FULL_DIAG],
++           f[PAN_JM_FULL_COMPUTE], f[PAN_JM_FULL_QUERY],
++           f[PAN_JM_FULL_VERTEX_WRITE], f[PAN_JM_FULL_JM_CTX],
++           f[PAN_JM_FULL_EXT_FENCE], s->kept_frag_written, s->kept_shared,
++           s->omitted, p_atomic_read(&s->copy_buffer));
++}
++
+ int
+ panfrost_open_device(void *memctx, int fd, struct panfrost_device *dev)
+ {
+@@ -108,6 +178,8 @@
+ 
+    pthread_mutex_init(&dev->submit_lock, NULL);
+ 
++   panfrost_jm_overlap_init(dev);
++
+    /* Done once on init */
+    dev->sample_positions = panfrost_bo_create(
+       dev, pan_sample_positions_buffer_size(), 0, "Sample positions");
+@@ -122,6 +194,7 @@
+       pandecode_destroy_context(dev->decode_ctx);
+ 
+    panfrost_bo_unreference(dev->tiler_heap);
++   panfrost_bo_unreference(dev->tiler_heap2);
+    panfrost_bo_unreference(dev->sample_positions);
+ 
+    if (dev->kmod.vm)
+@@ -139,8 +212,12 @@
+     * we will have early-exited the device open.
+     */
+    if (dev->model) {
++      if (dev->jm_overlap && dev->jm_overlap_stats_on)
++         panfrost_jm_overlap_print_stats(dev);
++
+       pthread_mutex_destroy(&dev->submit_lock);
+       panfrost_bo_unreference(dev->tiler_heap);
++      panfrost_bo_unreference(dev->tiler_heap2);
+       panfrost_bo_unreference(dev->sample_positions);
+       panfrost_bo_cache_evict_all(dev);
+       pthread_mutex_destroy(&dev->bo_cache.lock);
+--- a/src/gallium/drivers/panfrost/pan_device.h
++++ b/src/gallium/drivers/panfrost/pan_device.h
+@@ -60,6 +60,29 @@
+ 
+ struct panfrost_precomp_cache;
+ 
++/* PeeledOS PAN_JM_OVERLAP: why a batch kept the full BO list */
++enum panfrost_jm_full_reason {
++   PAN_JM_FULL_FRAG_ONLY,    /* no vertex/tiler/compute chain at all */
++   PAN_JM_FULL_COMPUTE_ONLY, /* chain without a tiler job */
++   PAN_JM_FULL_VT_ONLY,      /* no fragment job */
++   PAN_JM_FULL_DIAG,         /* PAN_JM_OVERLAP_FULL=1 */
++   PAN_JM_FULL_COMPUTE,      /* compute/XFB jobs mixed with draws */
++   PAN_JM_FULL_QUERY,        /* time query or cycle count */
++   PAN_JM_FULL_VERTEX_WRITE, /* vertex stage writes something */
++   PAN_JM_FULL_JM_CTX,       /* a non-default JM context exists */
++   PAN_JM_FULL_EXT_FENCE,    /* external fence pending, or just consumed */
++   PAN_JM_FULL_COUNT,
++};
++
++/* All fields but copy_buffer are protected by submit_lock */
++struct panfrost_jm_overlap_stats {
++   uint64_t batches, reduced, full[PAN_JM_FULL_COUNT];
++   /* previous job of the context still unfinished when VT was queued */
++   uint64_t pending_reduced, pending_full;
++   uint64_t kept_frag_written, kept_shared, omitted;
++   uint32_t copy_buffer; /* atomic */
++};
++
+ struct panfrost_device {
+    /* For ralloc */
+    void *memctx;
+@@ -108,6 +131,14 @@
+    /* debug flags, see pan_util.h how to interpret */
+    unsigned debug;
+ 
++   /* PeeledOS PAN_GLTHREAD_SAFE=1 (perf/mesa-cpu/GLTHREAD-STEP1.md): the
++    * screen advertises map_unsynchronized_thread_safe so Mesa glthread can be
++    * enabled (mesa_glthread=true), and the driver paths glthread reaches from
++    * the application thread use their thread-safe variants. Set once at
++    * screen creation, false unless the env var is set.
++    */
++   bool glthread_safe;
++
+    /* The GPU fault injection rate. If zero, no faults are injected. */
+    unsigned fault_injection_rate;
+ 
+@@ -131,6 +162,10 @@
+        * Each bucket is a linked list of free panfrost_bo objects. */
+ 
+       struct list_head buckets[NR_BO_CACHE_BUCKETS];
++
++      /* PeeledOS PAN_BO_KEEP_MAP: bytes of cached (refcnt 0) BOs that kept
++       * their CPU mapping. Protected by lock. Always 0 with the toggle off. */
++      size_t kept_map_bytes;
+    } bo_cache;
+ 
+    struct pan_fb_preload_cache fb_preload_cache;
+@@ -152,6 +187,18 @@
+     */
+    pthread_mutex_t submit_lock;
+ 
++   /* PeeledOS PAN_JM_OVERLAP=1 (JM, v6/v7 only): let the vertex/tiler job of
++    * a batch run while the fragment job of the previous one is still busy.
++    * Everything else below is unused while jm_overlap is false.
++    */
++   bool jm_overlap;
++   bool jm_overlap_full_lists; /* diagnostic: never reduce the VT list */
++   bool jm_overlap_stats_on;
++   bool jm_nondefault_ctx;     /* set once, never cleared */
++   struct panfrost_bo *tiler_heap2;
++   unsigned heap_next;         /* protected by submit_lock */
++   struct panfrost_jm_overlap_stats jm_overlap_stats;
++
+    /* Sample positions are preloaded into a write-once constant buffer,
+     * such that they can be referenced fore free later. Needed
+     * unconditionally on Bifrost, and useful for sharing with Midgard */
+@@ -161,6 +208,8 @@
+    struct panfrost_precomp_cache *precomp_cache;
+ };
+ 
++void panfrost_jm_overlap_print_stats(const struct panfrost_device *dev);
++
+ static inline int
+ panfrost_device_fd(const struct panfrost_device *dev)
+ {
+--- a/src/gallium/drivers/panfrost/pan_disk_cache.c
++++ b/src/gallium/drivers/panfrost/pan_disk_cache.c
+@@ -10,6 +10,7 @@
+ #include <string.h>
+ 
+ #include "compiler/nir/nir.h"
++#include "compiler/nir/nir_serialize.h"
+ #include "util/blob.h"
+ #include "util/build_id.h"
+ #include "util/disk_cache.h"
+@@ -17,11 +18,92 @@
+ 
+ #include "pan_context.h"
+ #include "pan_trace.h"
++#include "util/simple_mtx.h"
+ 
+ #ifdef ENABLE_SHADER_CACHE
+ static bool debug = false;
+ #endif
+ 
++#ifdef ENABLE_SHADER_CACHE
++/* rgds-plus. disk_cache_put writes later, on a thread of its own. A program
++ * that one context compiles for another (glGetProgramBinary there,
++ * glProgramBinary here) is asked for before that, and was compiled a second
++ * time by the context that draws. So what is put is also kept here, until it
++ * has been asked for once or there is too much of it.
++ */
++#define RECENT_BYTES (6u << 20)
++#define RECENT_ENTRIES 512
++
++struct recent_entry {
++   cache_key key;
++   void *data;
++   size_t size;
++};
++
++static simple_mtx_t recent_lock = SIMPLE_MTX_INITIALIZER;
++static struct recent_entry recent[RECENT_ENTRIES];
++static unsigned recent_next; /* the oldest, and the next to be written */
++static size_t recent_bytes;
++
++static void
++recent_drop(struct recent_entry *e)
++{
++   recent_bytes -= e->size;
++   free(e->data);
++   e->data = NULL;
++   e->size = 0;
++}
++
++static void
++put_recent(struct disk_cache *cache, const cache_key key, const void *data,
++           size_t size)
++{
++   void *copy = size <= RECENT_BYTES / 4 ? malloc(size) : NULL;
++   if (copy) {
++      memcpy(copy, data, size);
++      simple_mtx_lock(&recent_lock);
++      struct recent_entry *e = &recent[recent_next];
++      if (e->data)
++         recent_drop(e);
++      memcpy(e->key, key, sizeof(cache_key));
++      e->data = copy;
++      e->size = size;
++      recent_bytes += size;
++      recent_next = (recent_next + 1) % RECENT_ENTRIES;
++      for (unsigned i = 0; i < RECENT_ENTRIES && recent_bytes > RECENT_BYTES; i++) {
++         struct recent_entry *old = &recent[(recent_next + i) % RECENT_ENTRIES];
++         if (old->data && old != e)
++            recent_drop(old);
++      }
++      simple_mtx_unlock(&recent_lock);
++   }
++   disk_cache_put(cache, key, data, size, NULL);
++}
++
++/* The caller frees what it gets, as with disk_cache_get */
++static void *
++get_recent(struct disk_cache *cache, const cache_key key, size_t *size)
++{
++   void *data = NULL;
++   simple_mtx_lock(&recent_lock);
++   if (recent_bytes) {
++      for (unsigned i = 0; i < RECENT_ENTRIES; i++) {
++         struct recent_entry *e = &recent[i];
++         if (e->data && memcmp(e->key, key, sizeof(cache_key)) == 0) {
++            data = e->data;
++            *size = e->size;
++            recent_bytes -= e->size;
++            e->data = NULL;
++            e->size = 0;
++            break;
++         }
++      }
++   }
++   simple_mtx_unlock(&recent_lock);
++   return data ? data : disk_cache_get(cache, key, size);
++}
++#endif
++
+ /**
+  * Compute a disk cache key for the given uncompiled shader and shader key.
+  */
+@@ -81,7 +163,7 @@
+    blob_write_bytes(&blob, &binary->info, sizeof(binary->info));
+    blob_write_bytes(&blob, &binary->sysvals, sizeof(binary->sysvals));
+ 
+-   disk_cache_put(cache, cache_key, blob.data, blob.size, NULL);
++   put_recent(cache, cache_key, blob.data, blob.size);
+    blob_finish(&blob);
+ #endif
+ }
+@@ -111,7 +193,7 @@
+    }
+ 
+    size_t size;
+-   void *buffer = disk_cache_get(cache, cache_key, &size);
++   void *buffer = get_recent(cache, cache_key, &size);
+ 
+    if (debug)
+       fprintf(stderr, "%s\n", buffer ? "found" : "missing");
+@@ -139,6 +221,84 @@
+ #endif
+ }
+ 
++/* rgds-plus. What panfrost_create_shader_state makes of a shader's NIR
++ * (pan_preprocess_nir and what follows it) depends on that NIR alone, and
++ * making it is nine tenths of what a program costs that is loaded with
++ * glProgramBinary, the compiled shaders coming from this cache already. So
++ * the result is kept here as well.
++ */
++#define PAN_NIR_CACHE_TAG "rgds-preprocessed-nir-1"
++
++static void
++panfrost_disk_cache_compute_nir_key(
++   struct disk_cache *cache,
++   const struct panfrost_uncompiled_shader *uncompiled, cache_key cache_key)
++{
++   uint8_t data[sizeof(uncompiled->nir_blake3) + sizeof(PAN_NIR_CACHE_TAG)];
++
++   memcpy(data, uncompiled->nir_blake3, sizeof(uncompiled->nir_blake3));
++   memcpy(data + sizeof(uncompiled->nir_blake3), PAN_NIR_CACHE_TAG,
++          sizeof(PAN_NIR_CACHE_TAG));
++
++   disk_cache_compute_key(cache, data, sizeof(data), cache_key);
++}
++
++void
++panfrost_disk_cache_store_nir(struct disk_cache *cache,
++                              const struct panfrost_uncompiled_shader *uncompiled,
++                              const nir_shader *nir)
++{
++#ifdef ENABLE_SHADER_CACHE
++   if (!cache)
++      return;
++
++   cache_key cache_key;
++   panfrost_disk_cache_compute_nir_key(cache, uncompiled, cache_key);
++
++   struct blob blob;
++   blob_init(&blob);
++   blob_write_uint32(&blob, uncompiled->noperspective_varyings);
++   nir_serialize(&blob, nir, true);
++   if (!blob.out_of_memory)
++      put_recent(cache, cache_key, blob.data, blob.size);
++   blob_finish(&blob);
++#endif
++}
++
++nir_shader *
++panfrost_disk_cache_retrieve_nir(
++   struct disk_cache *cache,
++   const struct panfrost_uncompiled_shader *uncompiled,
++   const struct nir_shader_compiler_options *options,
++   uint32_t *noperspective_varyings)
++{
++#ifdef ENABLE_SHADER_CACHE
++   if (!cache)
++      return NULL;
++
++   cache_key cache_key;
++   panfrost_disk_cache_compute_nir_key(cache, uncompiled, cache_key);
++
++   size_t size;
++   void *buffer = get_recent(cache, cache_key, &size);
++   if (!buffer)
++      return NULL;
++
++   struct blob_reader blob;
++   blob_reader_init(&blob, buffer, size);
++   *noperspective_varyings = blob_read_uint32(&blob);
++   nir_shader *nir = nir_deserialize(NULL, options, &blob);
++   if (blob.overrun && nir) {
++      ralloc_free(nir);
++      nir = NULL;
++   }
++   free(buffer);
++   return nir;
++#else
++   return NULL;
++#endif
++}
++
+ /**
+  * Initialize the on-disk shader cache.
+  */
+--- a/src/gallium/drivers/panfrost/pan_helpers.c
++++ b/src/gallium/drivers/panfrost/pan_helpers.c
+@@ -114,6 +114,7 @@
+ {
+    struct panfrost_resource *rsrc = pan_resource(info->index.resource);
+    struct panfrost_context *ctx = batch->ctx;
++   struct panfrost_device *dev = pan_device(ctx->base.screen);
+    bool needs_indices = true;
+ 
+    /* Note: if index_bounds_valid is set but the bounds are wrong, page faults
+@@ -128,18 +129,23 @@
+       needs_indices = false;
+    } else if (!info->has_user_indices) {
+       /* Check the cache */
++      panfrost_index_cache_lock(dev);
+       needs_indices =
+          !pan_minmax_cache_get(rsrc->index_cache, info->index_size, draw->start,
+                                draw->count, min_index, max_index);
++      panfrost_index_cache_unlock(dev);
+    }
+ 
+    if (needs_indices) {
+       /* Fallback */
+       u_vbuf_get_minmax_index(&ctx->base, info, draw, min_index, max_index);
+ 
+-      if (!info->has_user_indices)
++      if (!info->has_user_indices) {
++         panfrost_index_cache_lock(dev);
+          pan_minmax_cache_add(rsrc->index_cache, info->index_size, draw->start,
+                               draw->count, *min_index, *max_index);
++         panfrost_index_cache_unlock(dev);
++      }
+    }
+ 
+    return panfrost_get_index_buffer(batch, info, draw);
+--- a/src/gallium/drivers/panfrost/pan_jm.c
++++ b/src/gallium/drivers/panfrost/pan_jm.c
+@@ -21,6 +21,21 @@
+ #include "pan_precomp.h"
+ #endif
+ 
++#include "util/u_atomic.h"
++
++#if PAN_ARCH >= 6
++static void
++jm_pack_tiler_heap(void *cpu, struct panfrost_bo *bo)
++{
++   pan_cast_and_pack(cpu, TILER_HEAP, heap) {
++      heap.size = panfrost_bo_size(bo);
++      heap.base = bo->ptr.gpu;
++      heap.bottom = bo->ptr.gpu;
++      heap.top = bo->ptr.gpu + panfrost_bo_size(bo);
++   }
++}
++#endif
++
+ #if PAN_ARCH >= 10
+ #error "JM helpers are only used for gen < 10"
+ #endif
+@@ -67,9 +82,13 @@
+    return 0;
+ }
+ 
++/* reduced_vt, wait_sync and consumed_fence belong to PAN_JM_OVERLAP and are
++ * false/0 when it is off, apart from consumed_fence which is only reported.
++ */
+ static int
+ jm_submit_jc(struct panfrost_batch *batch, uint64_t first_job_desc,
+-             uint32_t reqs, uint32_t out_sync)
++             uint32_t reqs, uint32_t out_sync, bool reduced_vt,
++             uint32_t wait_sync, bool *consumed_fence)
+ {
+    struct panfrost_context *ctx = batch->ctx;
+    struct pipe_context *gallium = (struct pipe_context *)ctx;
+@@ -77,7 +96,7 @@
+    struct drm_panfrost_submit submit = {
+       .jm_ctx_handle = ctx->jm.handle,
+    };
+-   uint32_t in_syncs[1];
++   uint32_t in_syncs[2];
+    uint32_t *bo_handles;
+    int ret;
+ 
+@@ -101,8 +120,12 @@
+       in_syncs[submit.in_sync_count++] = ctx->in_sync_obj;
+       close(ctx->in_sync_fd);
+       ctx->in_sync_fd = -1;
++      *consumed_fence = true;
+    }
+ 
++   if (wait_sync)
++      in_syncs[submit.in_sync_count++] = wait_sync;
++
+    if (submit.in_sync_count)
+       submit.in_syncs = (uintptr_t)in_syncs;
+ 
+@@ -119,9 +142,38 @@
+       if (!flags[i])
+          continue;
+ 
++      struct panfrost_bo *bo = pan_lookup_bo(dev, i);
++
++      panfrost_context_report_bo_access(ctx, bo, flags[i]);
++
++      if (reduced_vt) {
++         /* Keep only what the chain may touch and an unfinished fragment job
++          * could be writing. The fragment job of this batch lists everything.
++          */
++         bool shared = bo->flags & PAN_BO_SHARED;
++
++         if (!(flags[i] & PAN_BO_ACCESS_VERTEX) ||
++             !(bo->frag_written || shared)) {
++            if (dev->jm_overlap_stats_on)
++               dev->jm_overlap_stats.omitted++;
++            continue;
++         }
++
++         if (dev->jm_overlap_stats_on) {
++            if (bo->frag_written)
++               dev->jm_overlap_stats.kept_frag_written++;
++            else
++               dev->jm_overlap_stats.kept_shared++;
++         }
++      }
++
++      /* Marked before the ioctl, so no later VT list can miss it */
++      if (dev->jm_overlap && (reqs & PANFROST_JD_REQ_FS) &&
++          (flags[i] & PAN_BO_ACCESS_WRITE))
++         bo->frag_written = 1;
++
+       assert(submit.bo_handle_count < batch->num_bos);
+       bo_handles[submit.bo_handle_count++] = i;
+-      panfrost_context_report_bo_access(ctx, pan_lookup_bo(dev, i), flags[i]);
+    }
+ 
+    panfrost_pool_get_bo_handles(&batch->pool,
+@@ -136,12 +188,16 @@
+     * by fragment jobs (the polygon list is coming from this heap).
+     */
+    if (batch->jm.jobs.vtc_jc.first_tiler)
+-      bo_handles[submit.bo_handle_count++] =
+-         panfrost_bo_handle(dev->tiler_heap);
++      bo_handles[submit.bo_handle_count++] = panfrost_bo_handle(
++         batch->jm.heap ? batch->jm.heap : dev->tiler_heap);
+ 
+-   /* Always used on Bifrost, occassionally used on Midgard */
+-   bo_handles[submit.bo_handle_count++] =
+-      panfrost_bo_handle(dev->sample_positions);
++   /* Always used on Bifrost, occassionally used on Midgard. It is written
++    * once at device creation and lives as long as the device, but listing it
++    * orders a job behind every earlier one, so a reduced VT list leaves it out.
++    */
++   if (!reduced_vt)
++      bo_handles[submit.bo_handle_count++] =
++         panfrost_bo_handle(dev->sample_positions);
+ 
+    submit.bo_handles = (uint64_t)(uintptr_t)bo_handles;
+    if (ctx->is_noop)
+@@ -174,6 +230,97 @@
+    return 0;
+ }
+ 
++#if PAN_ARCH == 6 || PAN_ARCH == 7
++/* Why this batch cannot use a reduced VT list, or PAN_JM_FULL_COUNT if it can.
++ * Called under submit_lock.
++ */
++static enum panfrost_jm_full_reason
++jm_overlap_classify(struct panfrost_batch *batch, bool has_draws,
++                    bool has_tiler, bool has_frag)
++{
++   struct panfrost_context *ctx = batch->ctx;
++   struct panfrost_device *dev = pan_device(ctx->base.screen);
++
++   if (!has_draws)
++      return PAN_JM_FULL_FRAG_ONLY;
++   if (!has_tiler)
++      return PAN_JM_FULL_COMPUTE_ONLY;
++
++   /* This batch is the "next tiler batch" a consumed fence asked for */
++   bool force_full = ctx->jm.force_full;
++   ctx->jm.force_full = false;
++
++   if (!has_frag)
++      return PAN_JM_FULL_VT_ONLY;
++   if (force_full || ctx->in_sync_fd >= 0)
++      return PAN_JM_FULL_EXT_FENCE;
++   if (dev->jm_overlap_full_lists)
++      return PAN_JM_FULL_DIAG;
++   if (batch->compute_count)
++      return PAN_JM_FULL_COMPUTE;
++   if (batch->has_time_query || batch->need_job_req_cycle_count)
++      return PAN_JM_FULL_QUERY;
++   if (ctx->jm.handle || p_atomic_read(&dev->jm_nondefault_ctx))
++      return PAN_JM_FULL_JM_CTX;
++   /* A batch whose heap could not be repointed must not run early */
++   if (!batch->jm.heap_desc)
++      return PAN_JM_FULL_DIAG;
++
++   const pan_bo_access both = PAN_BO_ACCESS_VERTEX | PAN_BO_ACCESS_WRITE;
++
++   util_dynarray_foreach(&batch->bos, pan_bo_access, flags) {
++      if ((*flags & both) == both)
++         return PAN_JM_FULL_VERTEX_WRITE;
++   }
++
++   return PAN_JM_FULL_COUNT;
++}
++
++/* Pick the tiler heap and decide whether the VT list may be reduced */
++static bool
++jm_overlap_prepare(struct panfrost_batch *batch, bool has_draws,
++                   bool has_tiler, bool has_frag)
++{
++   struct panfrost_context *ctx = batch->ctx;
++   struct panfrost_device *dev = pan_device(ctx->base.screen);
++   struct panfrost_jm_overlap_stats *stats = &dev->jm_overlap_stats;
++
++   if (has_tiler && batch->jm.heap_desc) {
++      dev->heap_next ^= 1;
++      batch->jm.heap = dev->heap_next ? dev->tiler_heap2 : dev->tiler_heap;
++      jm_pack_tiler_heap(batch->jm.heap_desc, batch->jm.heap);
++   }
++
++   enum panfrost_jm_full_reason reason =
++      jm_overlap_classify(batch, has_draws, has_tiler, has_frag);
++   bool reduced = reason == PAN_JM_FULL_COUNT;
++
++   if (!dev->jm_overlap_stats_on)
++      return reduced;
++
++   stats->batches++;
++   if (reduced)
++      stats->reduced++;
++   else
++      stats->full[reason]++;
++
++   /* Is the CPU far enough ahead for an overlap to be possible at all? */
++   if (has_draws && has_tiler &&
++       drmSyncobjWait(panfrost_device_fd(dev), &ctx->syncobj, 1, 0, 0,
++                      NULL) == -ETIME) {
++      if (reduced)
++         stats->pending_reduced++;
++      else
++         stats->pending_full++;
++   }
++
++   if (!(stats->batches % 5000))
++      panfrost_jm_overlap_print_stats(dev);
++
++   return reduced;
++}
++#endif
++
+ /* Submit both vertex/tiler and fragment jobs for a batch, possibly with an
+  * outsync corresponding to the later of the two (since there will be an
+  * implicit dep between them) */
+@@ -194,30 +341,56 @@
+    unsigned reqs =
+       batch->need_job_req_cycle_count ? PANFROST_JD_REQ_CYCLE_COUNT : 0;
+ 
++   /* PAN_JM_OVERLAP: every submit takes the lock, so no other context's
++    * fragment job can slip between a reduced VT job and its fragment job.
++    */
++   bool overlap = dev->jm_overlap;
++   bool lock = has_tiler || overlap;
++   bool reduced = false;
++   bool consumed_fence = false;
++
+    /* Take the submit lock to make sure no tiler jobs from other context
+     * are inserted between our tiler and fragment jobs, failing to do that
+     * might result in tiler heap corruption.
+     */
+-   if (has_tiler)
++   if (lock)
+       pthread_mutex_lock(&dev->submit_lock);
+ 
++#if PAN_ARCH == 6 || PAN_ARCH == 7
++   if (overlap)
++      reduced = jm_overlap_prepare(batch, has_draws, has_tiler, has_frag);
++#endif
++
+    if (has_draws) {
+       ret = jm_submit_jc(batch, batch->jm.jobs.vtc_jc.first_job, reqs,
+-                         has_frag ? 0 : out_sync);
++                         (has_frag && !reduced) ? 0 : out_sync, reduced, 0,
++                         &consumed_fence);
+ 
+       if (ret)
+          goto done;
+    }
+ 
+    if (has_frag) {
++      /* With a reduced list the VT->FRAG order is also stated explicitly:
++       * the kernel reads in_syncs before it replaces out_sync.
++       */
+       ret = jm_submit_jc(batch, batch->jm.jobs.frag, reqs | PANFROST_JD_REQ_FS,
+-                         out_sync);
+-      if (ret)
++                         out_sync, false, reduced ? out_sync : 0,
++                         &consumed_fence);
++      if (ret) {
++         /* The VT job was accepted but nothing else holds the omitted BOs */
++         if (reduced)
++            drmSyncobjWait(panfrost_device_fd(dev), &out_sync, 1, INT64_MAX,
++                           0, NULL);
+          goto done;
++      }
+    }
+ 
+ done:
+-   if (has_tiler)
++   if (overlap && consumed_fence)
++      batch->ctx->jm.force_full = true;
++
++   if (lock)
+       pthread_mutex_unlock(&dev->submit_lock);
+ 
+    return ret;
+@@ -412,12 +585,9 @@
+ 
+    struct pan_ptr t = pan_pool_alloc_desc(&batch->pool.base, TILER_HEAP);
+ 
+-   pan_cast_and_pack(t.cpu, TILER_HEAP, heap) {
+-      heap.size = panfrost_bo_size(dev->tiler_heap);
+-      heap.base = dev->tiler_heap->ptr.gpu;
+-      heap.bottom = dev->tiler_heap->ptr.gpu;
+-      heap.top = dev->tiler_heap->ptr.gpu + panfrost_bo_size(dev->tiler_heap);
+-   }
++   /* PAN_JM_OVERLAP repoints this at submit time */
++   jm_pack_tiler_heap(t.cpu, dev->tiler_heap);
++   batch->jm.heap_desc = t.cpu;
+ 
+    uint64_t heap = t.gpu;
+    ASSERTED unsigned max_levels = dev->tiler_features.max_levels;
+@@ -546,7 +716,11 @@
+          struct panfrost_resource *rsrc =
+             pan_resource(ctx->occlusion_query->rsrc);
+          cfg.occlusion = rsrc->plane.base;
+-         panfrost_batch_write_rsrc(ctx->batch[PANFROST_BATCH_RENDER], rsrc);
++         struct panfrost_batch *render = ctx->batch[PANFROST_BATCH_RENDER];
++         bool saved_scope = render->frag_only_scope;
++         render->frag_only_scope = true;
++         panfrost_batch_write_rsrc(render, rsrc);
++         render->frag_only_scope = saved_scope;
+       }
+ 
+ #if PAN_ARCH >= 9
+@@ -1135,6 +1309,7 @@
+       return -1;
+ 
+    ctx->jm.handle = args.handle;
++   p_atomic_set(&dev->jm_nondefault_ctx, true);
+    return 0;
+ }
+ 
+--- a/src/gallium/drivers/panfrost/pan_jm.h
++++ b/src/gallium/drivers/panfrost/pan_jm.h
+@@ -8,8 +8,15 @@
+ 
+ #include "pan_jc.h"
+ 
++struct panfrost_bo;
++
+ struct panfrost_jm_context {
+    uint32_t handle;
++
++   /* PAN_JM_OVERLAP: an external fence was consumed, so the next tiler batch
++    * keeps the full BO list.
++    */
++   bool force_full;
+ };
+ 
+ struct panfrost_jm_batch {
+@@ -21,6 +28,12 @@
+       /* Fragment job, only one per batch. */
+       uint64_t frag;
+    } jobs;
++
++   /* CPU address of the TILER_HEAP descriptor, if one was emitted */
++   void *heap_desc;
++
++   /* PAN_JM_OVERLAP: heap picked at submit time, NULL when the gate is off */
++   struct panfrost_bo *heap;
+ };
+ 
+ #if defined(PAN_ARCH) && PAN_ARCH < 10
+--- a/src/gallium/drivers/panfrost/pan_job.c
++++ b/src/gallium/drivers/panfrost/pan_job.c
+@@ -52,7 +52,11 @@
+       struct panfrost_resource *rsrc = pan_resource(surf->texture);
+       pan_resource_modifier_legalize(batch->ctx, rsrc, surf->format, true,
+                                      false);
++
++      bool saved_scope = batch->frag_only_scope;
++      batch->frag_only_scope = true;
+       panfrost_batch_write_rsrc(batch, rsrc);
++      batch->frag_only_scope = saved_scope;
+    }
+ }
+ 
+@@ -350,6 +354,10 @@
+    if (!bo)
+       return;
+ 
++   if (pan_device(batch->ctx->base.screen)->jm_overlap &&
++       !batch->frag_only_scope)
++      flags |= PAN_BO_ACCESS_VERTEX;
++
+    pan_bo_access *entry =
+       panfrost_batch_get_bo_access(batch, panfrost_bo_handle(bo));
+    pan_bo_access old_flags = *entry;
+--- a/src/gallium/drivers/panfrost/pan_job.h
++++ b/src/gallium/drivers/panfrost/pan_job.h
+@@ -27,6 +27,9 @@
+  */
+ #define PAN_BO_ACCESS_PER_CTX_TRACKING BITFIELD_BIT(2)
+ 
++/* PAN_JM_OVERLAP only: the vertex/tiler/compute chain may touch this BO */
++#define PAN_BO_ACCESS_VERTEX BITFIELD_BIT(3)
++
+ typedef uint8_t pan_bo_access;
+ 
+ /* Type of batches. */
+@@ -89,6 +92,11 @@
+    /* Acts as a rasterizer discard */
+    bool scissor_culls_everything;
+ 
++   /* PAN_JM_OVERLAP: BOs added while set are used by the fragment job only.
++    * Anything added while clear counts as PAN_BO_ACCESS_VERTEX.
++    */
++   bool frag_only_scope;
++
+    /* BOs referenced not in the pool */
+    unsigned num_bos;
+    struct util_dynarray bos;
+--- a/src/gallium/drivers/panfrost/pan_resource.c
++++ b/src/gallium/drivers/panfrost/pan_resource.c
+@@ -1544,6 +1544,36 @@
+            !(rsrc->bo->flags & PAN_BO_SHARED));
+ }
+ 
++static simple_mtx_t pan_index_cache_mtx = SIMPLE_MTX_INITIALIZER;
++
++void
++panfrost_index_cache_lock(const struct panfrost_device *dev)
++{
++   if (dev->glthread_safe)
++      simple_mtx_lock(&pan_index_cache_mtx);
++}
++
++void
++panfrost_index_cache_unlock(const struct panfrost_device *dev)
++{
++   if (dev->glthread_safe)
++      simple_mtx_unlock(&pan_index_cache_mtx);
++}
++
++/* PAN_GLTHREAD_SAFE: undo the allocation of a heap transfer on a failed map.
++ * Context-ralloc'ed transfers keep the original behaviour (freed with the
++ * context).
++ */
++static void
++panfrost_ptr_map_failed(struct panfrost_transfer *transfer)
++{
++   if (!transfer->heap_alloc)
++      return;
++
++   pipe_resource_reference(&transfer->base.resource, NULL);
++   FREE(transfer);
++}
++
+ static void *
+ panfrost_ptr_map(struct pipe_context *pctx, struct pipe_resource *resource,
+                  unsigned level,
+@@ -1565,7 +1595,24 @@
+        rsrc->modifier != DRM_FORMAT_MOD_LINEAR)
+       return NULL;
+ 
+-   struct panfrost_transfer *transfer = rzalloc(pctx, struct panfrost_transfer);
++   /* PAN_GLTHREAD_SAFE: glthread maps its upload buffers from the
++    * application thread with WRITE | UNSYNCHRONIZED | THREAD_SAFE while the
++    * gl thread uses this context. Such a map must not touch the context: it
++    * never flushes or waits (UNSYNCHRONIZED), and its transfer comes from the
++    * heap instead of the context's ralloc tree.
++    */
++   bool thread_safe_map = dev->glthread_safe &&
++                          (usage & PIPE_MAP_THREAD_SAFE) &&
++                          (usage & PIPE_MAP_UNSYNCHRONIZED) &&
++                          resource->target == PIPE_BUFFER &&
++                          rsrc->modifier == DRM_FORMAT_MOD_LINEAR;
++
++   struct panfrost_transfer *transfer =
++      thread_safe_map ? CALLOC_STRUCT(panfrost_transfer)
++                      : rzalloc(pctx, struct panfrost_transfer);
++   if (thread_safe_map && !transfer)
++      return NULL;
++   transfer->heap_alloc = thread_safe_map;
+    transfer->base.level = level;
+    transfer->base.usage = usage;
+    transfer->base.box = *box;
+@@ -1620,8 +1667,10 @@
+    bool already_mapped = bo->ptr.cpu != NULL;
+ 
+    /* If we haven't already mmaped, now's the time */
+-   if (panfrost_bo_mmap(bo))
++   if (panfrost_bo_mmap(bo)) {
++      panfrost_ptr_map_failed(transfer);
+       return NULL;
++   }
+ 
+    if (dev->debug & (PAN_DBG_TRACE | PAN_DBG_SYNC)) {
+       pandecode_inject_mmap(dev->decode_ctx, bo->ptr.gpu, bo->ptr.cpu,
+@@ -1763,8 +1812,10 @@
+ 
+       unsigned dpw = PIPE_MAP_DIRECTLY | PIPE_MAP_WRITE | PIPE_MAP_PERSISTENT;
+ 
+-      if ((usage & dpw) == dpw && rsrc->index_cache)
++      if ((usage & dpw) == dpw && rsrc->index_cache) {
++         panfrost_ptr_map_failed(transfer);
+          return NULL;
++      }
+ 
+       transfer->base.stride =
+          rsrc->plane.layout.slices[level].tiled_or_linear.row_stride_B;
+@@ -1778,9 +1829,11 @@
+ 
+       if (usage & PIPE_MAP_WRITE) {
+          BITSET_SET(rsrc->valid.data, level);
++         panfrost_index_cache_lock(dev);
+          pan_minmax_cache_invalidate(
+             rsrc->index_cache, util_format_get_blocksize(rsrc->base.format),
+             transfer->base.box.x, transfer->base.box.width);
++         panfrost_index_cache_unlock(dev);
+       }
+ 
+       return bo->ptr.cpu + rsrc->plane.layout.slices[level].offset_B +
+@@ -2422,16 +2475,22 @@
+                   transfer->box.x + transfer->box.width);
+ 
+    if (transfer->usage & PIPE_MAP_WRITE) {
++      panfrost_index_cache_lock(dev);
+       pan_minmax_cache_invalidate(prsrc->index_cache,
+                                   util_format_get_blocksize(prsrc->base.format),
+                                   transfer->box.x, transfer->box.width);
++      panfrost_index_cache_unlock(dev);
+    }
+ 
+    /* Derefence the resource */
+    pipe_resource_reference(&transfer->resource, NULL);
+ 
+-   /* Transfer itself is RALLOCed at the moment */
+-   ralloc_free(transfer);
++   /* Transfer itself is RALLOCed, except PAN_GLTHREAD_SAFE thread-safe
++    * buffer maps, which are heap-allocated. */
++   if (trans->heap_alloc)
++      FREE(trans);
++   else
++      ralloc_free(transfer);
+ }
+ 
+ static void
+--- a/src/gallium/drivers/panfrost/pan_resource.h
++++ b/src/gallium/drivers/panfrost/pan_resource.h
+@@ -129,8 +129,22 @@
+       struct pipe_resource *rsrc;
+       struct pipe_box box;
+    } staging;
++
++   /* PeeledOS PAN_GLTHREAD_SAFE: allocated with calloc() instead of being
++    * ralloc'ed on the context (thread-safe buffer maps from glthread's
++    * application thread must not touch the context's ralloc tree).
++    */
++   bool heap_alloc;
+ };
+ 
++struct panfrost_device;
++
++/* PeeledOS PAN_GLTHREAD_SAFE: serialize pan_minmax_cache accesses between the
++ * gl thread (draws) and thread-safe buffer maps. No-ops with the toggle off.
++ */
++void panfrost_index_cache_lock(const struct panfrost_device *dev);
++void panfrost_index_cache_unlock(const struct panfrost_device *dev);
++
+ static inline struct panfrost_transfer *
+ pan_transfer(struct pipe_transfer *p)
+ {
+--- a/src/gallium/drivers/panfrost/pan_screen.c
++++ b/src/gallium/drivers/panfrost/pan_screen.c
+@@ -682,6 +682,22 @@
+ 
+    struct panfrost_device *dev = &screen->dev;
+ 
++   /* PeeledOS PAN_GLTHREAD_SAFE=1: allow Mesa glthread. glthread only maps
++    * its own upload buffers from the application thread
++    * (WRITE | UNSYNCHRONIZED | THREAD_SAFE); pan_resource.c, pan_bo.c and
++    * pan_helpers.c make those paths safe while the toggle is on. Forced off
++    * in PAN_MESA_DEBUG modes that decode or dump BOs (pandecode is not
++    * thread-safe). allow_mapped_buffers_during_execution is already true from
++    * u_init_pipe_screen_caps(); it is set again here only for clarity.
++    */
++   dev->glthread_safe =
++      debug_get_bool_option("PAN_GLTHREAD_SAFE", false) &&
++      !(dev->debug & (PAN_DBG_TRACE | PAN_DBG_SYNC | PAN_DBG_DUMP));
++   if (dev->glthread_safe) {
++      caps->map_unsynchronized_thread_safe = true;
++      caps->allow_mapped_buffers_during_execution = true;
++   }
++
+    /* Our GL 3.x implementation is WIP */
+    bool is_gl3 = dev->debug & PAN_DBG_GL3;
+ 
+--- a/src/gallium/drivers/panfrost/pan_shader.c
++++ b/src/gallium/drivers/panfrost/pan_shader.c
+@@ -11,6 +11,7 @@
+ #include "nir/tgsi_to_nir.h"
+ #include "util/u_memory.h"
+ #include "util/u_prim.h"
++#include "util/hash_table.h"
+ #include "nir_builder.h"
+ #include "nir_serialize.h"
+ #include "pan_bo.h"
+@@ -22,6 +23,18 @@
+ #include "panfrost/compiler/midgard/midgard_quirks.h"
+ #include "shader_enums.h"
+ 
++static uint32_t
++rgds_live_vs_hash(const void *key)
++{
++   return *(const uint32_t *)key;
++}
++
++static bool
++rgds_live_vs_equals(const void *a, const void *b)
++{
++   return memcmp(a, b, BLAKE3_KEY_LEN) == 0;
++}
++
+ static struct panfrost_uncompiled_shader *
+ panfrost_alloc_shader(const nir_shader *nir)
+ {
+@@ -505,6 +518,51 @@
+                         : cso->ir.nir;
+ 
+    struct panfrost_uncompiled_shader *so = panfrost_alloc_shader(nir);
++   struct panfrost_context *rgds_ctx = pan_context(pctx);
++   struct panfrost_screen *rgds_screen = pan_screen(pctx->screen);
++
++   /* rgds-plus. A program object has its own copy of its vertex shader, and
++    * a game's hundreds of programs are a few dozen vertex shaders with many
++    * fragment shaders each: the same NIR comes here time and again, and each
++    * time took some 10 ms to prepare and held its own megabyte. One shader
++    * stands for all of them. A vertex shader has nothing of the program it is
++    * linked in (the fragment shader has: vs_varying_layout), and its variants
++    * are looked up by key whenever it is bound. Only within a context.
++    * PAN_SHARE_VS=0 turns it off.
++    */
++   static int rgds_share_vs = -1;
++   static int rgds_nir_cache = -1;
++   if (rgds_share_vs < 0) {
++      const char *env = getenv("PAN_SHARE_VS");
++      rgds_share_vs = !(env && env[0] == '0');
++      env = getenv("PAN_NIR_CACHE");
++      rgds_nir_cache = !(env && env[0] == '0');
++   }
++   const bool rgds_plain = cso->type == PIPE_SHADER_IR_NIR && !nir->xfb_info &&
++                           cso->stream_output.num_outputs == 0 &&
++                           pan_device(pctx->screen)->arch >= 6 &&
++                           !(nir->info.stage == MESA_SHADER_FRAGMENT &&
++                             nir->info.fs.accesses_pixel_local_storage);
++   const bool rgds_shared =
++      rgds_share_vs && rgds_plain && nir->info.stage == MESA_SHADER_VERTEX;
++   if (rgds_shared) {
++      if (!rgds_ctx->live_vs)
++         rgds_ctx->live_vs = _mesa_hash_table_create(NULL, rgds_live_vs_hash,
++                                                     rgds_live_vs_equals);
++      struct hash_entry *entry =
++         _mesa_hash_table_search(rgds_ctx->live_vs, so->nir_blake3);
++      if (entry) {
++         struct panfrost_uncompiled_shader *there = entry->data;
++         there->live_refcnt++;
++         rgds_ctx->live_vs_hits++;
++         simple_mtx_destroy(&so->lock);
++         ralloc_free(so);
++         ralloc_free(nir);
++         return there;
++      }
++      rgds_ctx->live_vs_misses++;
++      so->live_refcnt = 1;
++   }
+ 
+    /* The driver gets ownership of the nir_shader for graphics. The NIR is
+     * ralloc'd. Free the NIR when we free the uncompiled shader.
+@@ -556,6 +614,30 @@
+    }
+ 
+    struct panfrost_device *dev = pan_device(pctx->screen);
++   struct panfrost_context *ctx = pan_context(pctx);
++
++   /* rgds-plus: the NIR as it is after all of the below, from the disk cache
++    * (see pan_disk_cache.c). PAN_NIR_CACHE=0 turns it off. */
++   const bool rgds_cached = rgds_nir_cache && rgds_plain;
++   if (rgds_cached) {
++      const bool fragcolor =
++         nir->info.stage == MESA_SHADER_FRAGMENT &&
++         (nir->info.outputs_written & BITFIELD_BIT(FRAG_RESULT_COLOR));
++      uint32_t noperspective = 0;
++      nir_shader *ready = panfrost_disk_cache_retrieve_nir(
++         rgds_screen->disk_cache, so, nir->options, &noperspective);
++      if (ready) {
++         rgds_ctx->nir_cache_hits++;
++         ralloc_free(nir);
++         nir = ready;
++         ralloc_steal(so, nir);
++         so->nir = nir;
++         so->fragcolor_lowered = fragcolor;
++         so->noperspective_varyings = noperspective;
++         goto rgds_preprocessed;
++      }
++      rgds_ctx->nir_cache_misses++;
++   }
+ 
+    if (nir->info.stage == MESA_SHADER_FRAGMENT &&
+        nir->info.outputs_written & BITFIELD_BIT(FRAG_RESULT_COLOR)) {
+@@ -598,6 +680,13 @@
+          NIR_PASS(_, nir, panfrost_nir_lower_pls, pan_screen(pctx->screen));
+    }
+ 
++   if (rgds_cached)
++      panfrost_disk_cache_store_nir(rgds_screen->disk_cache, so, nir);
++
++rgds_preprocessed:
++   if (rgds_shared)
++      _mesa_hash_table_insert(rgds_ctx->live_vs, so->nir_blake3, so);
++
+    if (nir->info.stage == MESA_SHADER_VERTEX) {
+       struct pan_varying_layout *varying_layout = &so->vs_varying_layout;
+       pan_varying_collect_formats(varying_layout, nir, dev->arch);
+@@ -607,7 +696,6 @@
+    /* If this shader uses transform feedback, compile the transform
+     * feedback program. This is a special shader variant.
+     */
+-   struct panfrost_context *ctx = pan_context(pctx);
+ 
+    if (so->nir->xfb_info) {
+       so->xfb = calloc(1, sizeof(struct panfrost_compiled_shader));
+@@ -652,6 +740,19 @@
+    struct panfrost_uncompiled_shader *cso =
+       (struct panfrost_uncompiled_shader *)so;
+ 
++   /* rgds-plus: one that stands for several, see panfrost_create_shader_state */
++   if (cso->live_refcnt) {
++      struct panfrost_context *ctx = pan_context(pctx);
++      if (--cso->live_refcnt)
++         return;
++      if (ctx->live_vs) {
++         struct hash_entry *entry =
++            _mesa_hash_table_search(ctx->live_vs, cso->nir_blake3);
++         if (entry && entry->data == cso)
++            _mesa_hash_table_remove(ctx->live_vs, entry);
++      }
++   }
++
+    util_dynarray_foreach(&cso->variants, struct panfrost_compiled_shader, so) {
+       panfrost_bo_unreference(so->bin.bo);
+       panfrost_bo_unreference(so->state.bo);
+--- a/src/mesa/glapi/glapi/gen/ARB_sync.xml
++++ b/src/mesa/glapi/glapi/gen/ARB_sync.xml
+@@ -39,7 +39,8 @@
+     -->
+ 
+ 
+-    <function name="FenceSync" es2="3.0" no_error="true">
++    <function name="FenceSync" es2="3.0" no_error="true"
++              marshal_call_before="GLsync rgds_s = _mesa_glthread_FenceSyncAsync(ctx, condition, flags); if (rgds_s) return rgds_s;">
+         <param name="condition" type="GLenum"/>
+         <param name="flags" type="GLbitfield"/>
+         <return type="GLsync"/>
+@@ -54,14 +55,16 @@
+         <param name="sync" type="GLsync"/>
+     </function>
+ 
+-    <function name="ClientWaitSync" es2="3.0" no_error="true">
++    <function name="ClientWaitSync" es2="3.0" no_error="true"
++              marshal_call_before="GLenum rgds_r = _mesa_glthread_ClientWaitSyncPoll(ctx, sync, flags, timeout); if (rgds_r) return rgds_r;">
+         <param name="sync" type="GLsync"/>
+         <param name="flags" type="GLbitfield"/>
+ 	<param name="timeout" type="GLuint64"/>
+         <return type="GLenum"/>
+     </function>
+ 
+-    <function name="WaitSync" es2="3.0" no_error="true" exec="dlist">
++    <function name="WaitSync" es2="3.0" no_error="true" exec="dlist"
++              marshal_call_before="_mesa_glthread_WaitSyncPre(ctx, sync);">
+         <param name="sync" type="GLsync"/>
+         <param name="flags" type="GLbitfield"/>
+ 	<param name="timeout" type="GLuint64"/>
+@@ -72,7 +75,8 @@
+         <param name="params" type="GLint64 *" output="true" variable_param="pname"/>
+     </function>
+ 
+-    <function name="GetSynciv" es2="3.0">
++    <function name="GetSynciv" es2="3.0"
++              marshal_call_before="if (_mesa_glthread_GetSyncivPoll(ctx, sync, pname, bufSize, length, values)) return;">
+         <param name="sync" type="GLsync"/>
+         <param name="pname" type="GLenum"/>
+         <param name="bufSize" type="GLsizei"/>
+--- a/src/mesa/glapi/glapi/gen/gl_API.xml
++++ b/src/mesa/glapi/glapi/gen/gl_API.xml
+@@ -11046,6 +11046,12 @@
+         <param name="error" type="GLenum"/>
+     </function>
+ 
++    <!-- RGDS: glthread runs the real pipe->flush(&fence) of an asynchronous glFenceSync
++         on the worker thread (PAN_GLTHREAD_ASYNC_FENCE=1). Internal, never called by apps. -->
++    <function name="InternalFenceSyncCreate" es1="1.0" es2="2.0">
++        <param name="sync" type="GLsync"/>
++    </function>
++
+     <function name="DrawArraysUserBuf" es1="1.0" es2="2.0" marshal="custom">
+     </function>
+ 
+--- a/src/mesa/glapi/glapi/gen/static_data.py
++++ b/src/mesa/glapi/glapi/gen/static_data.py
+@@ -1669,6 +1669,7 @@
+     "GetnHistogramARB",
+     "GetnMinmaxARB",
+     "GetnSeparableFilterARB",
++    "InternalFenceSyncCreate",
+ ]
+ 
+ offsets = {}
+--- a/src/mesa/main/glthread.c
++++ b/src/mesa/main/glthread.c
+@@ -41,6 +41,11 @@
+ #include "util/u_thread.h"
+ #include "util/u_cpu_detect.h"
+ #include "util/thread_sched.h"
++#include "util/os_time.h"
++#include "util/u_debug.h"
++#include <inttypes.h>
++#include <stdio.h>
++#include <stdlib.h>
+ 
+ #include "state_tracker/st_context.h"
+ 
+@@ -207,6 +212,23 @@
+    _mesa_glthread_init_dispatch7(ctx, table);
+ }
+ 
++/* PEEL: read a size variable; unset, not a number or outside lo..hi -> def. */
++static unsigned
++peel_glthread_env(const char *name, unsigned def, unsigned lo, unsigned hi)
++{
++   const char *s = os_get_option(name);
++   if (!s || !*s)
++      return def;
++   char *end;
++   long v = strtol(s, &end, 10);
++   if (*end || v < (long)lo || v > (long)hi) {
++      fprintf(stderr, "glthread: %s=%s ignored (allowed %u..%u), using %u\n",
++              name, s, lo, hi, def);
++      return def;
++   }
++   return (unsigned)v;
++}
++
+ void
+ _mesa_glthread_init(struct gl_context *ctx)
+ {
+@@ -218,8 +240,45 @@
+        !screen->caps.allow_mapped_buffers_during_execution)
+       return;
+ 
+-   if (!util_queue_init(&glthread->queue, "gl", MARSHAL_MAX_BATCHES - 2,
++   /* PEEL: size the batch ring. With no variables set this is 8 batches of
++    * 8 KiB, the same ring as upstream (only now heap-allocated). */
++   unsigned num_batches = peel_glthread_env("PEEL_GLTHREAD_BATCHES",
++                                            MARSHAL_MAX_BATCHES, 3,
++                                            MARSHAL_ARRAY_BATCHES);
++   unsigned batch_kb = peel_glthread_env("PEEL_GLTHREAD_BATCH_KB",
++                                         MARSHAL_MAX_CMD_BUFFER_SIZE / 1024,
++                                         MARSHAL_MAX_CMD_BUFFER_SIZE / 1024,
++                                         MARSHAL_MAX_BATCH_KB);
++   if ((size_t)num_batches * batch_kb * 1024 > MARSHAL_MAX_RING_BYTES) {
++      fprintf(stderr, "glthread: %u batches x %u KiB is over %u KiB, using the defaults\n",
++              num_batches, batch_kb, MARSHAL_MAX_RING_BYTES / 1024);
++      num_batches = MARSHAL_MAX_BATCHES;
++      batch_kb = MARSHAL_MAX_CMD_BUFFER_SIZE / 1024;
++   }
++   glthread->num_batches = num_batches;
++   glthread->batch_elems = batch_kb * 1024 / 8;
++   glthread->batch_max_used = glthread->batch_elems - 1;
++   assert(glthread->batch_max_used >= MARSHAL_MAX_CMD_SIZE / 8);
++   glthread->batch_storage =
++      malloc((size_t)num_batches * glthread->batch_elems * sizeof(uint64_t));
++   if (!glthread->batch_storage)
++      return;
++
++   glthread->stats_every = peel_glthread_env("PEEL_GLTHREAD_STATS", 0, 0, 1000000);
++   if (glthread->stats_every == 1)
++      glthread->stats_every = 2000;
++   glthread->stats_peak = 0;
++   glthread->stats_flushes = glthread->stats_full = glthread->stats_wait_ns = 0;
++   glthread->stats_finish = glthread->stats_finish_ns = 0;
++   if (num_batches != MARSHAL_MAX_BATCHES ||
++       batch_kb != MARSHAL_MAX_CMD_BUFFER_SIZE / 1024 || glthread->stats_every)
++      fprintf(stderr, "glthread: %u batches x %u KiB (queue depth %u)\n",
++              num_batches, batch_kb, num_batches - 2);
++
++   if (!util_queue_init(&glthread->queue, "gl", num_batches - 2,
+                         1, UTIL_QUEUE_INIT_WAKE_AT_HALF_EMPTY, NULL)) {
++      free(glthread->batch_storage);
++      glthread->batch_storage = NULL;
+       return;
+    }
+ 
+@@ -231,14 +290,18 @@
+    if (!ctx->MarshalExec) {
+       _mesa_DeinitHashTable(&glthread->VAOs, NULL, NULL);
+       util_queue_destroy(&glthread->queue);
++      free(glthread->batch_storage);
++      glthread->batch_storage = NULL;
+       return;
+    }
+ 
+    _mesa_glthread_init_dispatch(ctx, ctx->MarshalExec);
+    _mesa_init_pixelstore_attrib(ctx, &glthread->Unpack);
+ 
+-   for (unsigned i = 0; i < MARSHAL_MAX_BATCHES; i++) {
++   for (unsigned i = 0; i < glthread->num_batches; i++) {
+       glthread->batches[i].ctx = ctx;
++      glthread->batches[i].buffer =
++         glthread->batch_storage + (size_t)i * glthread->batch_elems;
+       util_queue_fence_init(&glthread->batches[i].fence);
+    }
+    glthread->next_batch = &glthread->batches[glthread->next];
+@@ -280,9 +343,15 @@
+    if (util_queue_is_initialized(&glthread->queue)) {
+       util_queue_destroy(&glthread->queue);
+ 
+-      for (unsigned i = 0; i < MARSHAL_MAX_BATCHES; i++)
++      for (unsigned i = 0; i < glthread->num_batches; i++)
+          util_queue_fence_destroy(&glthread->batches[i].fence);
+ 
++      if (glthread->stats_every)
++         fprintf(stderr, "glthread stats: end, %" PRIu64 " finish waits (%.2f ms)\n",
++                 glthread->stats_finish, (double)glthread->stats_finish_ns / 1e6);
++      free(glthread->batch_storage);
++      glthread->batch_storage = NULL;
++
+       _mesa_DeinitHashTable(&glthread->VAOs, free_vao, NULL);
+       _mesa_glthread_release_upload_buffer(ctx, false);
+    }
+@@ -373,10 +442,37 @@
+ 
+    struct glthread_batch *next = glthread->next_batch;
+ 
+-   util_queue_add_job(&glthread->queue, next, &next->fence,
+-                      glthread_unmarshal_batch, NULL, 0);
++   if (unlikely(glthread->stats_every)) {
++      /* num_queued is read without the queue's lock: a counter, not a decision. */
++      const unsigned queued = *(volatile int *)&glthread->queue.num_queued;
++      const bool full = (int)queued >= glthread->queue.max_jobs;
++      const int64_t t0 = full ? os_time_get_nano() : 0;
++      util_queue_add_job(&glthread->queue, next, &next->fence,
++                         glthread_unmarshal_batch, NULL, 0);
++      if (full) {
++         glthread->stats_full++;
++         glthread->stats_wait_ns += os_time_get_nano() - t0;
++      }
++      if (queued > glthread->stats_peak)
++         glthread->stats_peak = queued;
++      if (++glthread->stats_flushes >= glthread->stats_every) {
++         fprintf(stderr, "glthread stats: %u x %u KiB, %" PRIu64 " batches, %" PRIu64
++                 " into a full queue (waited %.2f ms), peak %u waiting, "
++                 "%" PRIu64 " finish waits (%.2f ms)\n",
++                 glthread->num_batches, glthread->batch_elems * 8 / 1024,
++                 glthread->stats_flushes, glthread->stats_full,
++                 (double)glthread->stats_wait_ns / 1e6, glthread->stats_peak,
++                 glthread->stats_finish, (double)glthread->stats_finish_ns / 1e6);
++         glthread->stats_flushes = glthread->stats_full = glthread->stats_wait_ns = 0;
++         glthread->stats_finish = glthread->stats_finish_ns = 0;
++         glthread->stats_peak = 0;
++      }
++   } else {
++      util_queue_add_job(&glthread->queue, next, &next->fence,
++                         glthread_unmarshal_batch, NULL, 0);
++   }
+    glthread->last = glthread->next;
+-   glthread->next = (glthread->next + 1) % MARSHAL_MAX_BATCHES;
++   glthread->next = (glthread->next + 1) % glthread->num_batches;
+    glthread->next_batch = &glthread->batches[glthread->next];
+ }
+ 
+@@ -406,7 +502,14 @@
+    bool synced = false;
+ 
+    if (!util_queue_fence_is_signalled(&last->fence)) {
+-      util_queue_fence_wait(&last->fence);
++      if (unlikely(glthread->stats_every)) {
++         const int64_t t0 = os_time_get_nano();
++         util_queue_fence_wait(&last->fence);
++         glthread->stats_finish++;
++         glthread->stats_finish_ns += os_time_get_nano() - t0;
++      } else {
++         util_queue_fence_wait(&last->fence);
++      }
+       synced = true;
+    }
+ 
+--- a/src/mesa/main/glthread_draw.c
++++ b/src/mesa/main/glthread_draw.c
+@@ -33,6 +33,11 @@
+ #include "main/glthread_marshal.h"
+ #include "dispatch.h"
+ #include "main/varray.h"
++#include "main/bufferobj.h"
++#include "util/u_atomic.h"
++#include "util/u_debug.h"
++#include <inttypes.h>
++#include <stdio.h>
+ 
+ static inline unsigned
+ get_index_size(GLenum type)
+@@ -40,6 +45,116 @@
+    return 1 << _mesa_get_index_size_shift(type);
+ }
+ 
++/* RGDS: keep the application's index range through the glthread fast path.
++ *
++ * Upstream glthread turns glDrawRangeElements[BaseVertex] into a plain
++ * DrawElements command when no vertex upload is needed, so the driver gets
++ * index_bounds_valid = false and (panfrost) scans the index buffer on the CPU
++ * for every draw. Without glthread, _mesa_DrawRangeElementsBaseVertex passes
++ * the app's start/end to the driver as valid bounds. This restores that
++ * behaviour for the fast path by sending a DrawRangeElementsBaseVertex
++ * command, which the worker executes through the normal exec entry point
++ * (same validation and sanity checks as without glthread).
++ *
++ * PAN_GLTHREAD_KEEP_RANGE:
++ *   1 (default) keep the app's range
++ *   0           upstream behaviour (plain DrawElements commands)
++ *   2           keep the range, but verify it on the worker against the real
++ *               indices; a draw whose indices fall outside [start, end] is
++ *               sent without bounds and logged to stderr. Debug only: it
++ *               costs the same CPU scan as mode 0.
++ * Any other value is treated as 0.
++ */
++static int glthread_keep_range_mode = -1;
++
++static inline int
++glthread_keep_range(void)
++{
++   int mode = p_atomic_read_relaxed(&glthread_keep_range_mode);
++
++   if (unlikely(mode < 0)) {
++      mode = (int)debug_get_num_option("PAN_GLTHREAD_KEEP_RANGE", 1);
++      if (mode < 0 || mode > 2)
++         mode = 0;
++      p_atomic_set(&glthread_keep_range_mode, mode);
++   }
++   return mode;
++}
++
++struct marshal_cmd_DrawRangeElementsBaseVertex
++{
++   struct marshal_cmd_base cmd_base;
++   GLenum8 mode;
++   GLindextype type;
++   GLsizei count;
++   GLint basevertex;
++   GLuint start;
++   GLuint end;
++   const GLvoid *indices;
++};
++
++/* Mode 2 only. Returns false if the indices in the bound element buffer are
++ * outside [start, end]. Draws that can't be checked (errors, no element
++ * buffer, out-of-range offset) return true and go to the exec entry point,
++ * which validates them exactly as without glthread.
++ */
++static bool
++glthread_keep_range_verify(struct gl_context *ctx, GLenum mode, GLuint start,
++                           GLuint end, GLsizei count, GLenum type,
++                           const GLvoid *indices, GLint basevertex)
++{
++   /* Debug counters; one glthread worker per context, so they are only
++    * approximate if several contexts draw at once. */
++   static uint64_t checked, mismatches;
++   struct gl_buffer_object *obj = ctx->Array.VAO->IndexBufferObj;
++
++   if (count <= 0 || !_mesa_is_index_type_valid(type) || !obj ||
++       !obj->buffer || end < start || mode >= 32 ||
++       !((1u << mode) & ctx->SupportedPrimMask))
++      return true;
++
++   const unsigned shift = _mesa_get_index_size_shift(type);
++   const unsigned index_size = 1u << shift;
++   const uintptr_t offset = (uintptr_t)indices;
++
++   if (offset % index_size || offset > (uintptr_t)obj->Size ||
++       (uint64_t)count * index_size > (uint64_t)obj->Size - offset)
++      return true;
++
++   const void *map =
++      _mesa_bufferobj_map_range(ctx, offset, (GLsizeiptr)count * index_size,
++                                GL_MAP_READ_BIT, obj, MAP_INTERNAL);
++   if (!map)
++      return true;
++
++   GLuint min_index = ~0u, max_index = 0;
++   vbo_get_minmax_index_mapped(count, index_size,
++                               ctx->Array._RestartIndex[shift],
++                               ctx->Array._PrimitiveRestart[shift], map,
++                               &min_index, &max_index);
++   _mesa_bufferobj_unmap(ctx, obj, MAP_INTERNAL);
++
++   /* min > max: every index was the restart index, nothing is fetched. */
++   const bool ok = min_index > max_index ||
++                   (min_index >= start && max_index <= end);
++
++   checked++;
++   if (!ok) {
++      mismatches++;
++      if (mismatches <= 20) {
++         fprintf(stderr, "glthread keep-range: app range [%u, %u] but indices "
++                 "[%u, %u] (count %d, type 0x%x, basevertex %d); "
++                 "drawing without bounds\n",
++                 start, end, min_index, max_index, count, type, basevertex);
++      }
++   }
++   if ((checked % 10000) == 0 || (!ok && mismatches <= 20)) {
++      fprintf(stderr, "glthread keep-range verify: %" PRIu64 " draws checked, "
++              "%" PRIu64 " mismatches\n", checked, mismatches);
++   }
++   return ok;
++}
++
+ static inline GLindextype
+ encode_index_type(GLenum type)
+ {
+@@ -820,7 +935,25 @@
+          mode >= 32 || !((1u << mode) & ctx->SupportedPrimMask) /* GL_INVALID_ENUM */
+          ))) {
+       if (drawid == 0 && baseinstance == 0) {
+-         if (instance_count == 1 && basevertex == 0) {
++         if (index_bounds_valid && instance_count == 1 &&
++             glthread_keep_range()) {
++            /* RGDS: DrawRangeElements[BaseVertex]: keep start/end so the
++             * driver gets index_bounds_valid (see glthread_keep_range).
++             * index_bounds_valid is a compile-time constant in every caller,
++             * so the other draw entry points are unchanged.
++             */
++            int cmd_size = sizeof(struct marshal_cmd_DrawRangeElementsBaseVertex);
++            struct marshal_cmd_DrawRangeElementsBaseVertex *cmd =
++                  _mesa_glthread_allocate_command(ctx, DISPATCH_CMD_DrawRangeElementsBaseVertex, cmd_size);
++
++            cmd->mode = MIN2(mode, 0xff); /* clamped to 0xff (invalid enum) */
++            cmd->type = encode_index_type(type);
++            cmd->count = count;
++            cmd->basevertex = basevertex;
++            cmd->start = min_index;
++            cmd->end = max_index;
++            cmd->indices = indices;
++         } else if (instance_count == 1 && basevertex == 0) {
+             if ((count & 0xffff) == count && (uintptr_t)indices <= UINT16_MAX) {
+                /* Packed version of DrawElements: 16-bit count and 16-bit index offset,
+                 * reducing the call size by 8 bytes.
+@@ -1900,8 +2033,26 @@
+ _mesa_unmarshal_DrawRangeElementsBaseVertex(struct gl_context *ctx,
+                                             const struct marshal_cmd_DrawRangeElementsBaseVertex *cmd)
+ {
+-   UNREACHABLE("should never end up here");
+-   return 0;
++   /* RGDS: only sent by draw_elements() when PAN_GLTHREAD_KEEP_RANGE != 0. */
++   const GLenum mode = cmd->mode;
++   const GLenum type = _mesa_decode_index_type(cmd->type);
++   const GLsizei count = cmd->count;
++   const GLint basevertex = cmd->basevertex;
++   const GLvoid *indices = cmd->indices;
++
++   if (unlikely(p_atomic_read_relaxed(&glthread_keep_range_mode) == 2) &&
++       !glthread_keep_range_verify(ctx, mode, cmd->start, cmd->end, count,
++                                   type, indices, basevertex)) {
++      /* Same call the upstream fast path would have made. */
++      CALL_DrawElementsInstancedBaseVertex(ctx->Dispatch.Current,
++                                           (mode, count, type, indices, 1,
++                                            basevertex));
++   } else {
++      CALL_DrawRangeElementsBaseVertex(ctx->Dispatch.Current,
++                                       (mode, cmd->start, cmd->end, count,
++                                        type, indices, basevertex));
++   }
++   return align(sizeof(*cmd), 8) / 8;
+ }
+ 
+ uint32_t
+--- a/src/mesa/main/glthread.h
++++ b/src/mesa/main/glthread.h
+@@ -48,6 +48,24 @@
+  */
+ #define MARSHAL_MAX_BATCHES 8
+ 
++/* PEEL: the batch ring is sized at run time (see _mesa_glthread_init):
++ *   PEEL_GLTHREAD_BATCHES   batch slots, 3..MARSHAL_ARRAY_BATCHES (default
++ *                           MARSHAL_MAX_BATCHES = 8, the upstream value). The
++ *                           queue holds slots - 2 batches waiting for the worker.
++ *   PEEL_GLTHREAD_BATCH_KB  size of one batch in KiB, 8..64 (default 8 =
++ *                           MARSHAL_MAX_CMD_BUFFER_SIZE, the upstream value).
++ *   PEEL_GLTHREAD_STATS     1: print queue counters to stderr every 2000 batches
++ *                           (N > 1: every N batches).
++ * A value that is unset, not a number or out of range means the default for
++ * that variable, so with nothing set the ring is exactly the upstream one.
++ * The largest single command stays MARSHAL_MAX_CMD_SIZE whatever the batch
++ * size, so which calls are queued and which run synchronously, and their
++ * order, do not change; only how many commands go into one batch and how
++ * many batches may wait. */
++#define MARSHAL_ARRAY_BATCHES 64
++#define MARSHAL_MAX_BATCH_KB 64
++#define MARSHAL_MAX_RING_BYTES (4 * 1024 * 1024)
++
+ /* Special value for glEnableClientState(GL_PRIMITIVE_RESTART_NV). */
+ #define VERT_ATTRIB_PRIMITIVE_RESTART_NV -1
+ 
+@@ -156,8 +174,9 @@
+     */
+    unsigned used;
+ 
+-   /** Data contained in the command buffer. */
+-   uint64_t buffer[MARSHAL_MAX_CMD_BUFFER_SIZE / 8];
++   /** Data contained in the command buffer (glthread_state::batch_elems
++    * uint64_t elements, allocated in _mesa_glthread_init). */
++   uint64_t *buffer;
+ };
+ 
+ struct glthread_client_attrib {
+@@ -217,8 +236,30 @@
+    unsigned pin_thread_counter;
+    unsigned thread_sched_state;
+ 
+-   /** The ring of batches in memory. */
+-   struct glthread_batch batches[MARSHAL_MAX_BATCHES];
++   /** The ring of batches in memory (num_batches of them are used). */
++   struct glthread_batch batches[MARSHAL_ARRAY_BATCHES];
++
++   /** PEEL: batch slots in use, 3..MARSHAL_ARRAY_BATCHES (PEEL_GLTHREAD_BATCHES). */
++   unsigned num_batches;
++
++   /** PEEL: uint64_t elements in one batch buffer (PEEL_GLTHREAD_BATCH_KB * 128). */
++   unsigned batch_elems;
++
++   /** PEEL: most elements commands may fill in one batch; one element stays
++    * free for the end marker. Upstream: MARSHAL_MAX_CMD_SIZE / 8. */
++   unsigned batch_max_used;
++
++   /** PEEL: one allocation holding every batch buffer. */
++   uint64_t *batch_storage;
++
++   /** PEEL: PEEL_GLTHREAD_STATS counters (application thread only). */
++   unsigned stats_every;         /* 0 = off, else a line every this many batches */
++   unsigned stats_peak;          /* most jobs seen waiting when a batch was queued */
++   uint64_t stats_flushes;       /* batches queued since the last line */
++   uint64_t stats_full;          /* of them, queued into a full queue (it waited) */
++   uint64_t stats_wait_ns;       /* time spent in util_queue_add_job for those */
++   uint64_t stats_finish;        /* _mesa_glthread_finish calls that had to wait */
++   uint64_t stats_finish_ns;     /* time spent waiting in them */
+ 
+    /** Pointer to the batch currently being filled. */
+    struct glthread_batch *next_batch;
+--- a/src/mesa/main/glthread_list.c
++++ b/src/mesa/main/glthread_list.c
+@@ -61,7 +61,7 @@
+    /* If the last call is CallList and there is enough space to append another list... */
+    if (last &&
+        _mesa_glthread_call_is_last(glthread, &last->cmd_base, last->num_slots) &&
+-       glthread->used + 1 <= MARSHAL_MAX_CMD_SIZE / 8) {
++       glthread->used + 1 <= glthread->batch_max_used) {
+       STATIC_ASSERT(sizeof(*last) == 8);
+ 
+       /* Add the list to the last call. */
+--- a/src/mesa/main/glthread_marshal.h
++++ b/src/mesa/main/glthread_marshal.h
+@@ -55,6 +55,14 @@
+ /* This must be included after "struct marshal_cmd_base" because it uses it. */
+ #include "marshal_generated.h"
+ 
++/* RGDS cand7: asynchronous FenceSync (syncobj.c). All are no-ops that return "not handled"
++ * unless PAN_GLTHREAD_ASYNC_FENCE=1. */
++GLsync _mesa_glthread_FenceSyncAsync(struct gl_context *ctx, GLenum condition, GLbitfield flags);
++GLenum _mesa_glthread_ClientWaitSyncPoll(struct gl_context *ctx, GLsync sync, GLbitfield flags, GLuint64 timeout);
++bool _mesa_glthread_GetSyncivPoll(struct gl_context *ctx, GLsync sync, GLenum pname, GLsizei bufSize,
++                                  GLsizei *length, GLint *values);
++void _mesa_glthread_WaitSyncPre(struct gl_context *ctx, GLsync sync);
++
+ typedef uint32_t (*_mesa_unmarshal_func)(struct gl_context *ctx,
+                                          const void *restrict cmd);
+ extern const _mesa_unmarshal_func _mesa_unmarshal_dispatch[NUM_DISPATCH_CMD];
+@@ -98,7 +106,7 @@
+ 
+    assert (num_elements <= MARSHAL_MAX_CMD_SIZE / 8);
+ 
+-   if (unlikely(glthread->used + num_elements > MARSHAL_MAX_CMD_SIZE / 8))
++   if (unlikely(glthread->used + num_elements > glthread->batch_max_used))
+       _mesa_glthread_flush_batch(ctx);
+ 
+    struct glthread_batch *next = glthread->next_batch;
+--- a/src/mesa/main/robustness.c
++++ b/src/mesa/main/robustness.c
+@@ -31,6 +31,7 @@
+ #include "api_exec_decl.h"
+ #include "glthread_marshal.h"
+ #include "state_tracker/st_cb_flush.h"
++#include "syncobj.h"
+ 
+ static void GLAPIENTRY
+ _context_lost_GetSynciv(GLsync sync, GLenum pname, GLsizei bufSize,
+@@ -101,6 +102,8 @@
+       SET_GetError(ctx->Dispatch.ContextLost, _mesa_GetError);
+       SET_GetGraphicsResetStatusARB(ctx->Dispatch.ContextLost, _mesa_GetGraphicsResetStatusARB);
+       SET_GetSynciv(ctx->Dispatch.ContextLost, _context_lost_GetSynciv);
++      /* RGDS cand7: a queued async fence create must still complete (else its waiters block) */
++      SET_InternalFenceSyncCreate(ctx->Dispatch.ContextLost, _mesa_InternalFenceSyncCreate_lost);
+       SET_GetQueryObjectuiv(ctx->Dispatch.ContextLost, _context_lost_GetQueryObjectuiv);
+    }
+ 
+--- a/src/mesa/main/syncobj.c
++++ b/src/mesa/main/syncobj.c
+@@ -74,6 +74,173 @@
+ #include "pipe/p_context.h"
+ #include "pipe/p_screen.h"
+ 
++#include "util/u_queue.h"
++#include "util/os_time.h"
++#include "util/u_debug.h"
++#include "util/u_thread.h"
++#include "util/u_atomic.h"
++#include "util/os_misc.h"
++#include "glthread_marshal.h"
++#include <stdio.h>
++#include <inttypes.h>
++
++/* ------------------------------------------------------------------------
++ * RGDS cand7: asynchronous glFenceSync for glthread contexts (PAN_GLTHREAD_ASYNC_FENCE=1).
++ * (Peel, 2026-12-11: rebased onto the run-time glthread queue size tree; check mode =2 added.)
++ *
++ * glFenceSync used to drain the glthread queue (sync marshalling) and then call pipe->flush
++ * on the application thread. With the switch on, the handle is returned at once and the real
++ * pipe->flush(&fence) is a command in the context's own batch stream (so it covers every
++ * earlier command, same FIFO). A sync object therefore has two phases:
++ *   pending: handle exists, fence does not, the create command is queued or running;
++ *   created: fence is set (NULL = nothing to wait for, signalled, as before).
++ * Rules (see perf/cand7/README.md):
++ *  I1 "fence == NULL means signalled" holds only while !pending; fence and pending change
++ *     together under base.mutex, and `created` is signalled after that.
++ *  I3 nothing blocks on `created` inside a glthread worker batch (the worker holds the shared
++ *     TexMutex / BufferObjects mutexes); WaitSync waits on the application thread before queueing.
++ *  I5 the fast paths on the application thread never touch ctx->pipe; fence_finish gets a NULL context.
++ * ------------------------------------------------------------------------ */
++struct rgds_sync {
++   struct gl_sync_object base;      /* must be first: every sync object is allocated as this */
++   bool pending;                    /* protected by base.mutex */
++   struct gl_context *owner;        /* creating context (async creates only), else NULL */
++   struct util_queue_fence created; /* unsignalled while pending; signalled after pending = false */
++};
++
++static inline struct rgds_sync *
++rgds_sync(struct gl_sync_object *so)
++{
++   return (struct rgds_sync *)so;
++}
++
++/* PAN_GLTHREAD_ASYNC_FENCE, read once per process:
++ *   unset, "0" or anything else  off: upstream behaviour (one flag test per sync call)
++ *   "1"                          on
++ *   "2"                          on + check mode (rgds_check_fail below, stats line every 500
++ *                                creates unless PAN_GLTHREAD_STATS says otherwise)
++ * Only exactly "1" makes the Peel core leave out its glFlush after the compose fence
++ * (PEEL_GL_COMPOSE_NODRAIN); with "2" the core keeps it, which changes nothing here. */
++static int
++rgds_async_fence_mode(void)
++{
++   static int v = -1;
++   int r = p_atomic_read(&v);
++   if (r < 0) {
++      const char *s = os_get_option("PAN_GLTHREAD_ASYNC_FENCE");
++      r = (s && (s[0] == '1' || s[0] == '2') && s[1] == '\0') ? s[0] - '0' : 0;
++      p_atomic_set(&v, r);
++   }
++   return r;
++}
++
++static inline bool
++rgds_async_fence_enabled(void)
++{
++   return rgds_async_fence_mode() != 0;
++}
++
++static inline bool
++rgds_check_mode(void)
++{
++   return rgds_async_fence_mode() == 2;
++}
++
++static struct {
++   uint32_t creates;        /* async glFenceSync calls */
++   uint32_t polls;          /* ClientWaitSync(timeout 0) answered on the application thread */
++   uint32_t polls_pending;  /*   of them: create not run yet (TIMEOUT_EXPIRED) */
++   uint32_t status;         /* GetSynciv(SYNC_STATUS) answered on the application thread */
++   uint32_t status_pending; /*   of them: create not run yet (UNSIGNALED) */
++   uint32_t drains_avoided; /* fast answers given while the worker still had work (old code drained) */
++   uint32_t pre_waits;      /* WaitSync pre-hook had to wait for another context's pending create */
++   uint32_t slow_waits;     /* timeout > 0 wait that had to wait for a pending create */
++   uint32_t worker_waits;   /* a wait for a pending create inside a glthread worker: must stay 0 */
++   uint32_t check_fail;     /* check mode 2: invariant failures, must stay 0 */
++   uint32_t max_wait_us;    /* check mode 2: longest wait for a pending create (any thread) */
++   uint32_t last_print;
++} rgds_fs;
++
++/* Check mode 2: count an invariant failure; the first 20 also go to stderr at once. */
++static void
++rgds_check_fail(const char *what)
++{
++   uint32_t n = p_atomic_inc_return(&rgds_fs.check_fail);
++   if (n <= 20)
++      fprintf(stderr, "glthread async fence CHECK FAILED (%u): %s\n", n, what);
++}
++
++static void
++rgds_note_worker_wait(void)
++{
++   p_atomic_inc(&rgds_fs.worker_waits);
++   if (rgds_check_mode())
++      rgds_check_fail("a glthread worker waits for a pending fence create (rule I3, deadlock risk)");
++}
++
++static void
++rgds_note_wait_time(int64_t start_ns)
++{
++   if (!rgds_check_mode())
++      return;
++   const int64_t us = (os_time_get_nano() - start_ns) / 1000;
++   const uint32_t v = us > (int64_t)UINT32_MAX ? UINT32_MAX : (uint32_t)us;
++   uint32_t cur = p_atomic_read(&rgds_fs.max_wait_us);
++   while (v > cur) {
++      uint32_t was = p_atomic_cmpxchg(&rgds_fs.max_wait_us, cur, v);
++      if (was == cur)
++         break;
++      cur = was;
++   }
++}
++
++static void
++rgds_fence_stats_maybe(void)
++{
++   static int every = -1;
++   if (every < 0) {
++      every = (int)debug_get_num_option("PAN_GLTHREAD_STATS", rgds_check_mode() ? 1 : 0);
++      if (every == 1)
++         every = 500; /* PAN_GLTHREAD_STATS=1: a line every 500 async creates */
++   }
++   if (every <= 0)
++      return;
++   uint32_t c = p_atomic_read(&rgds_fs.creates);
++   if (c - rgds_fs.last_print < (uint32_t)every)
++      return;
++   rgds_fs.last_print = c;
++   fprintf(stderr, "glthread fence stats: %u async creates, %u polls (%u pending), %u status polls (%u pending), "
++           "%u drains avoided, %u WaitSync pre-waits, %u slow waits, %u waits in a worker, "
++           "%u check failures, longest pending wait %u us\n",
++           c, p_atomic_read(&rgds_fs.polls), p_atomic_read(&rgds_fs.polls_pending),
++           p_atomic_read(&rgds_fs.status), p_atomic_read(&rgds_fs.status_pending),
++           p_atomic_read(&rgds_fs.drains_avoided), p_atomic_read(&rgds_fs.pre_waits),
++           p_atomic_read(&rgds_fs.slow_waits), p_atomic_read(&rgds_fs.worker_waits),
++           p_atomic_read(&rgds_fs.check_fail), p_atomic_read(&rgds_fs.max_wait_us));
++}
++
++#ifdef RGDS_FENCE_TEST
++/* PC test builds only (x86 llvmpipe test tree): knobs that widen race windows or break a rule on
++ * purpose, so a test can prove it is able to see the failure. Never part of the shipped patch build. */
++static unsigned rgds_test_delay_us(void) { static int v = -1; if (v < 0) v = (int)debug_get_num_option("PAN_GLTHREAD_ASYNC_FENCE_TEST_DELAY_US", 0); return (unsigned)v; }
++static bool rgds_test_early(void) { static int v = -1; if (v < 0) v = debug_get_bool_option("PAN_GLTHREAD_ASYNC_FENCE_TEST_EARLY", false); return v; }
++static bool rgds_test_nopre(void) { static int v = -1; if (v < 0) v = debug_get_bool_option("PAN_GLTHREAD_ASYNC_FENCE_TEST_NOPRE", false); return v; }
++#endif
++
++static bool
++rgds_in_glthread_worker(struct gl_context *ctx)
++{
++   return ctx->GLThread.enabled && ctx->GLThread.queue.threads &&
++          u_thread_is_self(ctx->GLThread.queue.threads[0]);
++}
++
++static bool
++rgds_glthread_busy(struct gl_context *ctx)
++{
++   struct glthread_state *g = &ctx->GLThread;
++   return g->used || !util_queue_fence_is_signalled(&g->batches[g->last].fence);
++}
++
+ /**
+  * Allocate/init the context state related to sync objects.
+  */
+@@ -96,10 +263,13 @@
+ static struct gl_sync_object *
+ new_sync_object(struct gl_context *ctx)
+ {
+-   struct gl_sync_object *so = CALLOC_STRUCT(gl_sync_object);
++   struct rgds_sync *rs = CALLOC_STRUCT(rgds_sync);
+ 
+-   simple_mtx_init(&so->mutex, mtx_plain);
+-   return so;
++   if (!rs)
++      return NULL;
++   simple_mtx_init(&rs->base.mutex, mtx_plain);
++   util_queue_fence_init(&rs->created); /* signalled, pending = false: the classic synchronous object */
++   return &rs->base;
+ }
+ 
+ static void
+@@ -108,8 +278,14 @@
+ {
+    struct pipe_screen *screen = ctx->pipe->screen;
+ 
++   if (unlikely(rgds_check_mode()) &&
++       (rgds_sync(obj)->pending || !util_queue_fence_is_signalled(&rgds_sync(obj)->created)))
++      rgds_check_fail("sync object freed while its fence create is pending");
+    screen->fence_reference(screen, &obj->fence, NULL);
+    simple_mtx_destroy(&obj->mutex);
++   /* reached with RefCount 0 only, i.e. after the create command dropped its reference, which it
++    * does after signalling `created` */
++   util_queue_fence_destroy(&rgds_sync(obj)->created);
+    free(obj->Label);
+    FREE(obj);
+ }
+@@ -122,11 +298,34 @@
+    struct pipe_context *pipe = ctx->pipe;
+    struct pipe_screen *screen = pipe->screen;
+    struct pipe_fence_handle *fence = NULL;
++   struct rgds_sync *rs = rgds_sync(obj);
+ 
+    MESA_TRACE_FUNC();
+ 
+-   /* If the fence doesn't exist, assume it's signalled. */
+    simple_mtx_lock(&obj->mutex);
++   if (unlikely(rs->pending)) {
++      /* RGDS cand7: the fence is not created yet, so the sync cannot be signalled. */
++      simple_mtx_unlock(&obj->mutex);
++      if (timeout == 0)
++         return;
++      if (rgds_in_glthread_worker(ctx))
++         rgds_note_worker_wait();
++      p_atomic_inc(&rgds_fs.slow_waits);
++      const int64_t wait_start = os_time_get_nano();
++      const int64_t abs_timeout = os_time_get_absolute_timeout(timeout);
++      const bool created = util_queue_fence_wait_timeout(&rs->created, abs_timeout);
++      rgds_note_wait_time(wait_start);
++      if (!created)
++         return;
++      if (abs_timeout != (int64_t)OS_TIMEOUT_INFINITE) {
++         const int64_t now = os_time_get_nano();
++         timeout = abs_timeout > now ? (GLuint64)(abs_timeout - now) : 0;
++      }
++      simple_mtx_lock(&obj->mutex);
++      assert(!rs->pending);
++   }
++
++   /* If the fence doesn't exist, assume it's signalled. (Only valid when not pending.) */
+    if (!obj->fence) {
+       simple_mtx_unlock(&obj->mutex);
+       obj->StatusFlag = GL_TRUE;
+@@ -417,8 +616,21 @@
+       return;
+    }
+ 
+-   /* If the fence doesn't exist, assume it's signalled. */
+    simple_mtx_lock(&syncObj->mutex);
++   if (unlikely(rgds_sync(syncObj)->pending)) {
++      /* RGDS cand7: only reachable from a direct (non-glthread) context waiting for another
++       * context's pending create, or if the WaitSync pre-hook was skipped. Never treat it as
++       * signalled. Inside a glthread worker this wait is the dangerous one (rule I3). */
++      simple_mtx_unlock(&syncObj->mutex);
++      if (rgds_in_glthread_worker(ctx))
++         rgds_note_worker_wait();
++      const int64_t wait_start = os_time_get_nano();
++      util_queue_fence_wait(&rgds_sync(syncObj)->created);
++      rgds_note_wait_time(wait_start);
++      simple_mtx_lock(&syncObj->mutex);
++   }
++
++   /* If the fence doesn't exist, assume it's signalled. */
+    if (!syncObj->fence) {
+       simple_mtx_unlock(&syncObj->mutex);
+       syncObj->StatusFlag = GL_TRUE;
+@@ -543,3 +755,229 @@
+ 
+    _mesa_unref_sync_object(ctx, syncObj, 1);
+ }
++
++
++/* ======================================================================== *
++ * RGDS cand7: glthread side of the asynchronous FenceSync
++ * ======================================================================== */
++
++/* Runs on the worker (inside glthread_unmarshal_batch) or inline on the application thread
++ * (_mesa_glthread_finish executing a partial batch). Always runs to the end, so `created` is
++ * always signalled (G3). */
++static void
++rgds_sync_publish(struct gl_context *ctx, struct gl_sync_object *so, struct pipe_fence_handle *f)
++{
++   struct rgds_sync *rs = rgds_sync(so);
++
++   simple_mtx_lock(&so->mutex);
++   if (unlikely(rgds_check_mode()) && (!rs->pending || so->fence))
++      rgds_check_fail("fence create ran on an object that was not pending");
++   so->fence = f;
++   rs->pending = false;
++   simple_mtx_unlock(&so->mutex);
++   util_queue_fence_signal(&rs->created);
++   /* the create command's own reference, dropped LAST (after the signal) */
++   _mesa_unref_sync_object(ctx, so, 1);
++}
++
++void GLAPIENTRY
++_mesa_InternalFenceSyncCreate(GLsync sync)
++{
++   GET_CURRENT_CONTEXT(ctx);
++   struct pipe_fence_handle *f = NULL;
++
++#ifdef RGDS_FENCE_TEST
++   if (rgds_test_delay_us())
++      os_time_sleep(rgds_test_delay_us());
++#endif
++   /* flags 0, not PIPE_FLUSH_DEFERRED: the fast paths wait on the fence with no context. */
++   ctx->pipe->flush(ctx->pipe, &f, 0);
++   rgds_sync_publish(ctx, (struct gl_sync_object *)sync, f);
++}
++
++void GLAPIENTRY
++_mesa_InternalFenceSyncCreate_lost(GLsync sync)
++{
++   GET_CURRENT_CONTEXT(ctx);
++   /* context lost: no flush, no fence = signalled (the old FenceSync was a no-op returning 0) */
++   rgds_sync_publish(ctx, (struct gl_sync_object *)sync, NULL);
++}
++
++GLsync
++_mesa_glthread_FenceSyncAsync(struct gl_context *ctx, GLenum condition, GLbitfield flags)
++{
++   struct glthread_state *g = &ctx->GLThread;
++
++   /* NULL = take the old synchronous path (it also reports every argument error in order) */
++   if (!rgds_async_fence_enabled() || !g->enabled || g->inside_begin_end ||
++       ctx->Dispatch.Current == ctx->Dispatch.ContextLost ||
++       condition != GL_SYNC_GPU_COMMANDS_COMPLETE || flags != 0)
++      return NULL;
++
++   struct gl_sync_object *so = new_sync_object(ctx);
++   if (!so)
++      return NULL;
++   struct rgds_sync *rs = rgds_sync(so);
++
++   so->Name = 1;
++   so->RefCount = 2; /* the application's + the create command's */
++   so->DeletePending = GL_FALSE;
++   so->SyncCondition = condition;
++   so->Flags = flags;
++   so->StatusFlag = 0;
++   rs->pending = true;
++   rs->owner = ctx;
++   util_queue_fence_reset(&rs->created);
++
++   simple_mtx_lock(&ctx->Shared->Mutex);
++   _mesa_set_add(ctx->Shared->SyncObjects, so);
++   simple_mtx_unlock(&ctx->Shared->Mutex);
++
++   _mesa_marshal_InternalFenceSyncCreate((GLsync)so);
++   /* Queue the batch that holds the create command now (G3/G4): a poller must never wait for a
++    * batch that nobody sends. */
++   _mesa_glthread_flush_batch(ctx);
++
++   p_atomic_inc(&rgds_fs.creates);
++   rgds_fence_stats_maybe();
++   return (GLsync)so;
++}
++
++/* Poll without draining. Returns GL_ALREADY_SIGNALED or GL_TIMEOUT_EXPIRED. Never "signalled"
++ * for a pending object (G1). */
++/* Only objects made by _mesa_glthread_FenceSyncAsync (owner set, fence made with flush flags 0)
++ * may be answered without a drain: a classic object can carry a PIPE_FLUSH_DEFERRED fence that a
++ * context-free fence_finish would never see flushed. */
++static inline bool
++rgds_fast_poll_ok(struct gl_context *ctx, struct gl_sync_object *so)
++{
++   return rgds_sync(so)->owner != NULL && ctx->Dispatch.Current != ctx->Dispatch.ContextLost;
++}
++
++static GLenum
++rgds_poll(struct gl_context *ctx, struct gl_sync_object *so, bool *pending)
++{
++   struct rgds_sync *rs = rgds_sync(so);
++   struct pipe_screen *screen = ctx->pipe->screen;
++   struct pipe_fence_handle *fence = NULL;
++   GLenum ret = GL_TIMEOUT_EXPIRED;
++
++   *pending = false;
++   if (so->StatusFlag)
++      return GL_ALREADY_SIGNALED;
++
++   simple_mtx_lock(&so->mutex);
++   if (rs->pending) {
++      simple_mtx_unlock(&so->mutex);
++      *pending = true;
++#ifdef RGDS_FENCE_TEST
++      if (rgds_test_early())
++         return GL_ALREADY_SIGNALED; /* deliberate bug, to prove the oracle sees it */
++#endif
++      return GL_TIMEOUT_EXPIRED;
++   }
++   if (!so->fence) {
++      simple_mtx_unlock(&so->mutex);
++      so->StatusFlag = GL_TRUE;
++      return GL_ALREADY_SIGNALED;
++   }
++   screen->fence_reference(screen, &fence, so->fence);
++   simple_mtx_unlock(&so->mutex);
++
++   /* NULL context (I5): the application thread must not touch ctx->pipe */
++   if (screen->fence_finish(screen, NULL, fence, 0)) {
++      simple_mtx_lock(&so->mutex);
++      screen->fence_reference(screen, &so->fence, NULL);
++      simple_mtx_unlock(&so->mutex);
++      so->StatusFlag = GL_TRUE;
++      ret = GL_ALREADY_SIGNALED;
++   }
++   screen->fence_reference(screen, &fence, NULL);
++   return ret;
++}
++
++GLenum
++_mesa_glthread_ClientWaitSyncPoll(struct gl_context *ctx, GLsync sync, GLbitfield flags, GLuint64 timeout)
++{
++   if (timeout != 0 || (flags & ~GL_SYNC_FLUSH_COMMANDS_BIT) != 0 ||
++       !rgds_async_fence_enabled() || !ctx->GLThread.enabled || ctx->GLThread.inside_begin_end)
++      return 0;
++
++   struct gl_sync_object *so = _mesa_get_and_ref_sync(ctx, sync, true);
++   if (!so)
++      return 0; /* the old path reports the error */
++   if (!rgds_fast_poll_ok(ctx, so)) {
++      _mesa_unref_sync_object(ctx, so, 1);
++      return 0;
++   }
++
++   const bool busy = rgds_glthread_busy(ctx);
++   bool pending;
++   GLenum ret = rgds_poll(ctx, so, &pending);
++
++   p_atomic_inc(&rgds_fs.polls);
++   if (pending)
++      p_atomic_inc(&rgds_fs.polls_pending);
++   if (busy)
++      p_atomic_inc(&rgds_fs.drains_avoided);
++   _mesa_unref_sync_object(ctx, so, 1);
++   return ret;
++}
++
++bool
++_mesa_glthread_GetSyncivPoll(struct gl_context *ctx, GLsync sync, GLenum pname, GLsizei bufSize,
++                             GLsizei *length, GLint *values)
++{
++   if (pname != GL_SYNC_STATUS || bufSize < 1 || !values ||
++       !rgds_async_fence_enabled() || !ctx->GLThread.enabled || ctx->GLThread.inside_begin_end)
++      return false;
++
++   struct gl_sync_object *so = _mesa_get_and_ref_sync(ctx, sync, true);
++   if (!so)
++      return false;
++   if (!rgds_fast_poll_ok(ctx, so)) {
++      _mesa_unref_sync_object(ctx, so, 1);
++      return false;
++   }
++
++   const bool busy = rgds_glthread_busy(ctx);
++   bool pending;
++   GLenum r = rgds_poll(ctx, so, &pending);
++
++   p_atomic_inc(&rgds_fs.status);
++   if (pending)
++      p_atomic_inc(&rgds_fs.status_pending);
++   if (busy)
++      p_atomic_inc(&rgds_fs.drains_avoided);
++   values[0] = r == GL_ALREADY_SIGNALED ? GL_SIGNALED : GL_UNSIGNALED;
++   if (length)
++      *length = 1;
++   _mesa_unref_sync_object(ctx, so, 1);
++   return true;
++}
++
++/* WaitSync is marshalled asynchronously and its worker body must never wait for a pending
++ * create (rule I3). If the sync belongs to another context, wait here, on the application
++ * thread holding no lock, before the command is queued. Same-context syncs need nothing: the
++ * create command is ahead of the WaitSync command in the same FIFO. */
++void
++_mesa_glthread_WaitSyncPre(struct gl_context *ctx, GLsync sync)
++{
++   if (!rgds_async_fence_enabled())
++      return;
++#ifdef RGDS_FENCE_TEST
++   if (rgds_test_nopre())
++      return; /* negative control */
++#endif
++   struct gl_sync_object *so = _mesa_get_and_ref_sync(ctx, sync, true);
++   if (!so)
++      return;
++   struct rgds_sync *rs = rgds_sync(so);
++   if (rs->owner != ctx && !util_queue_fence_is_signalled(&rs->created)) {
++      p_atomic_inc(&rgds_fs.pre_waits);
++      const int64_t wait_start = os_time_get_nano();
++      util_queue_fence_wait(&rs->created);
++      rgds_note_wait_time(wait_start);
++   }
++   _mesa_unref_sync_object(ctx, so, 1);
++}
+--- a/src/mesa/main/syncobj.h
++++ b/src/mesa/main/syncobj.h
+@@ -54,4 +54,8 @@
+ _mesa_unref_sync_object(struct gl_context *ctx, struct gl_sync_object *syncObj,
+                         int amount);
+ 
++/* RGDS cand7: InternalFenceSyncCreate for a lost context (completes the sync, no flush) */
++extern void GLAPIENTRY
++_mesa_InternalFenceSyncCreate_lost(GLsync sync);
++
+ #endif /* SYNCOBJ_H */
