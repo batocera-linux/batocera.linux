@@ -121,25 +121,6 @@
 
 &pinctrl {
         btns {
-		/* batocera - joypad pins */
-		btn_pins: btn-pins {
-			rockchip,pins = <1 RK_PB4 RK_FUNC_GPIO &pcfg_pull_up>,
-					<1 RK_PB5 RK_FUNC_GPIO &pcfg_pull_up>,
-					<1 RK_PB6 RK_FUNC_GPIO &pcfg_pull_up>,
-					<1 RK_PB7 RK_FUNC_GPIO &pcfg_pull_up>,
-					<1 RK_PA2 RK_FUNC_GPIO &pcfg_pull_up>,
-					<1 RK_PA5 RK_FUNC_GPIO &pcfg_pull_up>,
-					<1 RK_PA6 RK_FUNC_GPIO &pcfg_pull_up>,
-					<1 RK_PA7 RK_FUNC_GPIO &pcfg_pull_up>,
-					<2 RK_PA2 RK_FUNC_GPIO &pcfg_pull_up>,
-					<2 RK_PA4 RK_FUNC_GPIO &pcfg_pull_up>,
-					<2 RK_PA5 RK_FUNC_GPIO &pcfg_pull_up>,
-					<2 RK_PA6 RK_FUNC_GPIO &pcfg_pull_up>,
-					<2 RK_PA7 RK_FUNC_GPIO &pcfg_pull_up>,
-					<3 RK_PB1 RK_FUNC_GPIO &pcfg_pull_up>,
-					<3 RK_PB2 RK_FUNC_GPIO &pcfg_pull_up>,
-					<3 RK_PB7 RK_FUNC_GPIO &pcfg_pull_up>;
-		};
                 btn_pins_vol: btn-pins-vol {
                         rockchip,pins = <2 RK_PA0 RK_FUNC_GPIO &pcfg_pull_up>,
                                         <2 RK_PA1 RK_FUNC_GPIO &pcfg_pull_up>;
@@ -189,50 +170,4 @@
 			sound-dai = <&i2s1_2ch>;
 		};
 	};
-};
-
-/* batocera - use the rocknix-joypad with the odroidgo2_v11_joypad ids */
-#include "retrogame_joypad_s2_f1.dtsi"
-&joypad {
-	compatible = "rocknix-joypad";
-	joypad-name = "odroidgo2_v11_joypad";
-	joypad-bustype = <0x0019>; /* BUS_HOST */
-	joypad-vendor = <0x0001>;
-	joypad-product = <0x0002>;
-	joypad-revision = <0x0101>;
-	status = "okay";
-
-	pinctrl-names = "default";
-	pinctrl-0 = <&btn_pins>;
-
-	io-channel-names = "joy_x", "joy_y";
-	io-channels = <&saradc 1>, <&saradc 2>;
-	abs-left-first;
-	button-adc-count = <2>;
-	button-adc-scale = <1>;
-	button-adc-deadzone = <20>;
-	invert-absx = <1>;
-	invert-absy = <0>;
-
-	up    { gpios = <&gpio1 RK_PB4 GPIO_ACTIVE_LOW>; };
-	down  { gpios = <&gpio1 RK_PB5 GPIO_ACTIVE_LOW>; };
-	left  { gpios = <&gpio1 RK_PB6 GPIO_ACTIVE_LOW>; };
-	right { gpios = <&gpio1 RK_PB7 GPIO_ACTIVE_LOW>; };
-
-	a     { gpios = <&gpio1 RK_PA2 GPIO_ACTIVE_LOW>; };
-	b     { gpios = <&gpio1 RK_PA5 GPIO_ACTIVE_LOW>; };
-	x     { gpios = <&gpio1 RK_PA7 GPIO_ACTIVE_LOW>; };
-	y     { gpios = <&gpio1 RK_PA6 GPIO_ACTIVE_LOW>; };
-
-	tl    { gpios = <&gpio2 RK_PA6 GPIO_ACTIVE_LOW>; };
-	tr    { gpios = <&gpio2 RK_PA7 GPIO_ACTIVE_LOW>; };
-	tl2   { gpios = <&gpio3 RK_PB2 GPIO_ACTIVE_LOW>; };
-	tr2   { gpios = <&gpio3 RK_PB7 GPIO_ACTIVE_LOW>; };
-
-	select{ gpios = <&gpio3 RK_PB1 GPIO_ACTIVE_LOW>; };
-	start { gpios = <&gpio2 RK_PA5 GPIO_ACTIVE_LOW>; };
-	mode  { gpios = <&gpio2 RK_PA4 GPIO_ACTIVE_LOW>; };
-	thumbl{ gpios = <&gpio2 RK_PA2 GPIO_ACTIVE_LOW>; };
-
-	/delete-node/ thumbr;
 };
