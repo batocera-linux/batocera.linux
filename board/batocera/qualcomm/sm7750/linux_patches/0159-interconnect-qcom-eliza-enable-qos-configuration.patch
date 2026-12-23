@@ -8,10 +8,8 @@ NoCs with QoS ports, and take the vendor kernel's values (kera.c) where
 they differ: urgency forwarding for qnm_gpu, qnm_nsp_gemnoc and
 qnm_mnoc_sf, and qnm_pcie's priority.
 ---
- drivers/interconnect/qcom/eliza.c |   21 +++++++++++++++++----
- 1 file changed, 17 insertions(+), 4 deletions(-)
-
 diff --git a/drivers/interconnect/qcom/eliza.c b/drivers/interconnect/qcom/eliza.c
+index ad03ade..c3f981f 100644
 --- a/drivers/interconnect/qcom/eliza.c
 +++ b/drivers/interconnect/qcom/eliza.c
 @@ -13,6 +13,13 @@
@@ -28,7 +26,7 @@ diff --git a/drivers/interconnect/qcom/eliza.c b/drivers/interconnect/qcom/eliza
  static struct qcom_icc_node qup1_core_slave = {
  	.name = "qup1_core_slave",
  	.channels = 1,
-@@ -498,7 +505,7 @@
+@@ -498,7 +505,7 @@ static const struct qcom_icc_qosbox qnm_gpu_qos = {
  	.num_ports = 2,
  	.port_offsets = { 0x31000, 0xb1000 },
  	.prio = 0,
@@ -37,7 +35,7 @@ diff --git a/drivers/interconnect/qcom/eliza.c b/drivers/interconnect/qcom/eliza
  	.prio_fwd_disable = 1,
  };
  
-@@ -559,7 +566,7 @@
+@@ -559,7 +566,7 @@ static const struct qcom_icc_qosbox qnm_mnoc_sf_qos = {
  	.num_ports = 2,
  	.port_offsets = { 0x35000, 0xb5000 },
  	.prio = 0,
@@ -46,7 +44,7 @@ diff --git a/drivers/interconnect/qcom/eliza.c b/drivers/interconnect/qcom/eliza
  	.prio_fwd_disable = 0,
  };
  
-@@ -576,7 +583,7 @@
+@@ -576,7 +583,7 @@ static const struct qcom_icc_qosbox qnm_nsp_gemnoc_qos = {
  	.num_ports = 2,
  	.port_offsets = { 0x37000, 0xb7000 },
  	.prio = 0,
@@ -55,8 +53,8 @@ diff --git a/drivers/interconnect/qcom/eliza.c b/drivers/interconnect/qcom/eliza
  	.prio_fwd_disable = 1,
  };
  
-@@ -593,7 +600,7 @@
- static struct qcom_icc_qosbox qnm_pcie_qos = {
+@@ -593,7 +600,7 @@ static struct qcom_icc_node qnm_nsp_gemnoc = {
+ static const struct qcom_icc_qosbox qnm_pcie_qos = {
  	.num_ports = 1,
  	.port_offsets = { 0x15b000 },
 -	.prio = 2,
@@ -64,7 +62,7 @@ diff --git a/drivers/interconnect/qcom/eliza.c b/drivers/interconnect/qcom/eliza
  	.urg_fwd = 1,
  	.prio_fwd_disable = 0,
  };
-@@ -1255,6 +1262,7 @@
+@@ -1255,6 +1262,7 @@ static struct qcom_icc_node * const aggre1_noc_nodes[] = {
  };
  
  static const struct qcom_icc_desc eliza_aggre1_noc = {
@@ -72,7 +70,7 @@ diff --git a/drivers/interconnect/qcom/eliza.c b/drivers/interconnect/qcom/eliza
  	.nodes = aggre1_noc_nodes,
  	.num_nodes = ARRAY_SIZE(aggre1_noc_nodes),
  	.qos_requires_clocks = true,
-@@ -1277,6 +1285,7 @@
+@@ -1277,6 +1285,7 @@ static struct qcom_icc_node * const aggre2_noc_nodes[] = {
  };
  
  static const struct qcom_icc_desc eliza_aggre2_noc = {
@@ -80,7 +78,7 @@ diff --git a/drivers/interconnect/qcom/eliza.c b/drivers/interconnect/qcom/eliza
  	.nodes = aggre2_noc_nodes,
  	.num_nodes = ARRAY_SIZE(aggre2_noc_nodes),
  	.bcms = aggre2_noc_bcms,
-@@ -1404,6 +1413,7 @@
+@@ -1404,6 +1413,7 @@ static struct qcom_icc_node * const gem_noc_nodes[] = {
  };
  
  static const struct qcom_icc_desc eliza_gem_noc = {
@@ -88,7 +86,7 @@ diff --git a/drivers/interconnect/qcom/eliza.c b/drivers/interconnect/qcom/eliza
  	.nodes = gem_noc_nodes,
  	.num_nodes = ARRAY_SIZE(gem_noc_nodes),
  	.bcms = gem_noc_bcms,
-@@ -1484,6 +1494,7 @@
+@@ -1484,6 +1494,7 @@ static struct qcom_icc_node * const mmss_noc_nodes[] = {
  };
  
  static const struct qcom_icc_desc eliza_mmss_noc = {
@@ -96,7 +94,7 @@ diff --git a/drivers/interconnect/qcom/eliza.c b/drivers/interconnect/qcom/eliza
  	.nodes = mmss_noc_nodes,
  	.num_nodes = ARRAY_SIZE(mmss_noc_nodes),
  	.bcms = mmss_noc_bcms,
-@@ -1519,6 +1530,7 @@
+@@ -1519,6 +1530,7 @@ static struct qcom_icc_node * const pcie_anoc_nodes[] = {
  };
  
  static const struct qcom_icc_desc eliza_pcie_anoc = {
@@ -104,7 +102,7 @@ diff --git a/drivers/interconnect/qcom/eliza.c b/drivers/interconnect/qcom/eliza
  	.nodes = pcie_anoc_nodes,
  	.num_nodes = ARRAY_SIZE(pcie_anoc_nodes),
  	.bcms = pcie_anoc_bcms,
-@@ -1541,6 +1553,7 @@
+@@ -1541,6 +1553,7 @@ static struct qcom_icc_node * const system_noc_nodes[] = {
  };
  
  static const struct qcom_icc_desc eliza_system_noc = {

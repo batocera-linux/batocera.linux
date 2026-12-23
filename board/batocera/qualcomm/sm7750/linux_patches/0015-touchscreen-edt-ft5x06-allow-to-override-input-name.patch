@@ -4,10 +4,8 @@ Date: Thu, 14 May 2026 15:15:36 +0200
 Subject: [PATCH] touchscreen:edt-ft5x06: allow to override input name
 
 ---
- drivers/input/touchscreen/edt-ft5x06.c | 8 +++++++-
- 1 file changed, 7 insertions(+), 1 deletion(-)
-
 diff --git a/drivers/input/touchscreen/edt-ft5x06.c b/drivers/input/touchscreen/edt-ft5x06.c
+index 32eed64..780fd08 100644
 --- a/drivers/input/touchscreen/edt-ft5x06.c
 +++ b/drivers/input/touchscreen/edt-ft5x06.c
 @@ -1119,6 +1119,7 @@ static int edt_ft5x06_ts_probe(struct i2c_client *client)
@@ -30,5 +28,5 @@ diff --git a/drivers/input/touchscreen/edt-ft5x06.c b/drivers/input/touchscreen/
 +
 +	input->name = label;
  	input->id.bustype = BUS_I2C;
- 	input->dev.parent = &client->dev;
  
+ 	input_set_abs_params(input, ABS_MT_POSITION_X,

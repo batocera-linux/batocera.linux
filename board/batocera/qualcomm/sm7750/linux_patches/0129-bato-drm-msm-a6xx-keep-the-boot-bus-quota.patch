@@ -1,0 +1,23 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Subject: [PATCH] drm/msm/a6xx: keep the boot bus quota
+
+Linux 7.4 drops the GPU's boot DDR bandwidth vote once the GMU starts and
+leaves the bus to GMU scaling. On the Adreno 740 the GMU then stalls
+fenced register writes under load and RPCS3 renders garbage. Keep the
+7.3 behaviour.
+
+---
+diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gmu.c b/drivers/gpu/drm/msm/adreno/a6xx_gmu.c
+--- a/drivers/gpu/drm/msm/adreno/a6xx_gmu.c
++++ b/drivers/gpu/drm/msm/adreno/a6xx_gmu.c
+@@ -1557,10 +1557,6 @@ int a6xx_gmu_resume(struct a6xx_gpu *a6xx_gpu)
+ 	/* Set the GPU to the current freq */
+ 	a6xx_gmu_set_initial_freq(gpu, gmu);
+ 
+-	/* Clear the boot bus quota to allow GMU-driven BW scaling */
+-	if (a6xx_gmu_scales_bw(gmu))
+-		dev_pm_opp_set_opp(&gpu->pdev->dev, NULL);
+-
+ 	return 0;
+ 
+ disable_irq:

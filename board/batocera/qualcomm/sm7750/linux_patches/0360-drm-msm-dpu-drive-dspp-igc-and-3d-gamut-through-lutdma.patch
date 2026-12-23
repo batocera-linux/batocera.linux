@@ -63,12 +63,11 @@ register where v3 has a window per CTL. One DSPP engaged for the single-mixer
 display or LUTDMA errors after boot; the 10 arm-smmu faults in the first second
 are the board's pre-existing continuous-splash handoff, not this.
 ---
---- a/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_10_0_sm8650.h
 diff --git a/drivers/gpu/drm/msm/Makefile b/drivers/gpu/drm/msm/Makefile
-index 0b8f2cafed19..97dbb56e41f3 100644
+index 1e24661..f7c7a08 100644
 --- a/drivers/gpu/drm/msm/Makefile
 +++ b/drivers/gpu/drm/msm/Makefile
-@@ -89,6 +89,7 @@ msm-display-$(CONFIG_DRM_MSM_DPU) += \
+@@ -91,6 +91,7 @@ msm-display-$(CONFIG_DRM_MSM_DPU) += \
  	disp/dpu1/dpu_hw_sspp.o \
  	disp/dpu1/dpu_hw_sspp_v13.o \
  	disp/dpu1/dpu_hw_dspp.o \
@@ -77,7 +76,7 @@ index 0b8f2cafed19..97dbb56e41f3 100644
  	disp/dpu1/dpu_hw_top.o \
  	disp/dpu1/dpu_hw_util.o \
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_10_0_sm8650.h b/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_10_0_sm8650.h
-index 0f601f08fdfe..29c548283a87 100644
+index 0f601f0..29c5482 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_10_0_sm8650.h
 +++ b/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_10_0_sm8650.h
 @@ -182,19 +182,19 @@ static const struct dpu_dspp_cfg sm8650_dspp[] = {
@@ -113,7 +112,7 @@ index 0f601f08fdfe..29c548283a87 100644
  	.pingpong = sm8650_pp,
  	.dsc_count = ARRAY_SIZE(sm8650_dsc),
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_12_0_sm8750.h b/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_12_0_sm8750.h
-index c7d31db3ec2e..065ec5c27584 100644
+index c7d31db..065ec5c 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_12_0_sm8750.h
 +++ b/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_12_0_sm8750.h
 @@ -473,6 +473,7 @@ const struct dpu_mdss_cfg dpu_sm8750_cfg = {
@@ -125,7 +124,7 @@ index c7d31db3ec2e..065ec5c27584 100644
  	.pingpong = sm8750_pp,
  	.dsc_count = ARRAY_SIZE(sm8750_dsc),
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_9_0_sm8550.h b/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_9_0_sm8550.h
-index ee1ef7a0da21..0ff8a63d896f 100644
+index ee1ef7a..0ff8a63 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_9_0_sm8550.h
 +++ b/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_9_0_sm8550.h
 @@ -182,19 +182,19 @@ static const struct dpu_dspp_cfg sm8550_dspp[] = {
@@ -161,7 +160,7 @@ index ee1ef7a0da21..0ff8a63d896f 100644
  	.pingpong = sm8550_pp,
  	.dsc_count = ARRAY_SIZE(sm8550_dsc),
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c
-index b1aea5769777..7077d90ba013 100644
+index 136454c..46fb40e 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c
 @@ -44,6 +44,13 @@
@@ -423,7 +422,7 @@ index b1aea5769777..7077d90ba013 100644
  		if (dpu_use_virtual_planes)
  			rc = dpu_crtc_reassign_planes(crtc, crtc_state);
 @@ -1870,6 +2029,8 @@ static const struct drm_crtc_funcs dpu_crtc_funcs = {
- 	.reset = dpu_crtc_reset,
+ 	.atomic_create_state = dpu_crtc_create_state,
  	.atomic_duplicate_state = dpu_crtc_duplicate_state,
  	.atomic_destroy_state = dpu_crtc_destroy_state,
 +	.atomic_set_property = dpu_crtc_atomic_set_property,
@@ -458,7 +457,7 @@ index b1aea5769777..7077d90ba013 100644
  	}
  
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.h b/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.h
-index 6eaba5696e8e..b5c916b2043b 100644
+index 6eaba56..b5c916b 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.h
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.h
 @@ -156,6 +156,10 @@ struct dpu_crtc_frame_event {
@@ -490,10 +489,10 @@ index 6eaba5696e8e..b5c916b2043b 100644
  
  #define to_dpu_crtc_state(x) \
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.c
-index 668a9ce3cfd5..7afe49d5d2b3 100644
+index 1595d92..08109d2 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.c
-@@ -463,11 +463,38 @@ static const struct dpu_dspp_sub_blks sdm845_dspp_sblk = {
+@@ -479,11 +479,38 @@ static const struct dpu_dspp_sub_blks sdm845_dspp_sblk = {
  		.len = 0x40, .version = 0x10008},
  };
  
@@ -533,7 +532,7 @@ index 668a9ce3cfd5..7afe49d5d2b3 100644
  
  /*************************************************************
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.h b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.h
-index f45faf87333e..cfd04c05f933 100644
+index 3b3b530..b36e00d 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.h
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.h
 @@ -82,6 +82,9 @@ enum {
@@ -546,7 +545,7 @@ index f45faf87333e..cfd04c05f933 100644
  	DPU_DSPP_MAX
  };
  
-@@ -335,6 +338,26 @@ struct dpu_lm_sub_blks {
+@@ -336,6 +339,26 @@ struct dpu_lm_sub_blks {
  struct dpu_dspp_sub_blks {
  	struct dpu_pp_blk pcc;
  	struct dpu_pp_blk gc;
@@ -573,7 +572,7 @@ index f45faf87333e..cfd04c05f933 100644
  };
  
  struct dpu_pingpong_sub_blks {
-@@ -752,6 +775,8 @@ struct dpu_mdss_cfg {
+@@ -753,6 +776,8 @@ struct dpu_mdss_cfg {
  	u32 dspp_count;
  	const struct dpu_dspp_cfg *dspp;
  
@@ -583,7 +582,7 @@ index f45faf87333e..cfd04c05f933 100644
  	const struct dpu_cwb_cfg *cwb;
  
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_ctl.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_ctl.c
-index e8729fe1cfef..90ce9d35854d 100644
+index e8729fe..90ce9d3 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_ctl.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_ctl.c
 @@ -403,6 +403,15 @@ static void dpu_hw_ctl_update_pending_flush_dspp_sub_blocks(
@@ -603,7 +602,7 @@ index e8729fe1cfef..90ce9d35854d 100644
  		return;
  	}
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_dspp.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_dspp.c
-index 23dcbe1ce1b8..b06da762e749 100644
+index 23dcbe1..b06da76 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_dspp.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_dspp.c
 @@ -115,6 +115,189 @@ static void dpu_setup_dspp_gc(struct dpu_hw_dspp *ctx,
@@ -797,7 +796,7 @@ index 23dcbe1ce1b8..b06da762e749 100644
   * dpu_hw_dspp_init() - Initializes the DSPP hw driver object.
   * should be called once before accessing every DSPP.
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_dspp.h b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_dspp.h
-index b47b7788064b..59cbb47315e4 100644
+index b47b778..59cbb47 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_dspp.h
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_dspp.h
 @@ -5,6 +5,10 @@
@@ -870,7 +869,7 @@ index b47b7788064b..59cbb47315e4 100644
  
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_reg_dma.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_reg_dma.c
 new file mode 100644
-index 000000000000..6c104d0ef631
+index 0000000..6c104d0
 --- /dev/null
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_reg_dma.c
 @@ -0,0 +1,388 @@
@@ -1264,7 +1263,7 @@ index 000000000000..6c104d0ef631
 +}
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_reg_dma.h b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_reg_dma.h
 new file mode 100644
-index 000000000000..d52d3e968f25
+index 0000000..d52d3e9
 --- /dev/null
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_reg_dma.h
 @@ -0,0 +1,82 @@
@@ -1351,7 +1350,7 @@ index 000000000000..d52d3e968f25
 +
 +#endif /* _DPU_HW_REG_DMA_H */
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
-index da3556eb6ecc..bab5090fc1d5 100644
+index 1b6286d..536e4e5 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
 @@ -33,6 +33,7 @@
@@ -1527,7 +1526,7 @@ index da3556eb6ecc..bab5090fc1d5 100644
  	drm_for_each_encoder(encoder, ddev)
  		dpu_encoder_virt_runtime_resume(encoder);
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.h b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.h
-index e39831a397b1..5c7365717a62 100644
+index e39831a..5c73657 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.h
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.h
 @@ -21,6 +21,7 @@

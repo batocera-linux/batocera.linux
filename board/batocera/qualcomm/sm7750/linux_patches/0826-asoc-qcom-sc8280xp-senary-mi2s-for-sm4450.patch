@@ -21,22 +21,19 @@ retroforge, 7.3.1 bump: was a delta on our card-level "i2s_clk" startup
 (0820/0825, both deleted for mainline's per-DAI MI2S clocks); now a delta
 on mainline's hw_params alone.
 ---
- sound/soc/qcom/sc8280xp.c | 30 ++++++++++++++++++++++++------
- 1 file changed, 24 insertions(+), 6 deletions(-)
-
 diff --git a/sound/soc/qcom/sc8280xp.c b/sound/soc/qcom/sc8280xp.c
-index d5859fb..a537663 100644
+index b385c18..91521bd 100644
 --- a/sound/soc/qcom/sc8280xp.c
 +++ b/sound/soc/qcom/sc8280xp.c
-@@ -4,6 +4,7 @@
- #include <dt-bindings/sound/qcom,q6afe.h>
+@@ -5,6 +5,7 @@
  #include <linux/module.h>
+ #include <linux/of.h>
  #include <linux/platform_device.h>
 +#include <linux/string.h>
  #include <sound/soc.h>
  #include <sound/soc-dapm.h>
  #include <sound/pcm.h>
-@@ -101,8 +102,9 @@ static inline int sc8280xp_get_mclk_freq(struct snd_pcm_hw_params *params)
+@@ -142,8 +143,9 @@ static inline int sc8280xp_get_mclk_freq(struct snd_pcm_hw_params *params)
  
  static inline int sc8280xp_get_bclk_freq(struct snd_pcm_hw_params *params)
  {
@@ -47,7 +44,7 @@ index d5859fb..a537663 100644
  			    snd_pcm_format_width(params_format(params)));
  }
  
-@@ -230,6 +232,18 @@ static int sc8280xp_be_hw_params_fixup(struct snd_soc_pcm_runtime *rtd,
+@@ -304,6 +306,18 @@ static int sc8280xp_be_hw_params_fixup(struct snd_soc_pcm_runtime *rtd,
  	channels->min = 2;
  	channels->max = 2;
  	switch (cpu_dai->id) {
@@ -66,17 +63,17 @@ index d5859fb..a537663 100644
  	case TX_CODEC_DMA_TX_0:
  	case TX_CODEC_DMA_TX_1:
  	case TX_CODEC_DMA_TX_2:
-@@ -253,7 +267,8 @@ static int sc8280xp_snd_hw_params(struct snd_pcm_substream *substream,
- 	struct sc8280xp_snd_data *data = snd_soc_card_get_drvdata(rtd->card);
- 	int mclk_freq = sc8280xp_get_mclk_freq(params);
+@@ -360,7 +374,8 @@ static int sc8280xp_snd_hw_params(struct snd_pcm_substream *substream,
+ 	bool mi2s_bclk_enable = data->priv->mi2s_bclk_enable;
+ 	int mclk_freq;
  	int bclk_freq = sc8280xp_get_bclk_freq(params);
 -	int ret;
 +	struct snd_soc_dai *dai;
 +	int i, ret;
  
- 	switch (cpu_dai->id) {
- 	case PRIMARY_MI2S_RX ... QUATERNARY_MI2S_TX:
-@@ -265,10 +280,13 @@ static int sc8280xp_snd_hw_params(struct snd_pcm_substream *substream,
+ 	dai_data = sc8280xp_get_dai_data(data->priv, cpu_dai->id);
+ 	mclk_freq = sc8280xp_get_mclk_freq(params);
+@@ -383,10 +398,13 @@ static int sc8280xp_snd_hw_params(struct snd_pcm_substream *substream,
  			return ret;
  
  		if (data->priv->codec_dai_fmt) {
@@ -93,4 +90,4 @@ index d5859fb..a537663 100644
 +			}
  		}
  
- 		if (data->priv->mi2s_mclk_enable) {
+ 		if (mi2s_mclk_enable) {

@@ -18,14 +18,11 @@ This replaces the earlier approach of adding every MI2S port to
 qcom_snd_wcd_jack_setup(), which attached the headset jack to the codec
 of any MI2S link on any card, an HDMI bridge included.
 ---
- sound/soc/qcom/sc8280xp.c | 23 +++++++++++++++++++++++
- 1 file changed, 23 insertions(+)
-
 diff --git a/sound/soc/qcom/sc8280xp.c b/sound/soc/qcom/sc8280xp.c
-index 47f0a2b86c1505..d71aa7b30315b7 100644
+index 91521bd..244a20c 100644
 --- a/sound/soc/qcom/sc8280xp.c
 +++ b/sound/soc/qcom/sc8280xp.c
-@@ -545,6 +545,28 @@ static struct qcom_snd_soc_common ayaneo_ps2_priv_data = {
+@@ -601,6 +601,28 @@ static struct qcom_snd_soc_common ayaneo_ps2_priv_data = {
  	.wcd_jack = true,
  };
  
@@ -54,9 +51,9 @@ index 47f0a2b86c1505..d71aa7b30315b7 100644
  static const struct qcom_snd_soc_common eliza_priv_data = {
  	.driver_name = "eliza",
  	.dapm_widgets = sc8280xp_dapm_widgets,
-@@ -669,6 +691,7 @@ static const struct qcom_snd_soc_common sm8750_priv_data = {
- 
+@@ -774,6 +796,7 @@ static const struct qcom_snd_soc_common sm8750_priv_data = {
  static const struct of_device_id snd_sc8280xp_dt_match[] = {
+ 	{ .compatible = "arduino,monza-sndcard", .data = &monza_priv_data },
  	{ .compatible = "ayaneo,pocket-s2-sndcard", .data = &ayaneo_ps2_priv_data },
 +	{ .compatible = "mangmi,air-x-sndcard", .data = &mangmi_air_x_priv_data },
  	{ .compatible = "qcom,eliza-sndcard", .data = &eliza_priv_data },

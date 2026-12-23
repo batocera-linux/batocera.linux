@@ -30,18 +30,8 @@ programmed.
  Context regenerated over our 0265 (gpu_busy_percent, msm_gpu_devfreq.c)
  and the A613 pair 0285/0286 (a6xx_gmu.c); code unchanged]
 ---
- .../bindings/opp/opp-v2-qcom-adreno.yaml          |  10 +
- drivers/gpu/drm/msm/adreno/a6xx_gmu.c             | 286 ++++++++++++++++----
- drivers/gpu/drm/msm/adreno/a6xx_gmu.h             |  24 ++
- drivers/gpu/drm/msm/adreno/a6xx_gpu.c             |  10 +
- drivers/gpu/drm/msm/adreno/a6xx_gpu.h             |   1 +
- drivers/gpu/drm/msm/adreno/a8xx_gpu.c             |  37 +++
- drivers/gpu/drm/msm/msm_gpu.h                     |   2 +
- drivers/gpu/drm/msm/msm_gpu_devfreq.c             |   7 +-
- 8 files changed, 328 insertions(+), 49 deletions(-)
-
 diff --git a/Documentation/devicetree/bindings/opp/opp-v2-qcom-adreno.yaml b/Documentation/devicetree/bindings/opp/opp-v2-qcom-adreno.yaml
-index 0bd7d6b69..4df458716 100644
+index 0bd7d6b..4df4587 100644
 --- a/Documentation/devicetree/bindings/opp/opp-v2-qcom-adreno.yaml
 +++ b/Documentation/devicetree/bindings/opp/opp-v2-qcom-adreno.yaml
 @@ -36,6 +36,16 @@ patternProperties:
@@ -62,7 +52,7 @@ index 0bd7d6b69..4df458716 100644
          description: |
            A positive value representing the ACD (Adaptive Clock Distribution,
 diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gmu.c b/drivers/gpu/drm/msm/adreno/a6xx_gmu.c
-index 89316da81..fe72179b7 100644
+index ae78320..09fe086 100644
 --- a/drivers/gpu/drm/msm/adreno/a6xx_gmu.c
 +++ b/drivers/gpu/drm/msm/adreno/a6xx_gmu.c
 @@ -3,12 +3,14 @@
@@ -80,8 +70,8 @@ index 89316da81..fe72179b7 100644
  #include <soc/qcom/cmd-db.h>
  #include <soc/qcom/tcs.h>
  #include <drm/drm_gem.h>
-@@ -82,6 +84,167 @@ static irqreturn_t a6xx_hfi_irq(int irq, void *data)
- 	return IRQ_HANDLED;
+@@ -83,6 +85,167 @@ bool a6xx_gmu_scales_bw(struct a6xx_gmu *gmu)
+ 	return a6xx_gpu->base.info->a6xx->bcms && gmu->nr_gpu_bws > 1;
  }
  
 +static bool gpu_bus_dcvs = true;
@@ -247,11 +237,11 @@ index 89316da81..fe72179b7 100644
 +
  bool a6xx_gmu_sptprac_is_on(struct a6xx_gmu *gmu)
  {
- 	struct a6xx_gpu *a6xx_gpu = container_of(gmu, struct a6xx_gpu, gmu);
-@@ -186,33 +349,18 @@ void a6xx_gmu_set_freq(struct msm_gpu *gpu, struct dev_pm_opp *opp,
+ 	u32 val;
+@@ -194,33 +357,18 @@ void a6xx_gmu_set_freq(struct msm_gpu *gpu, struct dev_pm_opp *opp,
  
  	/* If enabled, find the corresponding DDR bandwidth index */
- 	if (info->bcms && gmu->nr_gpu_bws > 1) {
+ 	if (a6xx_gmu_scales_bw(gmu)) {
 -		unsigned int bw = dev_pm_opp_get_bw(opp, true, 0);
 +		/*
 +		 * Keep a raised bus while the GPU slows down, but start over
@@ -291,7 +281,7 @@ index 89316da81..fe72179b7 100644
  	}
  
  	gmu->current_perf_index = perf_index;
-@@ -1919,36 +2067,81 @@ static int a6xx_gmu_build_freq_table(struct device *dev, unsigned long *freqs,
+@@ -1974,36 +2122,81 @@ static int a6xx_gmu_build_freq_table(struct device *dev, unsigned long *freqs,
  	return index;
  }
  
@@ -394,7 +384,7 @@ index 89316da81..fe72179b7 100644
  }
  
  static int a6xx_gmu_pwrlevels_probe(struct a6xx_gmu *gmu)
-@@ -1987,8 +2180,7 @@ static int a6xx_gmu_pwrlevels_probe(struct a6xx_gmu *gmu)
+@@ -2042,8 +2235,7 @@ static int a6xx_gmu_pwrlevels_probe(struct a6xx_gmu *gmu)
  	 * of DDR bandwidths from the GPU OPP table
  	 */
  	if (info->bcms)
@@ -405,7 +395,7 @@ index 89316da81..fe72179b7 100644
  	/* Build the list of RPMh votes that we'll send to the GMU */
  	return a6xx_gmu_rpmh_votes_init(gmu);
 diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gmu.h b/drivers/gpu/drm/msm/adreno/a6xx_gmu.h
-index 3f96b10b5..9943705f0 100644
+index b9e966e..d939e94 100644
 --- a/drivers/gpu/drm/msm/adreno/a6xx_gmu.h
 +++ b/drivers/gpu/drm/msm/adreno/a6xx_gmu.h
 @@ -60,6 +60,24 @@ struct a6xx_bcm {
@@ -433,7 +423,7 @@ index 3f96b10b5..9943705f0 100644
  struct a6xx_gmu {
  	struct device *dev;
  
-@@ -104,6 +122,11 @@ struct a6xx_gmu {
+@@ -105,6 +123,11 @@ struct a6xx_gmu {
  	int nr_gpu_bws;
  	unsigned long gpu_bw_table[GMU_MAX_GX_FREQS];
  	u32 gpu_ib_votes[GMU_MAX_GX_FREQS][GMU_MAX_BCMS];
@@ -445,19 +435,19 @@ index 3f96b10b5..9943705f0 100644
  
  	int nr_gmu_freqs;
  	unsigned long gmu_freqs[GMU_MAX_CX_FREQS];
-@@ -238,6 +261,7 @@ bool a6xx_gmu_gx_is_on(struct adreno_gpu *adreno_gpu);
+@@ -239,6 +262,7 @@ bool a6xx_gmu_gx_is_on(struct adreno_gpu *adreno_gpu);
  bool a7xx_gmu_gx_is_on(struct adreno_gpu *adreno_gpu);
  bool a8xx_gmu_gx_is_on(struct adreno_gpu *adreno_gpu);
  bool a6xx_gmu_sptprac_is_on(struct a6xx_gmu *gmu);
 +void a6xx_gmu_bus_update(struct msm_gpu *gpu, u64 busy_us, u64 total_us);
+ bool a6xx_gmu_scales_bw(struct a6xx_gmu *gmu);
  void a6xx_sptprac_disable(struct a6xx_gmu *gmu);
  int a6xx_sptprac_enable(struct a6xx_gmu *gmu);
- 
 diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
-index 078abba55..8b690c04b 100644
+index 75163a7..cc5e692 100644
 --- a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
 +++ b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
-@@ -2362,6 +2362,15 @@ static void a6xx_gpu_set_freq(struct msm_gpu *gpu, struct dev_pm_opp *opp,
+@@ -2412,6 +2412,15 @@ static void a6xx_gpu_set_freq(struct msm_gpu *gpu, struct dev_pm_opp *opp,
  	mutex_unlock(&a6xx_gpu->gmu.lock);
  }
  
@@ -473,7 +463,7 @@ index 078abba55..8b690c04b 100644
  static struct drm_gpuvm *
  a6xx_create_vm(struct msm_gpu *gpu, struct platform_device *pdev)
  {
-@@ -2920,6 +2929,7 @@ const struct adreno_gpu_funcs a8xx_gpu_funcs = {
+@@ -2970,6 +2979,7 @@ const struct adreno_gpu_funcs a8xx_gpu_funcs = {
  		.irq = a8xx_irq,
  		.destroy = a6xx_destroy,
  		.gpu_busy = a8xx_gpu_busy,
@@ -482,10 +472,10 @@ index 078abba55..8b690c04b 100644
  		.gpu_set_freq = a6xx_gpu_set_freq,
  		.create_vm = a6xx_create_vm,
 diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gpu.h b/drivers/gpu/drm/msm/adreno/a6xx_gpu.h
-index b50c57f42..a079cf1c0 100644
+index 62a19e2..6b776d2 100644
 --- a/drivers/gpu/drm/msm/adreno/a6xx_gpu.h
 +++ b/drivers/gpu/drm/msm/adreno/a6xx_gpu.h
-@@ -335,6 +335,7 @@ int a8xx_fault_handler(void *arg, unsigned long iova, int flags, void *data);
+@@ -353,6 +353,7 @@ int a8xx_fault_handler(void *arg, unsigned long iova, int flags, void *data);
  void a8xx_flush(struct msm_gpu *gpu, struct msm_ringbuffer *ring);
  u64 a8xx_gmu_get_timestamp(struct msm_gpu *gpu);
  u64 a8xx_gpu_busy(struct msm_gpu *gpu, unsigned long *out_sample_rate);
@@ -494,10 +484,10 @@ index b50c57f42..a079cf1c0 100644
  void a8xx_gpu_get_slice_info(struct msm_gpu *gpu);
  int a8xx_hw_init(struct msm_gpu *gpu);
 diff --git a/drivers/gpu/drm/msm/adreno/a8xx_gpu.c b/drivers/gpu/drm/msm/adreno/a8xx_gpu.c
-index 06cbbeb64..33837b02c 100644
+index f892731..124d93c 100644
 --- a/drivers/gpu/drm/msm/adreno/a8xx_gpu.c
 +++ b/drivers/gpu/drm/msm/adreno/a8xx_gpu.c
-@@ -621,6 +621,41 @@ static int a8xx_cp_init(struct msm_gpu *gpu)
+@@ -622,6 +622,41 @@ static int a8xx_cp_init(struct msm_gpu *gpu)
  	 A8XX_CP_HW_FAULT_STATUS_MASK_PIPE_EVENTENGINEOVF | \
  	 A8XX_CP_HW_FAULT_STATUS_MASK_PIPE_UCODEERROR)
  
@@ -539,7 +529,7 @@ index 06cbbeb64..33837b02c 100644
  static int hw_init(struct msm_gpu *gpu)
  {
  	struct adreno_gpu *adreno_gpu = to_adreno_gpu(gpu);
-@@ -659,6 +694,8 @@ static int hw_init(struct msm_gpu *gpu)
+@@ -660,6 +695,8 @@ static int hw_init(struct msm_gpu *gpu)
  	/* Make all blocks contribute to the GPU BUSY perf counter */
  	gpu_write(gpu, REG_A8XX_RBBM_PERFCTR_GPU_BUSY_MASKED, 0xffffffff);
  
@@ -549,7 +539,7 @@ index 06cbbeb64..33837b02c 100644
  	gmem_range_min = SZ_64M;
  	/* Set the GMEM VA range [0x100000:0x100000 + gpu->gmem - 1] */
 diff --git a/drivers/gpu/drm/msm/msm_gpu.h b/drivers/gpu/drm/msm/msm_gpu.h
-index 426adeb7a..51056fbf2 100644
+index d8cdf6a..c8c2bc3 100644
 --- a/drivers/gpu/drm/msm/msm_gpu.h
 +++ b/drivers/gpu/drm/msm/msm_gpu.h
 @@ -78,6 +78,8 @@ struct msm_gpu_funcs {
@@ -562,7 +552,7 @@ index 426adeb7a..51056fbf2 100644
  	void (*gpu_set_freq)(struct msm_gpu *gpu, struct dev_pm_opp *opp,
  			     bool suspended);
 diff --git a/drivers/gpu/drm/msm/msm_gpu_devfreq.c b/drivers/gpu/drm/msm/msm_gpu_devfreq.c
-index 15734a018..556bdec06 100644
+index 5fceedf..85282fe 100644
 --- a/drivers/gpu/drm/msm/msm_gpu_devfreq.c
 +++ b/drivers/gpu/drm/msm/msm_gpu_devfreq.c
 @@ -101,13 +101,16 @@ static int msm_devfreq_get_dev_status(struct device *dev,

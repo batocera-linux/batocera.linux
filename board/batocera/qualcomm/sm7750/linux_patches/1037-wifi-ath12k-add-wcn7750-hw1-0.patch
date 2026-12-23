@@ -10,18 +10,8 @@ retroidpocket/v7.3) plus armada's own 1183, squashed, via armada-os/armada
   armada 1183 (Armada) associate WCN7750 as HE on 6 GHz (an EHT link there
                        stopped transmitting)
 ---
- drivers/net/wireless/ath/ath12k/core.h      |   1 +
- drivers/net/wireless/ath/ath12k/hw.h        |   3 +
- drivers/net/wireless/ath/ath12k/mac.c       |   5 +-
- drivers/net/wireless/ath/ath12k/qmi.h       |   3 +
- drivers/net/wireless/ath/ath12k/wifi7/ce.c  | 262 ++++++++++++++++++++++++++++
- drivers/net/wireless/ath/ath12k/wifi7/ce.h  |   3 +
- drivers/net/wireless/ath/ath12k/wifi7/hal.c |  16 ++
- drivers/net/wireless/ath/ath12k/wifi7/hw.c  | 110 +++++++++++-
- 8 files changed, 399 insertions(+), 4 deletions(-)
-
 diff --git a/drivers/net/wireless/ath/ath12k/core.h b/drivers/net/wireless/ath/ath12k/core.h
-index e35691a81..4e9b2ae9c 100644
+index 3200af3..a50d148 100644
 --- a/drivers/net/wireless/ath/ath12k/core.h
 +++ b/drivers/net/wireless/ath/ath12k/core.h
 @@ -163,6 +163,7 @@ enum ath12k_hw_rev {
@@ -33,10 +23,10 @@ index e35691a81..4e9b2ae9c 100644
  
  #define ATH12K_IRQ_NUM_MAX 57
 diff --git a/drivers/net/wireless/ath/ath12k/hw.h b/drivers/net/wireless/ath/ath12k/hw.h
-index 848d29e3d..a314f1278 100644
+index 56aed51..125cc07 100644
 --- a/drivers/net/wireless/ath/ath12k/hw.h
 +++ b/drivers/net/wireless/ath/ath12k/hw.h
-@@ -202,6 +202,9 @@ struct ath12k_hw_params {
+@@ -203,6 +203,9 @@ struct ath12k_hw_params {
  	/* fixed MSA region: no request_mem/fw_mem_ready, host_cap -> BDF directly */
  	bool fixed_fw_mem:1;
  
@@ -47,10 +37,10 @@ index 848d29e3d..a314f1278 100644
  	u32 hal_shadow_base_addr;
  
 diff --git a/drivers/net/wireless/ath/ath12k/mac.c b/drivers/net/wireless/ath/ath12k/mac.c
-index 4c94f4073..b4a8739f0 100644
+index a145f63..64ed5b2 100644
 --- a/drivers/net/wireless/ath/ath12k/mac.c
 +++ b/drivers/net/wireless/ath/ath12k/mac.c
-@@ -9348,8 +9348,9 @@ static int ath12k_mac_copy_sband_iftype_data(struct ath12k *ar,
+@@ -9070,8 +9070,9 @@ static int ath12k_mac_copy_sband_iftype_data(struct ath12k *ar,
  			data[idx].he_6ghz_capa.capa =
  				ath12k_mac_setup_he_6ghz_cap(cap, band_cap);
  		}
@@ -63,7 +53,7 @@ index 4c94f4073..b4a8739f0 100644
  	}
  
 diff --git a/drivers/net/wireless/ath/ath12k/qmi.h b/drivers/net/wireless/ath/ath12k/qmi.h
-index 105604c82..a6c6c1a98 100644
+index 8018e7b..fb41c6a 100644
 --- a/drivers/net/wireless/ath/ath12k/qmi.h
 +++ b/drivers/net/wireless/ath/ath12k/qmi.h
 @@ -18,6 +18,9 @@
@@ -77,7 +67,7 @@ index 105604c82..a6c6c1a98 100644
  #define ATH12K_QMI_WLFW_SERVICE_INS_ID_V01_IPQ5332	0x2
  #define ATH12K_QMI_WLANFW_MAX_TIMESTAMP_LEN_V01	32
 diff --git a/drivers/net/wireless/ath/ath12k/wifi7/ce.c b/drivers/net/wireless/ath/ath12k/wifi7/ce.c
-index 952d6c39c..8ae167dfe 100644
+index 952d6c3..8ae167d 100644
 --- a/drivers/net/wireless/ath/ath12k/wifi7/ce.c
 +++ b/drivers/net/wireless/ath/ath12k/wifi7/ce.c
 @@ -396,6 +396,100 @@ const struct ce_attr ath12k_wifi7_host_ce_config_qcn9274[] = {
@@ -364,7 +354,7 @@ index 952d6c39c..8ae167dfe 100644
  	/* CE0: host->target HTC control and raw streams */
  	{
 diff --git a/drivers/net/wireless/ath/ath12k/wifi7/ce.h b/drivers/net/wireless/ath/ath12k/wifi7/ce.h
-index 369a14472..a64b08c49 100644
+index 369a144..a64b08c 100644
 --- a/drivers/net/wireless/ath/ath12k/wifi7/ce.h
 +++ b/drivers/net/wireless/ath/ath12k/wifi7/ce.h
 @@ -9,14 +9,17 @@
@@ -386,7 +376,7 @@ index 369a14472..a64b08c49 100644
  
  #endif /* ATH12K_WIFI7_CE_H */
 diff --git a/drivers/net/wireless/ath/ath12k/wifi7/hal.c b/drivers/net/wireless/ath/ath12k/wifi7/hal.c
-index a161c04a3..9e0326245 100644
+index a161c04..9e03262 100644
 --- a/drivers/net/wireless/ath/ath12k/wifi7/hal.c
 +++ b/drivers/net/wireless/ath/ath12k/wifi7/hal.c
 @@ -64,6 +64,14 @@ static const struct ath12k_hw_version_map ath12k_wifi7_hw_ver_map[] = {
@@ -420,12 +410,12 @@ index a161c04a3..9e0326245 100644
  	hal->hal_desc_sz = ath12k_wifi7_hw_ver_map[ab->hw_rev].hal_desc_sz;
  	hal->tcl_to_wbm_rbm_map = ath12k_wifi7_hw_ver_map[ab->hw_rev].tcl_to_wbm_rbm_map;
 diff --git a/drivers/net/wireless/ath/ath12k/wifi7/hw.c b/drivers/net/wireless/ath/ath12k/wifi7/hw.c
-index 197e5b25e..96c5324a2 100644
+index 5a26d72..45691c5 100644
 --- a/drivers/net/wireless/ath/ath12k/wifi7/hw.c
 +++ b/drivers/net/wireless/ath/ath12k/wifi7/hw.c
-@@ -985,6 +985,110 @@ static const struct ath12k_hw_params ath12k_wifi7_hw_params[] = {
- 
+@@ -999,6 +999,110 @@ static const struct ath12k_hw_params ath12k_wifi7_hw_params[] = {
  		.host_alloc_ml_id = true,
+ 		.advertise_iface_mac_pool = false,
  	},
 +	{
 +		/* qcc2072 datapath; the WLAN Q6 runs on the WPSS remoteproc */
@@ -534,7 +524,7 @@ index 197e5b25e..96c5324a2 100644
  };
  
  /* Note: called under rcu_read_lock() */
-@@ -1311,7 +1415,7 @@ static const struct ieee80211_ops ath12k_ops_wifi7 = {
+@@ -1325,7 +1429,7 @@ static const struct ieee80211_ops ath12k_ops_wifi7 = {
  int ath12k_wifi7_hw_init(struct ath12k_base *ab)
  {
  	const struct ath12k_hw_params *hw_params = NULL;
@@ -543,7 +533,7 @@ index 197e5b25e..96c5324a2 100644
  
  	for (i = 0; i < ARRAY_SIZE(ath12k_wifi7_hw_params); i++) {
  		hw_params = &ath12k_wifi7_hw_params[i];
-@@ -1329,7 +1433,9 @@ int ath12k_wifi7_hw_init(struct ath12k_base *ab)
+@@ -1343,7 +1447,9 @@ int ath12k_wifi7_hw_init(struct ath12k_base *ab)
  	ab->hw_params = hw_params;
  	ab->ath12k_ops = &ath12k_ops_wifi7;
  

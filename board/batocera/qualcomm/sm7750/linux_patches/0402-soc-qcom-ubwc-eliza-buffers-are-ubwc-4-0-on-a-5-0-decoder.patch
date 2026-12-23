@@ -10,55 +10,11 @@ driver tags MDSS from the decoder and sets up planes from the DT, so an
 Add an optional decoder version that only the MDSS tag uses, and
 describe Eliza as 4.0 buffers on a 5.0 decoder.
 ---
- drivers/soc/qcom/ubwc_config.c | 13 +++++++++----
- include/linux/soc/qcom/ubwc.h  | 20 +++++++++++++++-----
- 2 files changed, 24 insertions(+), 9 deletions(-)
-
-diff --git a/include/linux/soc/qcom/ubwc.h b/include/linux/soc/qcom/ubwc.h
---- a/include/linux/soc/qcom/ubwc.h
-+++ b/include/linux/soc/qcom/ubwc.h
-@@ -16,6 +16,14 @@
- 	u32 ubwc_enc_version;
- 
- 	/**
-+	 * @ubwc_dec_version: UBWC version of the display decoder, when it is
-+	 * newer than @ubwc_enc_version (the version the SoC's buffers are
-+	 * written in). Only the MDSS version tag follows it. 0: the same as
-+	 * @ubwc_enc_version.
-+	 */
-+	u32 ubwc_dec_version;
-+
-+	/**
- 	 * @highest_bank_bit: Highest Bank Bit
- 	 *
- 	 * The Highest Bank Bit value represents the bit of the highest
-@@ -108,15 +116,17 @@
- 
- static inline u32 qcom_ubwc_version_tag(const struct qcom_ubwc_cfg_data *cfg)
- {
--	if (cfg->ubwc_enc_version >= UBWC_6_0)
-+	u32 ver = cfg->ubwc_dec_version ?: cfg->ubwc_enc_version;
-+
-+	if (ver >= UBWC_6_0)
- 		return 5;
--	if (cfg->ubwc_enc_version >= UBWC_5_0)
-+	if (ver >= UBWC_5_0)
- 		return 4;
--	if (cfg->ubwc_enc_version >= UBWC_4_3)
-+	if (ver >= UBWC_4_3)
- 		return 3;
--	if (cfg->ubwc_enc_version >= UBWC_4_0)
-+	if (ver >= UBWC_4_0)
- 		return 2;
--	if (cfg->ubwc_enc_version >= UBWC_3_0)
-+	if (ver >= UBWC_3_0)
- 		return 1;
- 
- 	return 0;
 diff --git a/drivers/soc/qcom/ubwc_config.c b/drivers/soc/qcom/ubwc_config.c
+index dbae579..66ff2e1 100644
 --- a/drivers/soc/qcom/ubwc_config.c
 +++ b/drivers/soc/qcom/ubwc_config.c
-@@ -67,9 +67,13 @@
+@@ -67,9 +67,13 @@ static const struct qcom_ubwc_cfg_data ubwc_4_0_hbb16 = {
  	.highest_bank_bit = 16,
  };
  
@@ -75,12 +31,57 @@ diff --git a/drivers/soc/qcom/ubwc_config.c b/drivers/soc/qcom/ubwc_config.c
  	.highest_bank_bit = 15,
  };
  
-@@ -110,7 +114,7 @@
+@@ -117,7 +121,7 @@ static const struct of_device_id qcom_ubwc_configs[] __maybe_unused = {
  	{ .compatible = "qcom,apq8026", .data = &no_ubwc_data },
  	{ .compatible = "qcom,apq8074", .data = &no_ubwc_data },
  	{ .compatible = "qcom,apq8096", .data = &ubwc_1_0_hbb15 },
 -	{ .compatible = "qcom,eliza", .data = &ubwc_5_0_hbb15 },
 +	{ .compatible = "qcom,eliza", .data = &ubwc_4_0_dec_5_0_hbb15 },
  	{ .compatible = "qcom,glymur", .data = &glymur_data},
+ 	{ .compatible = "qcom,hawi", .data = &ubwc_7_0_hbb16 },
  	{ .compatible = "qcom,kaanapali", .data = &ubwc_6_0_hbb16 },
- 	{ .compatible = "qcom,mahua", .data = &glymur_data },
+diff --git a/include/linux/soc/qcom/ubwc.h b/include/linux/soc/qcom/ubwc.h
+index b09ae05..aaecdb8 100644
+--- a/include/linux/soc/qcom/ubwc.h
++++ b/include/linux/soc/qcom/ubwc.h
+@@ -15,6 +15,14 @@
+ struct qcom_ubwc_cfg_data {
+ 	u32 ubwc_enc_version;
+ 
++	/**
++	 * @ubwc_dec_version: UBWC version of the display decoder, when it is
++	 * newer than @ubwc_enc_version (the version the SoC's buffers are
++	 * written in). Only the MDSS version tag follows it. 0: the same as
++	 * @ubwc_enc_version.
++	 */
++	u32 ubwc_dec_version;
++
+ 	/**
+ 	 * @highest_bank_bit: Highest Bank Bit
+ 	 *
+@@ -109,17 +117,19 @@ static inline u32 qcom_ubwc_swizzle(const struct qcom_ubwc_cfg_data *cfg)
+ 
+ static inline u32 qcom_ubwc_version_tag(const struct qcom_ubwc_cfg_data *cfg)
+ {
+-	if (cfg->ubwc_enc_version >= UBWC_7_0)
++	u32 ver = cfg->ubwc_dec_version ?: cfg->ubwc_enc_version;
++
++	if (ver >= UBWC_7_0)
+ 		return 6;
+-	if (cfg->ubwc_enc_version >= UBWC_6_0)
++	if (ver >= UBWC_6_0)
+ 		return 5;
+-	if (cfg->ubwc_enc_version >= UBWC_5_0)
++	if (ver >= UBWC_5_0)
+ 		return 4;
+-	if (cfg->ubwc_enc_version >= UBWC_4_3)
++	if (ver >= UBWC_4_3)
+ 		return 3;
+-	if (cfg->ubwc_enc_version >= UBWC_4_0)
++	if (ver >= UBWC_4_0)
+ 		return 2;
+-	if (cfg->ubwc_enc_version >= UBWC_3_0)
++	if (ver >= UBWC_3_0)
+ 		return 1;
+ 
+ 	return 0;
