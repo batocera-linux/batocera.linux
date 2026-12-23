@@ -37,18 +37,22 @@ if TYPE_CHECKING:
 
 _sdl3 = ctypes.CDLL(ctypes.util.find_library('SDL3') or 'libSDL3.so')
 
+type _Pointer[T: ctypes._CData] = 'ctypes._Pointer[T]'  # pyrefly: ignore[protected-access]
+type _NamedFuncPointer = ctypes._NamedFuncPointer  # pyrefly: ignore[protected-access]
+type _CDataType = ctypes._CDataType  # pyrefly: ignore[protected-access]
+
 
 @dataclass(slots=True, frozen=True)
 class _function[**P, R]:
-    func: ctypes._NamedFuncPointer
+    func: _NamedFuncPointer
 
-    argtypes: InitVar[Sequence[type[ctypes._CDataType]]]
-    restype: InitVar[type[ctypes._CDataType] | Callable[[int], Any] | None]
+    argtypes: InitVar[Sequence[type[_CDataType]]]
+    restype: InitVar[type[_CDataType] | Callable[[int], Any] | None]
 
     def __post_init__(
         self,
-        argtypes: Sequence[type[ctypes._CDataType]],
-        restype: type[ctypes._CDataType] | Callable[[int], Any] | None,
+        argtypes: Sequence[type[_CDataType]],
+        restype: type[_CDataType] | Callable[[int], Any] | None,
     ) -> None:
         self.func.argtypes = argtypes
         self.func.restype = restype
@@ -81,7 +85,7 @@ _SDL_FlushEvents: Final = _function[[int, int], None](
 )
 _SDL_GetJoysticks: Final = _function[
     ['ctypes._CArgObject'],  # pyright: ignore[reportGeneralTypeIssues]
-    'ctypes._Pointer[_SDL_JoystickID]',
+    _Pointer[_SDL_JoystickID],
 ](
     _sdl3.SDL_GetJoysticks,
     argtypes=[ctypes.POINTER(ctypes.c_int)],

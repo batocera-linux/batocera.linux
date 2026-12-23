@@ -170,10 +170,9 @@ class Hatari(Emulator):
 
             for button, name in _PAD_MAPPING.items():
                 key = f'nJoyBut{button}Index'
-                if name in pad.inputs:
-                    config.set(section, key, str(pad.inputs[name].id))
-                else:
-                    config.set(section, key, str(button - 1))
+                pad_input = pad.inputs.get(name)
+                button_id = pad_input.id if pad_input is not None else None
+                config.set(section, key, button_id if button_id is not None else str(button - 1))
 
         # Log
         if not config.has_section('Log'):

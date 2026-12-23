@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 import asyncio
+import itertools
 import locale
 import logging
 import os
@@ -34,7 +35,7 @@ from typing import TYPE_CHECKING, Any, Concatenate, Final, Literal, cast, overlo
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Coroutine
     from pathlib import Path
-    from subprocess import _ENV
+    from subprocess import _ENV  # pyrefly: ignore[protected-access]
 
 _logger: Final = logging.getLogger(__name__)
 
@@ -151,9 +152,9 @@ async def run(
 
 
 async def run(
-    cmd: Any,
+    cmd: str | Path,
     /,
-    *args: Any,
+    *args: str | Path,
     shell: bool = False,
     check: bool = False,
     text: bool = False,
@@ -164,7 +165,7 @@ async def run(
 
     if shell:
         proc = await asyncio.create_subprocess_shell(
-            ' '.join([cmd, *args]),
+            ' '.join(itertools.chain([f'{cmd}'], (f'{arg}' for arg in args))),
             stdout=io,
             stderr=io,
             env=env_to_fspath(env),
@@ -196,56 +197,59 @@ async def run(
     return AsyncCompletedProcess(returncode=return_code, stdout=out, stderr=err)
 
 
+type _CoroutineLike[T] = asyncio._CoroutineLike[T]  # pyrefly: ignore[protected-access]
+
+
 @overload
 async def group_tasks() -> tuple[()]: ...
 @overload
 async def group_tasks[T1](
-    coro1: asyncio._CoroutineLike[T1],
+    coro1: _CoroutineLike[T1],
     /,
 ) -> tuple[T1]: ...
 @overload
 async def group_tasks[T1, T2](
-    coro1: asyncio._CoroutineLike[T1],
-    coro2: asyncio._CoroutineLike[T2],
+    coro1: _CoroutineLike[T1],
+    coro2: _CoroutineLike[T2],
     /,
 ) -> tuple[T1, T2]: ...
 @overload
 async def group_tasks[T1, T2, T3](
-    coro1: asyncio._CoroutineLike[T1],
-    coro2: asyncio._CoroutineLike[T2],
-    coro3: asyncio._CoroutineLike[T3],
+    coro1: _CoroutineLike[T1],
+    coro2: _CoroutineLike[T2],
+    coro3: _CoroutineLike[T3],
     /,
 ) -> tuple[T1, T2, T3]: ...
 @overload
 async def group_tasks[T1, T2, T3, T4](
-    coro1: asyncio._CoroutineLike[T1],
-    coro2: asyncio._CoroutineLike[T2],
-    coro3: asyncio._CoroutineLike[T3],
-    coro4: asyncio._CoroutineLike[T4],
+    coro1: _CoroutineLike[T1],
+    coro2: _CoroutineLike[T2],
+    coro3: _CoroutineLike[T3],
+    coro4: _CoroutineLike[T4],
     /,
 ) -> tuple[T1, T2, T3, T4]: ...
 @overload
 async def group_tasks[T1, T2, T3, T4, T5](
-    coro1: asyncio._CoroutineLike[T1],
-    coro2: asyncio._CoroutineLike[T2],
-    coro3: asyncio._CoroutineLike[T3],
-    coro4: asyncio._CoroutineLike[T4],
-    coro5: asyncio._CoroutineLike[T5],
+    coro1: _CoroutineLike[T1],
+    coro2: _CoroutineLike[T2],
+    coro3: _CoroutineLike[T3],
+    coro4: _CoroutineLike[T4],
+    coro5: _CoroutineLike[T5],
     /,
 ) -> tuple[T1, T2, T3, T4, T5]: ...
 @overload
 async def group_tasks[T1, T2, T3, T4, T5, T6](
-    coro1: asyncio._CoroutineLike[T1],
-    coro2: asyncio._CoroutineLike[T2],
-    coro3: asyncio._CoroutineLike[T3],
-    coro4: asyncio._CoroutineLike[T4],
-    coro5: asyncio._CoroutineLike[T5],
-    coro6: asyncio._CoroutineLike[T6],
+    coro1: _CoroutineLike[T1],
+    coro2: _CoroutineLike[T2],
+    coro3: _CoroutineLike[T3],
+    coro4: _CoroutineLike[T4],
+    coro5: _CoroutineLike[T5],
+    coro6: _CoroutineLike[T6],
     /,
 ) -> tuple[T1, T2, T3, T4, T5, T6]: ...
 
 
-async def group_tasks(*coros: asyncio._CoroutineLike[Any]) -> tuple[Any, ...]:
+async def group_tasks(*coros: _CoroutineLike[Any]) -> tuple[Any, ...]:
     """Run multiple coroutines concurrently and return their results as a tuple.
 
     Unlike `asyncio.gather`, this function will raise the first exception that occurs
@@ -259,33 +263,38 @@ async def group_tasks(*coros: asyncio._CoroutineLike[Any]) -> tuple[Any, ...]:
 
 
 @overload
-def parallel() -> AbstractAsyncContextManager[tuple[()]]: ...
+@asynccontextmanager
+def parallel() -> AsyncGenerator[tuple[()]]: ...
 @overload
+@asynccontextmanager
 def parallel[T1](
     manager1: AbstractAsyncContextManager[T1],
     /,
-) -> AbstractAsyncContextManager[tuple[T1]]: ...
+) -> AsyncGenerator[tuple[T1]]: ...
 @overload
+@asynccontextmanager
 def parallel[T1, T2](
     manager1: AbstractAsyncContextManager[T1],
     manager2: AbstractAsyncContextManager[T2],
     /,
-) -> AbstractAsyncContextManager[tuple[T1, T2]]: ...
+) -> AsyncGenerator[tuple[T1, T2]]: ...
 @overload
+@asynccontextmanager
 def parallel[T1, T2, T3](
     manager1: AbstractAsyncContextManager[T1],
     manager2: AbstractAsyncContextManager[T2],
     manager3: AbstractAsyncContextManager[T3],
     /,
-) -> AbstractAsyncContextManager[tuple[T1, T2, T3]]: ...
+) -> AsyncGenerator[tuple[T1, T2, T3]]: ...
 @overload
+@asynccontextmanager
 def parallel[T1, T2, T3, T4](
     manager1: AbstractAsyncContextManager[T1],
     manager2: AbstractAsyncContextManager[T2],
     manager3: AbstractAsyncContextManager[T3],
     manager4: AbstractAsyncContextManager[T4],
     /,
-) -> AbstractAsyncContextManager[tuple[T1, T2, T3, T4]]: ...
+) -> AsyncGenerator[tuple[T1, T2, T3, T4]]: ...
 
 
 @asynccontextmanager

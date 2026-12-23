@@ -161,7 +161,7 @@ class ShapeKind(IntFlag):
 
 @cached_dataclass
 class Display:
-    display: ctypes._Pointer[Any]
+    display: ctypes._Pointer[Any]  # pyrefly: ignore[protected-access]
 
     @cached_property
     def screen(self) -> int:
@@ -241,7 +241,7 @@ class Display:
 
 @dataclass(slots=True)
 class Window:
-    window: ctypes._Pointer[Any]
+    window: ctypes._Pointer[Any]  # pyrefly: ignore[protected-access]
     display: Display
 
     def set_window_shape_region(self, kind: ShapeKind, x: int, y: int, region: int, /) -> None:

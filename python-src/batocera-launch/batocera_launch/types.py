@@ -68,7 +68,7 @@ class ScreenInfo:
 
 class HotkeysContext(TypedDict):
     name: str
-    keys: dict[str, Sequence[str]]  # Sequence[str] covers both str and list[str]
+    keys: dict[str, str | Sequence[str]]  # Sequence[str] covers both str and list[str]
 
 
 @dataclass(slots=True, frozen=True)

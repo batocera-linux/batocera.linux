@@ -105,7 +105,7 @@ class Overlay(Gtk.Window):
 def create_overlay(kind: Literal['x11', 'wayland'], image_path: str, dimensions: tuple[int, int], /) -> Overlay:
     match kind:
         case 'x11':
-            from batocera_bezel_overlay.x11_overlay import X11Overlay
+            from batocera_bezel_overlay.x11_overlay import X11Overlay  # pyrefly: ignore[import-cycle]
 
             return X11Overlay(image_path, dimensions)
         case 'wayland':

@@ -40,7 +40,7 @@ class Bsnes(SquashFSMixin, RACore):
             'device': 260,
             'p2': 0,
             'gameDependant': [
-                {'key': 'type', 'value': 'justifier', 'mapkey': 'device', 'mapvalue': '516'},
+                {'key': 'type', 'value': 'justifier', 'mapkey': 'device', 'mapvalue': 516},
                 {
                     'key': 'reversedbuttons',
                     'value': 'true',

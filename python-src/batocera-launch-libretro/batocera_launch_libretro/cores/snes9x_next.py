@@ -37,7 +37,7 @@ class Snes9xNext(Snes9xControllersMixin, RACore):
         'default': {
             'device': 260,
             'p2': 0,
-            'gameDependant': [{'key': 'type', 'value': 'justifier', 'mapkey': 'device', 'mapvalue': '516'}],
+            'gameDependant': [{'key': 'type', 'value': 'justifier', 'mapkey': 'device', 'mapvalue': 516}],
         }
     }
 

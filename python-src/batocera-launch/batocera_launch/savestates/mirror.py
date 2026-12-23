@@ -170,7 +170,7 @@ class StateMirror:
             placed = {str(name): int(mtime) for name, mtime in record['native'].items()}
         except OSError, ValueError, KeyError, TypeError, AttributeError:
             self.serials = []
-            placed = {}
+            placed: dict[str, int] = {}
 
         if self.serials:
             try:

@@ -30,10 +30,11 @@ import subprocess
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from batocera_common.asyncio import cancel_all
+from batocera_common.paths import CONFIGS
+from batocera_launch.paths import LAUNCH_DATA_DIR
 
 if TYPE_CHECKING:
     import evdev
@@ -41,8 +42,8 @@ if TYPE_CHECKING:
 _logger = logging.getLogger(__name__)
 _input_re: Final = re.compile(r'^/dev/input/event([0-9]*)$')
 
-db_system = Path('/usr/share/batocera/launch/data/trackballspinners.yaml')
-db_user = Path('/userdata/system/configs/trackballspinners.yaml')
+DB_SYSTEM: Final = LAUNCH_DATA_DIR / 'trackballspinners.yaml'
+DB_USER: Final = CONFIGS / 'trackballspinners.yaml'
 
 DEVICES_EXCEPTIONS_LIST = ['batocera hotkeys']
 
@@ -200,15 +201,15 @@ class TrackballSpinnerDB:
         if userOnly:
             db_system_data = []
         else:
-            with Path(db_system).open(encoding='utf-8') as f:
+            with DB_SYSTEM.open(encoding='utf-8') as f:
                 db_system_data = yaml.safe_load(f) or []
 
         # user db
         try:
-            with Path(db_user).open(encoding='utf-8') as f:
+            with DB_USER.open(encoding='utf-8') as f:
                 db_user_data = yaml.safe_load(f) or []
         except (FileNotFoundError, PermissionError, yaml.YAMLError) as e:  # any error on the user file, we ignore
-            _logger.info('unable to read user file: %s: %s', db_user, e)
+            _logger.info('unable to read user file: %s: %s', DB_USER, e)
             db_user_data = []
 
         # index systems keys
@@ -216,8 +217,8 @@ class TrackballSpinnerDB:
 
         for item in db_system_data:
             db_elt = TrackballSpinnerDB(
-                name=item['name'],
-                type=item['type'],
+                name=str(item['name']),
+                type=str(item['type']),
                 device_name=item['device_name'],
                 vendor=item['vendor'],
                 product=item['product'],
@@ -232,7 +233,7 @@ class TrackballSpinnerDB:
         for item in db_user_data:
             # prefer the user key than the db key
             db_elt = TrackballSpinnerDB(
-                name=item['name'],
+                name=str(item['name']),
                 type=item['type'],
                 device_name=item['device_name'],
                 vendor=item['vendor'],
@@ -250,7 +251,7 @@ class TrackballSpinnerDB:
     def saveUserDb(db_user_data: list[dict[str, Any]]) -> None:
         import yaml
 
-        with Path(db_user).open('w', encoding='utf-8') as f:
+        with DB_USER.open('w', encoding='utf-8') as f:
             yaml.safe_dump(db_user_data, f, allow_unicode=True, sort_keys=False)
 
     @staticmethod
@@ -356,7 +357,7 @@ class TrackballSpinner:
         values: list[TrackballSpinner] = []
 
         # search if version and interface are important or not (some devices, when plugged, present 2 times the same hardware, but on 2 different interfaces (like xarcade))
-        events_with_duplicate_product_vendor_version_but_different_interface = {}
+        events_with_duplicate_product_vendor_version_but_different_interface: dict[str, int] = {}
         for event1 in eligible_events:
             for event2 in eligible_events:
                 if event1.path != event2.path and (
@@ -434,23 +435,22 @@ class TrackballSpinner:
             val['interface'] = self.event.interface
         return val
 
-    def register(self):
+    def register(self) -> None:
         import yaml
 
         db_user_data: list[dict[str, Any]]
         db_element: dict[str, Any] = self.toDbElement()
 
         # read, add, write, user db
-        path = Path(db_user)
-        if path.exists():
-            with path.open(encoding='utf-8') as f:
+        if DB_USER.exists():
+            with DB_USER.open(encoding='utf-8') as f:
                 db_user_data = yaml.safe_load(f) or []
         else:
             db_user_data = []
 
         db_user_data.append(db_element)
 
-        with Path(db_user).open('w', encoding='utf-8') as f:
+        with DB_USER.open('w', encoding='utf-8') as f:
             yaml.safe_dump(db_user_data, f, allow_unicode=True, sort_keys=False)
 
 
@@ -471,11 +471,11 @@ def main_display_xml(trackballs: list[TrackballSpinner], spinners: list[Trackbal
             root,
             'trackballspinner',
             attrib={
-                'name': str(x.name),
-                'type': str(x.type),
-                'key': str(x.key),
+                'name': x.name,
+                'type': x.type,
+                'key': x.key,
                 'axis': ', '.join(axis_items),
-                'source': str(x.source),
+                'source': x.source,
             },
         )
 
@@ -664,7 +664,7 @@ def codes_int2name(code: int) -> str | None:
     return None
 
 
-def main_detect_device(type: str, save: bool, duration: int):
+def main_detect_device(type: str, save: bool, duration: int) -> None:
     device_pathes: list[tuple[str, list[int]]] = []
     trackballs, spinners = TrackballSpinner.get_all(suggest=True)
 

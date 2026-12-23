@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import logging
 import os
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from contextlib import asynccontextmanager
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING, Final, overload
@@ -76,6 +76,7 @@ _MISSING = Sentinel('_MISSING')
 
 
 @overload
+@asynccontextmanager
 def download(
     session: aiohttp.ClientSession,
     url: str,
@@ -85,10 +86,11 @@ def download(
     headers: Mapping[str, str] | None = None,
     timeout: aiohttp.ClientTimeout | None = None,
     etag: _MISSING = _MISSING,
-) -> AbstractAsyncContextManager[Path]: ...
+) -> AsyncGenerator[Path]: ...
 
 
 @overload
+@asynccontextmanager
 def download(
     session: aiohttp.ClientSession,
     url: str,
@@ -98,7 +100,7 @@ def download(
     headers: Mapping[str, str] | None = None,
     timeout: aiohttp.ClientTimeout | None = None,
     etag: str | None,
-) -> AbstractAsyncContextManager[tuple[Path | None, str | None]]: ...
+) -> AsyncGenerator[tuple[Path | None, str | None]]: ...
 
 
 @asynccontextmanager

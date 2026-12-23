@@ -21,7 +21,8 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal, NotRequired, ReadOnly, TypedDict
+from typing import TYPE_CHECKING, ClassVar, Final, Literal, NotRequired, ReadOnly
+from typing_extensions import TypedDict
 
 from batocera_common.dataclasses import cached_dataclass, cached_property
 from batocera_launch import MissingCore
@@ -43,13 +44,47 @@ if TYPE_CHECKING:
         TrackballSpinners,
     )
 
-    from .emulator import Libretro
+    from .emulator import Libretro  # pyrefly: ignore[import-cycle]
 
 _RETROARCH_CORES_DIR: Final = Path('/usr/lib/libretro')
 _PEDAL_KEYS: Final = {1: 'c', 2: 'v', 3: 'b', 4: 'n'}
 
+type CoreGunMappingDictKeys = Literal[
+    'device',
+    'device_p1',
+    'device_p2',
+    'device_p3',
+    'device_p4',
+    'p1',
+    'p2',
+    'p3',
+    'p4',
+]
 
-class CoreGunMappingItem(TypedDict):
+
+class CoreGunMappingRule(TypedDict, closed=True):
+    key: str
+    value: str
+    mapkey: NotRequired[CoreGunMappingDictKeys]
+    mapvalue: NotRequired[int]
+    mapcorekey: NotRequired[str]
+    mapcorevalue: NotRequired[str]
+
+
+class CoreGunMappingDict(TypedDict, closed=True):
+    device: NotRequired[int]
+    device_p1: NotRequired[int]
+    device_p2: NotRequired[int]
+    device_p3: NotRequired[int]
+    device_p4: NotRequired[int]
+    p1: NotRequired[int]
+    p2: NotRequired[int]
+    p3: NotRequired[int]
+    p4: NotRequired[int]
+    gameDependant: NotRequired[list[CoreGunMappingRule]]
+
+
+class CoreGunMappingItem(TypedDict, closed=True):
     device: ReadOnly[NotRequired[int]]
     device_p1: ReadOnly[NotRequired[int]]
     device_p2: ReadOnly[NotRequired[int]]
@@ -59,7 +94,7 @@ class CoreGunMappingItem(TypedDict):
     p2: ReadOnly[NotRequired[int]]
     p3: ReadOnly[NotRequired[int]]
     p4: ReadOnly[NotRequired[int]]
-    gameDependant: ReadOnly[NotRequired[list[dict[str, Any]]]]
+    gameDependant: ReadOnly[NotRequired[list[CoreGunMappingRule]]]
 
 
 @cached_dataclass

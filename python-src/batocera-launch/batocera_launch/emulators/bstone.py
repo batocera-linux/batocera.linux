@@ -74,7 +74,7 @@ class BStone(Emulator):
         # Handle existing file or create a new file
         config_file = self.config_dir / 'bstone_config.txt'
         if config_file.exists():
-            existing_lines = []
+            existing_lines: list[str] = []
             with config_file.open('r') as f:
                 existing_lines = f.readlines()
 

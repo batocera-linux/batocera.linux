@@ -113,8 +113,8 @@ class MaxLinesFilter(logging.Filter):
         super().__init__()
 
         # Add one to allow for the notice message when the limit is reached
-        self.max_lines = max_lines + 1
-        self.line_count = 0
+        self.max_lines: int = max_lines + 1
+        self.line_count: int = 0
 
     def filter(self, record: logging.LogRecord) -> bool | logging.LogRecord:
         self.line_count += 1

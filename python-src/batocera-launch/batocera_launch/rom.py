@@ -96,10 +96,10 @@ class Rom(Path):
         return self._prepared
 
     @property
-    def parent(self) -> Path:
+    def parent(self) -> Path:  # pyrefly: ignore[bad-override]
         return Path(super().parent)
 
-    def with_segments(self, *args: StrPath) -> Path:
+    def with_segments(self, *args: StrPath) -> Path:  # pyrefly: ignore[bad-override]
         return Path(*args)
 
     if TYPE_CHECKING:
@@ -108,42 +108,42 @@ class Rom(Path):
         # are all of the methods from PurePath and Path that return Self changed to
         # return Path.
 
-        def __truediv__(self, key: StrPath) -> Path: ...
-        def __rtruediv__(self, key: StrPath) -> Path: ...
-        def relative_to(self, other: StrPath, *, walk_up: bool = False) -> Path: ...
-        def with_name(self, name: str) -> Path: ...
-        def with_stem(self, stem: str) -> Path: ...
-        def with_suffix(self, suffix: str) -> Path: ...
-        def joinpath(self, *other: StrPath) -> Path: ...
+        def __truediv__(self, key: StrPath) -> Path: ...  # pyrefly: ignore[bad-override]
+        def __rtruediv__(self, key: StrPath) -> Path: ...  # pyrefly: ignore[bad-override]
+        def relative_to(self, other: StrPath, *, walk_up: bool = False) -> Path: ...  # pyrefly: ignore[bad-override]
+        def with_name(self, name: str) -> Path: ...  # pyrefly: ignore[bad-override]
+        def with_stem(self, stem: str) -> Path: ...  # pyrefly: ignore[bad-override]
+        def with_suffix(self, suffix: str) -> Path: ...  # pyrefly: ignore[bad-override]
+        def joinpath(self, *other: StrPath) -> Path: ...  # pyrefly: ignore[bad-override]
 
         @property
-        def parents(self) -> Sequence[Path]: ...
+        def parents(self) -> Sequence[Path]: ...  # pyrefly: ignore[bad-override]
 
-        def glob(
+        def glob(  # pyrefly: ignore[bad-override]
             self,
             pattern: str,
             *,
             case_sensitive: bool | None = None,
             recurse_symlinks: bool = False,
         ) -> Iterator[Path]: ...
-        def rglob(
+        def rglob(  # pyrefly: ignore[bad-override]
             self,
             pattern: str,
             *,
             case_sensitive: bool | None = None,
             recurse_symlinks: bool = False,
         ) -> Iterator[Path]: ...
-        def iterdir(self) -> Generator[Path]: ...
+        def iterdir(self) -> Generator[Path]: ...  # pyrefly: ignore[bad-override]
         @overload
-        def move_into[P: PurePath](self, target_dir: P) -> P: ...  # pyright: ignore[reportNoOverloadImplementation, reportOverlappingOverload]
+        def move_into[P: PurePath](self, target_dir: P) -> P: ...  # pyright: ignore[reportNoOverloadImplementation, reportOverlappingOverload]  # pyrefly: ignore[bad-override]
         @overload
         def move_into(self, target_dir: StrPath) -> Path: ...
         @overload
-        def move[P: PurePath](self, target: P) -> P: ...  # pyright: ignore[reportNoOverloadImplementation, reportOverlappingOverload]
+        def move[P: PurePath](self, target: P) -> P: ...  # pyright: ignore[reportNoOverloadImplementation, reportOverlappingOverload]  # pyrefly: ignore[bad-override]
         @overload
         def move(self, target: StrPath) -> Path: ...
         @overload
-        def copy_into[P: PurePath](  # pyright: ignore[reportNoOverloadImplementation, reportOverlappingOverload]
+        def copy_into[P: PurePath](  # pyright: ignore[reportNoOverloadImplementation, reportOverlappingOverload]  # pyrefly: ignore[bad-override]
             self,
             target_dir: P,
             *,
@@ -159,7 +159,7 @@ class Rom(Path):
             preserve_metadata: bool = False,
         ) -> Path: ...
         @overload
-        def copy[P: PurePath](  # pyright: ignore[reportNoOverloadImplementation, reportOverlappingOverload]
+        def copy[P: PurePath](  # pyright: ignore[reportNoOverloadImplementation, reportOverlappingOverload]  # pyrefly: ignore[bad-override]
             self,
             target: P,
             *,
@@ -174,13 +174,13 @@ class Rom(Path):
             follow_symlinks: bool = True,
             preserve_metadata: bool = False,
         ) -> Path: ...
-        def readlink(self) -> Path: ...
-        def rename(self, target: StrPath) -> Path: ...
-        def replace(self, target: StrPath) -> Path: ...
-        def resolve(self, strict: bool = False) -> Path: ...
-        def absolute(self) -> Path: ...
-        def expanduser(self) -> Path: ...
-        def walk(
+        def readlink(self) -> Path: ...  # pyrefly: ignore[bad-override]
+        def rename(self, target: StrPath) -> Path: ...  # pyrefly: ignore[bad-override]
+        def replace(self, target: StrPath) -> Path: ...  # pyrefly: ignore[bad-override]
+        def resolve(self, strict: bool = False) -> Path: ...  # pyrefly: ignore[bad-override]
+        def absolute(self) -> Path: ...  # pyrefly: ignore[bad-override]
+        def expanduser(self) -> Path: ...  # pyrefly: ignore[bad-override]
+        def walk(  # pyrefly: ignore[bad-override]
             self,
             top_down: bool = True,
             on_error: Callable[[OSError], object] | None = None,
@@ -188,7 +188,7 @@ class Rom(Path):
         ) -> Iterator[tuple[Path, list[str], list[str]]]: ...
 
     @classmethod
-    def cwd(cls) -> Path:
+    def cwd(cls) -> Path:  # pyrefly: ignore[bad-override]
         return Path.cwd()
 
     @classmethod

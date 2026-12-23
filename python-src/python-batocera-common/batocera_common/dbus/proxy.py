@@ -77,7 +77,7 @@ class DBusProxy:
             )
         )
 
-        BaseProxyInterface._check_method_return(reply, return_signature or '')
+        BaseProxyInterface._check_method_return(reply, return_signature or '')  # pyrefly: ignore[protected-access]
 
         body = replace_idx_with_fds(reply.signature_tree, reply.body, reply.unix_fds)
 

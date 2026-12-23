@@ -29,7 +29,7 @@ from batocera_common.paths import BATOCERA_SHARE_DIR
 
 from .config import RC_XML, LabWCConfig
 from .outputs import layout_box
-from .touch import resolve_touchscreens, touchscreens
+from .touch import TouchMapping, resolve_touchscreens, touchscreens
 from .types import LabWCRule, Output
 
 
@@ -141,7 +141,7 @@ def main() -> None:
             mappings = resolve_touchscreens(outputs, touchscreens())
         else:
             print('No primary output set. Skipping touchscreen configuration.')
-            mappings = []
+            mappings: list[TouchMapping] = []
         config.set_touchscreens([(mapping.device, mapping.output, mapping.rotation) for mapping in mappings])
 
     config.save()

@@ -62,8 +62,8 @@ class Application(Gtk.Application):
     session_type: str
     overlay: Overlay | None
 
-    image_path: str
-    dimensions: tuple[int, int]
+    image_path: str  # pyrefly: ignore[uninitialized-instance-variable]
+    dimensions: tuple[int, int]  # pyrefly: ignore[uninitialized-instance-variable]
 
     def __init__(self, session_type: str) -> None:
         super().__init__(

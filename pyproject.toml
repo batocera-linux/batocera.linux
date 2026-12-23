@@ -2,6 +2,7 @@
 dev = [
     "prek==0.6.2",
     "ruff==0.17.8",
+    "pyrefly==1.6.0-dev.5",
     "pyright[nodejs]==1.1.414",
     "pytest==9.2.0",
     "pytest-asyncio==1.5.0",
@@ -12,6 +13,8 @@ dev = [
     "aiointercept==1.0.0",
     "coverage[toml]==7.18.0",
     "pygobject-stubs @ git+https://github.com/pygobject/pygobject-stubs.git@16af78ff1ad0829f0a4cc53d931e7f92aafe9ea4",
+    "types-pyyaml==6.0.12.20261220",
+    "types-qrcode==8.3.0.20261218",
 ]
 
 [tool.uv]
@@ -96,6 +99,7 @@ addopts = [
 ]
 strict = true
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 filterwarnings = [
     "ignore:'asyncio.iscoroutinefunction' is deprecated:DeprecationWarning",  # ignore deprecation warnings from asyncio.iscoroutinefunction
 ]
@@ -170,3 +174,88 @@ known-first-party = [
 ]
 combine-as-imports = true
 required-imports = ["from __future__ import annotations"]
+
+[tool.pyrefly]
+project-includes = [
+    "python-src/**/*.py*",
+    "package/batocera/utils/hotkeygen/**/*.py*",
+]
+project-excludes = [
+    ".venv*",
+    "buildroot*",
+    "output",
+    "dl",
+    "python-src/stubs/configobj/validate.pyi",
+]
+python-platform = "linux"
+python-version = "3.14.0"
+site-packages-path = ["python-src/stubs"]
+preset = "strict"
+enabled-ignores = ["pyright", "pyrefly"]
+
+[tool.pyrefly.errors]
+any-function-decorator = "error"
+bad-descriptor-inheritance = "error"
+bad-override-descriptor = "error"
+bad-override-explicit = "error"
+implicit-reexport = "error"
+implicitly-defined-attribute = "error"
+import-cycle = "error"
+incompatible-comparison = "error"
+inconsistent-constructor = "error"
+ineffective-final = "error"
+invalid-format-spec = "error"
+invalid-ignore-comment = "error"
+invalid-variance-data-field = "error"
+missing-import = "error"
+missing-override-decorator = "ignore"
+missing-source = "ignore"
+missing-source-for-stubs = "ignore"
+missing-super-call = "error"
+non-exhaustive-match-open-type = "error"
+not-required-key-access = "error"
+overlapping-overload-empty-variadic = "error"
+possibly-unsolved-type-var = "error"
+protected-access = "error"
+redundant-cast = "error"
+redundant-condition = "error"
+redundant-type-check = "error"
+string-as-iterable = "error"
+type-alias-too-complex = "error"
+unannotated-public-return = "error"
+unannotated-return = "error"
+unhashable = "error"
+uninitialized-instance-variable = "error"
+unknown-argument-type = "error"
+unknown-attribute-access = "error"
+unknown-attribute-type = "error"
+unknown-base-class = "error"
+unknown-column = "error"
+unknown-from-error = "error"
+unknown-name = "error"
+unknown-return-type = "error"
+unknown-variable-type = "error"
+unnecessary-comparison = "error"
+unnecessary-type-var = "error"
+unsafe-multiple-inheritance = "error"
+unsupported-dynamic-base = "error"
+untyped-class-decorator = "error"
+untyped-function-decorator = "error"
+untyped-import = "error"
+untyped-import-no-stubs = "error"
+untyped-namedtuple = "error"
+unused-ignore = "warn"
+
+[[tool.pyrefly.sub-config]]
+matches = "**/tests/**"
+
+[tool.pyrefly.sub-config.errors]
+implicit-any-empty-container = "ignore"
+incompatible-comparison = "ignore"
+protected-access = "ignore"
+uninitialized-instance-variable = "ignore"
+unknown-argument-type = "ignore"
+unknown-attribute-access = "ignore"
+unknown-attribute-type = "ignore"
+unknown-from-error = "ignore"
+unnecessary-comparison = "ignore"

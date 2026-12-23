@@ -26,7 +26,8 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from itertools import chain
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, Literal, NotRequired, Protocol, Self, TypedDict, Unpack, cast
+from typing import TYPE_CHECKING, Any, Final, Literal, NotRequired, Protocol, ReadOnly, Self, Unpack, cast
+from typing_extensions import TypedDict, TypeForm
 
 from batocera_common.yaml import safe_load_yaml12
 
@@ -73,12 +74,12 @@ class _BaseCustomFeatureDict(TypedDict):
     before: NotRequired[str]
 
 
-class CustomFeaturePresetDict(_BaseCustomFeatureDict):
+class CustomFeaturePresetDict(_BaseCustomFeatureDict, closed=True):
     preset: str
     preset_parameters: NotRequired[str]
 
 
-class CustomFeatureChoicesDict(_BaseCustomFeatureDict):
+class CustomFeatureChoicesDict(_BaseCustomFeatureDict, closed=True):
     choices: dict[str, str | float | bool | None]
 
 
@@ -92,23 +93,28 @@ class InfoDict(TypedDict):
     keys: NotRequired[KeysConfigDict]
 
 
-class SystemInfoDict(InfoDict):
+class _InfoWithFileExtensionsDict(InfoDict):
+    file_extensions: ReadOnly[NotRequired[list[str] | FileExtensionsDict]]
+
+
+class _SystemInfoDictBase(_InfoWithFileExtensionsDict):
     name: str
     disabled: NotRequired[bool]
-    file_extensions: NotRequired[list[str] | FileExtensionsDict]
 
 
-class CoreInfoDict(InfoDict):
+class SystemInfoDict(_SystemInfoDictBase, closed=True): ...
+
+
+class CoreInfoDict(_InfoWithFileExtensionsDict, closed=True):
     systems: NotRequired[list[str | SystemInfoDict]]
-    file_extensions: NotRequired[list[str] | FileExtensionsDict]
 
 
-class EmulatorSystemInfoDict(SystemInfoDict):
+class EmulatorSystemInfoDict(_SystemInfoDictBase, closed=True):
     as_emulator: NotRequired[str]
     as_core: NotRequired[str | list[str]]
 
 
-class EmulatorInfoDict(InfoDict):
+class EmulatorInfoDict(_InfoWithFileExtensionsDict, closed=True):
     cores: NotRequired[dict[str, CoreInfoDict]]
     systems: NotRequired[list[str | EmulatorSystemInfoDict]]
     file_extensions: NotRequired[list[str]]
@@ -117,7 +123,7 @@ class EmulatorInfoDict(InfoDict):
 
 
 # `_emulators` overlays add their shared features to every emulator but the excluded ones
-class AllEmulatorsDict(TypedDict):
+class AllEmulatorsDict(TypedDict, closed=True):
     shared_features: list[str]
     exclude: NotRequired[list[str]]
 
@@ -282,7 +288,7 @@ def _resolve_file_extensions(
 
 
 @dataclass(slots=True)
-class _BaseInfo[I: InfoDict]:
+class _BaseInfo[I: _InfoWithFileExtensionsDict]:
     features: list[str] | None
     shared_features: list[str] | None
     custom_features: dict[str, CustomFeature] | None
@@ -292,20 +298,21 @@ class _BaseInfo[I: InfoDict]:
     def _get_translatable_strings(self) -> Iterator[str]:
         if self.custom_features:
             yield from chain.from_iterable(
-                feature._get_translatable_strings() for feature in self.custom_features.values()
+                feature._get_translatable_strings()  # pyrefly: ignore[protected-access]
+                for feature in self.custom_features.values()
             )
 
     def extend(self, extension: I, /) -> None:
         if 'features' in extension:
-            self.features = (self.features or []) + extension['features']
+            self.features = (self.features or []) + extension['features']  # pyrefly: ignore[not-required-key-access]
         if 'shared_features' in extension:
-            self.shared_features = (self.shared_features or []) + extension['shared_features']
+            self.shared_features = (self.shared_features or []) + extension['shared_features']  # pyrefly: ignore[not-required-key-access]
         if 'custom_features' in extension:
-            self.custom_features = _extend_custom_features(self.custom_features, extension['custom_features'])
+            self.custom_features = _extend_custom_features(self.custom_features, extension['custom_features'])  # pyrefly: ignore[not-required-key-access]
         if 'keys' in extension:
-            self.keys = extension['keys']
+            self.keys = extension['keys']  # pyrefly: ignore[not-required-key-access]
         if 'file_extensions' in extension:
-            new_extensions = deepcopy(extension['file_extensions'])
+            new_extensions = deepcopy(extension['file_extensions'])  # pyrefly: ignore[not-required-key-access]
 
             if (
                 not isinstance(new_extensions, list)
@@ -333,7 +340,7 @@ class SystemInfo(_BaseInfo[SystemInfoDict | EmulatorSystemInfoDict]):
             self.as_emulator = extension['as_emulator']
         if 'as_core' in extension:
             as_core = extension['as_core']
-            self.as_core = (self.as_core or []).extend([as_core] if isinstance(as_core, str) else as_core)
+            self.as_core = [*(self.as_core or []), *([as_core] if isinstance(as_core, str) else as_core)]
 
     def resolve_file_extensions(self, emulator: EmulatorInfo, core: CoreInfo | None = None, /) -> list[str]:
         if isinstance(self.file_extensions, list):
@@ -363,14 +370,14 @@ class SystemInfo(_BaseInfo[SystemInfoDict | EmulatorSystemInfoDict]):
 
     @classmethod
     def from_dict(cls, data: SystemInfoDict | EmulatorSystemInfoDict, /) -> Self:
-        as_core = data.get('as_core')
+        as_core = cast('str | None', data.get('as_core'))
         return cls(
             name=data['name'],
             features=data.get('features'),
             shared_features=data.get('shared_features'),
             custom_features=_dict_to_custom_features(data.get('custom_features')),
             disabled=data.get('disabled'),
-            as_emulator=data.get('as_emulator'),
+            as_emulator=cast('str | None', data.get('as_emulator')),  # pyright: ignore[reportUnnecessaryCast]
             as_core=[as_core] if isinstance(as_core, str) else as_core,
             keys=data.get('keys'),
             file_extensions=data.get('file_extensions'),
@@ -419,14 +426,14 @@ class _FileInfoBase[I: CoreInfoDict | EmulatorInfoDict](_BaseInfo[I]):
 
     def load_extensions(self, extensions: Iterable[Path], /) -> None:
         for extension in extensions:
-            if extension_data := safe_load_yaml12(extension, I):
+            if extension_data := safe_load_yaml12(extension, TypeForm(I)):
                 self.extend(extension_data)
 
     def extend(self, extension: I, /) -> None:
         super(_FileInfoBase, self).extend(extension)
 
         if 'systems' in extension:
-            for system_info in extension['systems']:
+            for system_info in extension['systems']:  # pyrefly: ignore[not-required-key-access]
                 system_name = system_info if isinstance(system_info, str) else system_info['name']
                 if system_name in self.systems:
                     if not isinstance(system_info, str):
@@ -443,7 +450,7 @@ class _FileInfoBase[I: CoreInfoDict | EmulatorInfoDict](_BaseInfo[I]):
         if file_info is None:
             file_info = get_file_info(info)
 
-        data = safe_load_yaml12(info, I) or cast('I', {})
+        data = safe_load_yaml12(info, TypeForm(I)) or cast('I', {})
         return cls.from_dict(data, **file_info)
 
 
@@ -610,7 +617,7 @@ class RegistryInfo[T: EmulatorInfo | CoreInfo]:
     info: T
 
     def extend(self, extension: Path, /) -> None:
-        self.info.extend(safe_load_yaml12(extension, Any) or {})
+        self.info.extend(cast('Any', safe_load_yaml12(extension, Any) or {}))
 
     @classmethod
     def from_info(cls, info_path: Path, file_info: FileInfoDict | None = None, /) -> RegistryInfo[Any]:
@@ -624,7 +631,9 @@ class RegistryInfo[T: EmulatorInfo | CoreInfo]:
             name=file_info['name'],
             emulator=file_info['emulator'],
             filename=info_path.name,
-            info=cast('T', CoreInfo if file_info['kind'] == 'core' else EmulatorInfo).from_info(info_path, file_info),
+            info=cast('type[T]', CoreInfo if file_info['kind'] == 'core' else EmulatorInfo).from_info(
+                info_path, file_info
+            ),
         )
 
 

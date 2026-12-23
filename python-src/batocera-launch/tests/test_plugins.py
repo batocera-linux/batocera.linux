@@ -256,8 +256,8 @@ class TestDevfreqPlugin:
     ) -> None:
         DevfreqPlugin().start(hook_context)
 
-        hook_context.config.system_settings.pop('powermode', None)  # pyright: ignore
-        hook_context.config.global_settings['powermode'] = 'powersaver'  # pyright: ignore
+        hook_context.config.system_settings.pop('powermode', None)  # pyright: ignore  # pyrefly: ignore[missing-attribute]
+        hook_context.config.global_settings['powermode'] = 'powersaver'  # pyright: ignore  # pyrefly: ignore[unsupported-operation]
 
         DevfreqPlugin().start(hook_context)
 
