@@ -7,11 +7,8 @@ Add support for the Palawan SoC, which uses IPA v5.2.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- Documentation/devicetree/bindings/net/qcom,ipa.yaml | 1 +
- 1 file changed, 1 insertion(+)
-
 diff --git a/Documentation/devicetree/bindings/net/qcom,ipa.yaml b/Documentation/devicetree/bindings/net/qcom,ipa.yaml
-index 68ec76fe44..37a8a923eb 100644
+index 38e3830..feff750 100644
 --- a/Documentation/devicetree/bindings/net/qcom,ipa.yaml
 +++ b/Documentation/devicetree/bindings/net/qcom,ipa.yaml
 @@ -60,6 +60,7 @@ properties:
@@ -22,6 +19,3 @@ index 68ec76fe44..37a8a923eb 100644
                - qcom,sm8650-ipa
            - const: qcom,sm8550-ipa
  
--- 
-2.56.0
-

@@ -7,22 +7,19 @@ Document the Last Level Cache Controller on Palawan platform.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- Documentation/devicetree/bindings/cache/qcom,llcc.yaml | 2 ++
- 1 file changed, 2 insertions(+)
-
 diff --git a/Documentation/devicetree/bindings/cache/qcom,llcc.yaml b/Documentation/devicetree/bindings/cache/qcom,llcc.yaml
-index a1340226a0..cd7529df70 100644
+index 2141e5d..02f35dc 100644
 --- a/Documentation/devicetree/bindings/cache/qcom,llcc.yaml
 +++ b/Documentation/devicetree/bindings/cache/qcom,llcc.yaml
-@@ -26,6 +26,7 @@ properties:
-           - qcom,hawi-llcc
+@@ -27,6 +27,7 @@ properties:
            - qcom,ipq5424-llcc
            - qcom,kaanapali-llcc
+           - qcom,nord-llcc
 +          - qcom,palawan-llcc
            - qcom,qcs615-llcc
            - qcom,qcs8300-llcc
            - qcom,qdu1000-llcc
-@@ -333,6 +334,7 @@ allOf:
+@@ -334,6 +335,7 @@ allOf:
              enum:
                - qcom,kaanapali-llcc
                - qcom,hawi-llcc
@@ -30,6 +27,3 @@ index a1340226a0..cd7529df70 100644
                - qcom,sm8450-llcc
                - qcom,sm8550-llcc
                - qcom,sm8650-llcc
--- 
-2.56.0
-

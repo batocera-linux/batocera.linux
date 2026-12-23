@@ -7,17 +7,14 @@ Add system cache table for Palawan platform.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- drivers/soc/qcom/llcc-qcom.c | 162 +++++++++++++++++++++++++++++++++++
- 1 file changed, 162 insertions(+)
-
 diff --git a/drivers/soc/qcom/llcc-qcom.c b/drivers/soc/qcom/llcc-qcom.c
-index 733999867b..4249f51511 100644
+index 6237654..0e64859 100644
 --- a/drivers/soc/qcom/llcc-qcom.c
 +++ b/drivers/soc/qcom/llcc-qcom.c
-@@ -1014,6 +1014,151 @@ static const struct llcc_slice_config kaanapali_data[] = {
- 	   },
- };
- 
+@@ -1173,6 +1173,148 @@ static const struct llcc_slice_config nord_data[] = {
+ 		.fixed_size = true,
+ 		.bonus_ways = 0xff,
+ 		.vict_prio = true,
 +static const struct llcc_slice_config palawan_data[] = {
 +	{
 +		.usecase_id = LLCC_CPUSS,
@@ -160,13 +157,10 @@ index 733999867b..4249f51511 100644
 +		.fixed_size = true,
 +		.res_ways = 0x1fff,
 +		.cache_mode = 0,
-+	},
-+};
-+
- static const struct llcc_slice_config sa8775p_data[] =  {
- 	{
- 		.usecase_id = LLCC_CPUSS,
-@@ -3390,6 +3535,8 @@ static const struct llcc_slice_config sm8550_data[] =  {
+ 	},
+ };
+ 
+@@ -3552,6 +3694,8 @@ static const struct llcc_slice_config sm8550_data[] =  {
  	},
  };
  
@@ -175,42 +169,34 @@ index 733999867b..4249f51511 100644
  static const struct llcc_slice_config sm8650_data[] = {
  	{
  		.usecase_id = LLCC_CPUSS,
-@@ -4444,6 +4591,15 @@ static const struct qcom_llcc_config glymur_cfg[] = {
- 	},
- };
- 
+@@ -4614,6 +4758,12 @@ static const struct qcom_llcc_config nord_cfg[] = {
+ 		.edac_reg_offset = &llcc_v6_edac_reg_offset,
+ 		.num_banks	= 16,
+ 		.no_edac	= true,
 +static const struct qcom_llcc_config palawan_cfg[] = {
 +	{
 +		.sct_data       = palawan_data,
 +		.size           = ARRAY_SIZE(palawan_data),
 +		.reg_offset	= llcc_v2_1_reg_offset,
 +		.edac_reg_offset = &llcc_v2_1_edac_reg_offset,
-+	},
-+};
-+
- static const struct qcom_llcc_config qcs615_cfg[] = {
- 	{
- 		.sct_data	= qcs615_data,
-@@ -4711,6 +4867,11 @@ static const struct qcom_sct_config glymur_cfgs = {
- 	.num_config	= ARRAY_SIZE(glymur_cfg),
+ 	},
  };
  
+@@ -4887,6 +5037,9 @@ static const struct qcom_sct_config glymur_cfgs = {
+ static const struct qcom_sct_config nord_cfgs = {
+ 	.llcc_config	= nord_cfg,
+ 	.num_config	= ARRAY_SIZE(nord_cfg),
 +static const struct qcom_sct_config palawan_cfgs = {
 +	.llcc_config	= palawan_cfg,
 +	.num_config	= ARRAY_SIZE(palawan_cfg),
-+};
-+
+ };
+ 
  static const struct qcom_sct_config qcs615_cfgs = {
- 	.llcc_config	= qcs615_cfg,
- 	.num_config	= ARRAY_SIZE(qcs615_cfg),
-@@ -5649,6 +5810,7 @@ static const struct of_device_id qcom_llcc_of_match[] = {
- 	{ .compatible = "qcom,hawi-llcc", .data = &hawi_sct_cfgs },
+@@ -5832,6 +5985,7 @@ static const struct of_device_id qcom_llcc_of_match[] = {
  	{ .compatible = "qcom,ipq5424-llcc", .data = &ipq5424_cfgs},
  	{ .compatible = "qcom,kaanapali-llcc", .data = &kaanapali_cfgs},
+ 	{ .compatible = "qcom,nord-llcc", .data = &nord_cfgs},
 +	{ .compatible = "qcom,palawan-llcc", .data = &palawan_cfgs },
  	{ .compatible = "qcom,qcs615-llcc", .data = &qcs615_cfgs},
  	{ .compatible = "qcom,qcs8300-llcc", .data = &qcs8300_cfgs},
  	{ .compatible = "qcom,qdu1000-llcc", .data = &qdu1000_cfgs},
--- 
-2.56.0
-

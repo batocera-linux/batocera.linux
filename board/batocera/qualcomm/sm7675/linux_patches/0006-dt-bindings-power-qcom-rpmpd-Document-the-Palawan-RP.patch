@@ -8,21 +8,15 @@ Document the RPMh Power Domains on the Palawan (e.g. SM8635) SoC.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- Documentation/devicetree/bindings/power/qcom,rpmpd.yaml | 1 +
- 1 file changed, 1 insertion(+)
-
 diff --git a/Documentation/devicetree/bindings/power/qcom,rpmpd.yaml b/Documentation/devicetree/bindings/power/qcom,rpmpd.yaml
-index 0a45e1f550..526e19917b 100644
+index 8ee1c25..c9b817a 100644
 --- a/Documentation/devicetree/bindings/power/qcom,rpmpd.yaml
 +++ b/Documentation/devicetree/bindings/power/qcom,rpmpd.yaml
-@@ -23,6 +23,7 @@ properties:
-           - qcom,kaanapali-rpmhpd
+@@ -24,6 +24,7 @@ properties:
+           - qcom,kuno-rpmhpd
            - qcom,mdm9607-rpmpd
            - qcom,milos-rpmhpd
 +          - qcom,palawan-rpmhpd
            - qcom,msm8226-rpmpd
            - qcom,msm8909-rpmpd
            - qcom,msm8916-rpmpd
--- 
-2.56.0
-

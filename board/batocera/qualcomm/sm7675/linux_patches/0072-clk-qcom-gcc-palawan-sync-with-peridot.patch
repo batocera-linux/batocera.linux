@@ -9,11 +9,8 @@ ICE and AXI clocks and clear GDSC_SLEEP_ENA_VOTE, as gcc-sm8650 does.
 Source: https://github.com/redzrush101/linux peridot/devel
 commit 14505617a29d2c91ce4dd455cdc4b41e50e433b9
 ---
- drivers/clk/qcom/gcc-palawan.c | 8 +++++++-
- 1 file changed, 7 insertions(+), 1 deletion(-)
-
 diff --git a/drivers/clk/qcom/gcc-palawan.c b/drivers/clk/qcom/gcc-palawan.c
-index e82d86d467..0dd9c10fc3 100644
+index e82d86d..0dd9c10 100644
 --- a/drivers/clk/qcom/gcc-palawan.c
 +++ b/drivers/clk/qcom/gcc-palawan.c
 @@ -2614,7 +2614,7 @@ static struct gdsc usb30_prim_gdsc = {
@@ -45,6 +42,3 @@ index e82d86d467..0dd9c10fc3 100644
  	return qcom_cc_really_probe(&pdev->dev, &gcc_palawan_desc, regmap);
  }
  
--- 
-2.56.0
-

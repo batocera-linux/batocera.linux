@@ -13,11 +13,8 @@ interrupt and the WPSS ready/handover interrupt order.
 Source: https://github.com/redzrush101/linux peridot/devel
 commit 8085e9f1827ea3b04a43f08c967826e5399c058d
 ---
- arch/arm64/boot/dts/qcom/palawan.dtsi | 229 +++++++++++++++++++++-----
- 1 file changed, 186 insertions(+), 43 deletions(-)
-
 diff --git a/arch/arm64/boot/dts/qcom/palawan.dtsi b/arch/arm64/boot/dts/qcom/palawan.dtsi
-index a49fc54e59..e321fc67a9 100644
+index a49fc54..e321fc6 100644
 --- a/arch/arm64/boot/dts/qcom/palawan.dtsi
 +++ b/arch/arm64/boot/dts/qcom/palawan.dtsi
 @@ -1118,32 +1118,16 @@ smp2p_wpss_in: slave-kernel {
@@ -382,6 +379,3 @@ index a49fc54e59..e321fc67a9 100644
  				"stop-ack",
  				"shutdown-ack";
  
--- 
-2.56.0
-

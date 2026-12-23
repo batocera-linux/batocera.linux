@@ -9,15 +9,11 @@ Controller (GCC).
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- .../bindings/clock/qcom,palawan-gcc.yaml      |  62 ++++++
- include/dt-bindings/clock/qcom,palawan-gcc.h  | 198 ++++++++++++++++++
- 2 files changed, 260 insertions(+)
  create mode 100644 Documentation/devicetree/bindings/clock/qcom,palawan-gcc.yaml
  create mode 100644 include/dt-bindings/clock/qcom,palawan-gcc.h
-
 diff --git a/Documentation/devicetree/bindings/clock/qcom,palawan-gcc.yaml b/Documentation/devicetree/bindings/clock/qcom,palawan-gcc.yaml
 new file mode 100644
-index 0000000000..82594c635f
+index 0000000..82594c6
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/clock/qcom,palawan-gcc.yaml
 @@ -0,0 +1,62 @@
@@ -85,7 +81,7 @@ index 0000000000..82594c635f
 +...
 diff --git a/include/dt-bindings/clock/qcom,palawan-gcc.h b/include/dt-bindings/clock/qcom,palawan-gcc.h
 new file mode 100644
-index 0000000000..3efc5d7d31
+index 0000000..3efc5d7
 --- /dev/null
 +++ b/include/dt-bindings/clock/qcom,palawan-gcc.h
 @@ -0,0 +1,198 @@
@@ -287,6 +283,3 @@ index 0000000000..3efc5d7d31
 +
 +
 +#endif
--- 
-2.56.0
-

@@ -10,11 +10,8 @@ SM8550 and SM8650, but Palawan has few additional different clocks and minor dif
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- drivers/clk/qcom/videocc-sm8550.c | 45 +++++++++++++++++++++++++++++++
- 1 file changed, 45 insertions(+)
-
 diff --git a/drivers/clk/qcom/videocc-sm8550.c b/drivers/clk/qcom/videocc-sm8550.c
-index c2f11489a2..c3c520d4e9 100644
+index c2f1148..c3c520d 100644
 --- a/drivers/clk/qcom/videocc-sm8550.c
 +++ b/drivers/clk/qcom/videocc-sm8550.c
 @@ -134,6 +134,18 @@ static const struct freq_tbl ftbl_video_cc_mvs0_clk_src[] = {
@@ -83,6 +80,3 @@ index c2f11489a2..c3c520d4e9 100644
  	if (of_device_is_compatible(pdev->dev.of_node, "qcom,x1e80100-videocc")) {
  		video_cc_pll0_config.l = 0x1e;
  		video_cc_pll0_config.alpha = 0x0000;
--- 
-2.56.0
-

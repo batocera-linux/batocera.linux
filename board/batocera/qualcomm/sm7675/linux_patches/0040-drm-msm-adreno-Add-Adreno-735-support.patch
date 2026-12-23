@@ -8,17 +8,14 @@ Add support for Adreno 735 GPU found in Snapdragon
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- drivers/gpu/drm/msm/adreno/a6xx_catalog.c | 35 +++++++++++++++++++++++
- 1 file changed, 35 insertions(+)
-
-diff --git a/drivers/gpu/drm/msm/adreno/a6xx_catalog.c b/drivers/gpu/drm/msm/adreno/a6xx_catalog.c
-index 90a0c7ffb3..4b92a69d57 100644
---- a/drivers/gpu/drm/msm/adreno/a6xx_catalog.c
-+++ b/drivers/gpu/drm/msm/adreno/a6xx_catalog.c
-@@ -1648,6 +1648,41 @@ static const struct adreno_info a7xx_gpus[] = {
- 			},
- 		},
- 		.preempt_record_size = 3572 * SZ_1K,
+diff --git a/drivers/gpu/drm/msm/adreno/a7xx_catalog.c b/drivers/gpu/drm/msm/adreno/a7xx_catalog.c
+index 6f70489..b04ac89 100644
+--- a/drivers/gpu/drm/msm/adreno/a7xx_catalog.c
++++ b/drivers/gpu/drm/msm/adreno/a7xx_catalog.c
+@@ -492,6 +492,41 @@ static const struct adreno_info a7xx_gpus[] = {
+ 			{ 233, 3 },
+ 			{ 141, 4 },
+ 		),
 +	}, {
 +		.chip_ids = ADRENO_CHIP_IDS(0x43030b00),
 +		.family = ADRENO_7XX_GEN2,
@@ -54,9 +51,6 @@ index 90a0c7ffb3..4b92a69d57 100644
 +			},
 +		},
 +		.preempt_record_size = 4192 * SZ_1K,
- 	}, {
- 		.chip_ids = ADRENO_CHIP_IDS(0x43030c00),
- 		.family = ADRENO_7XX_GEN2,
--- 
-2.56.0
-
+ 	}
+ };
+ DECLARE_ADRENO_GPULIST(a7xx);

@@ -9,42 +9,10 @@ Qualcomm Palawan platform.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- .../bindings/clock/qcom,sm8450-camcc.yaml     |   3 +
- .../dt-bindings/clock/qcom,palawan-camcc.h    | 171 ++++++++++++++++++
- 2 files changed, 174 insertions(+)
  create mode 100644 include/dt-bindings/clock/qcom,palawan-camcc.h
-
-diff --git a/Documentation/devicetree/bindings/clock/qcom,sm8450-camcc.yaml b/Documentation/devicetree/bindings/clock/qcom,sm8450-camcc.yaml
-index b41247b257..abba5b9a16 100644
---- a/Documentation/devicetree/bindings/clock/qcom,sm8450-camcc.yaml
-+++ b/Documentation/devicetree/bindings/clock/qcom,sm8450-camcc.yaml
-@@ -18,6 +18,7 @@ description: |
-   See also:
-     include/dt-bindings/clock/qcom,kaanapali-camcc.h
-     include/dt-bindings/clock/qcom,kaanapali-cambistmclkcc.h
-+    include/dt-bindings/clock/qcom,palawan-camcc.h
-     include/dt-bindings/clock/qcom,sm8450-camcc.h
-     include/dt-bindings/clock/qcom,sm8550-camcc.h
-     include/dt-bindings/clock/qcom,sm8650-camcc.h
-@@ -29,6 +30,7 @@ properties:
-     enum:
-       - qcom,kaanapali-cambistmclkcc
-       - qcom,kaanapali-camcc
-+      - qcom,palawan-camcc
-       - qcom,sm8450-camcc
-       - qcom,sm8475-camcc
-       - qcom,sm8550-camcc
-@@ -73,6 +75,7 @@ allOf:
-           not:
-             contains:
-               enum:
-+                - qcom,palawan-camcc
-                 - qcom,sm8475-camcc
-                 - qcom,sm8650-camcc
-     then:
 diff --git a/include/dt-bindings/clock/qcom,palawan-camcc.h b/include/dt-bindings/clock/qcom,palawan-camcc.h
 new file mode 100644
-index 0000000000..e453acab04
+index 0000000..e453aca
 --- /dev/null
 +++ b/include/dt-bindings/clock/qcom,palawan-camcc.h
 @@ -0,0 +1,171 @@
@@ -219,6 +187,3 @@ index 0000000000..e453acab04
 +#define CAM_CC_SFE_1_BCR					9
 +
 +#endif
--- 
-2.56.0
-

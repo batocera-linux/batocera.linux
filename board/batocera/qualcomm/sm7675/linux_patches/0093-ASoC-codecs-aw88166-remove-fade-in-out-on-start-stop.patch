@@ -7,9 +7,8 @@ the kernel at all. Remove it to simplify the driver.
 
 Adapted for aw88166 from Val Packett's aw88261 series.
 ---
-
 diff --git a/sound/soc/codecs/aw88166.c b/sound/soc/codecs/aw88166.c
-index 39622a824..48bab4996 100644
+index 0d520be..311359d 100644
 --- a/sound/soc/codecs/aw88166.c
 +++ b/sound/soc/codecs/aw88166.c
 @@ -635,59 +635,16 @@ static int aw_dev_set_volume(struct aw_device *aw_dev, unsigned int value)
@@ -220,7 +219,7 @@ index 39622a824..48bab4996 100644
  
  	aw88166_parse_channel_dt(aw88166);
 diff --git a/sound/soc/codecs/aw88166.h b/sound/soc/codecs/aw88166.h
-index 38087ad50..846413db8 100644
+index 38087ad..846413d 100644
 --- a/sound/soc/codecs/aw88166.h
 +++ b/sound/soc/codecs/aw88166.h
 @@ -557,8 +557,6 @@

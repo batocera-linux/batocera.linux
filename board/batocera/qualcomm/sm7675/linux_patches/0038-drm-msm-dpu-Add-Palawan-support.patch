@@ -8,16 +8,10 @@ platform.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- .../msm/disp/dpu1/catalog/dpu_10_1_palawan.h  | 375 ++++++++++++++++++
- .../gpu/drm/msm/disp/dpu1/dpu_hw_catalog.c    |   1 +
- .../gpu/drm/msm/disp/dpu1/dpu_hw_catalog.h    |   1 +
- drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c       |   1 +
- 4 files changed, 378 insertions(+)
  create mode 100644 drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_10_1_palawan.h
-
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_10_1_palawan.h b/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_10_1_palawan.h
 new file mode 100644
-index 0000000000..88efef753b
+index 0000000..88efef7
 --- /dev/null
 +++ b/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_10_1_palawan.h
 @@ -0,0 +1,375 @@
@@ -397,10 +391,10 @@ index 0000000000..88efef753b
 +
 +#endif
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.c
-index 9a993cdfab..97a275d831 100644
+index 107150a..9ce64ae 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.c
-@@ -793,6 +793,7 @@ static const struct dpu_qos_lut_entry sc7180_qos_nrt[] = {
+@@ -795,6 +795,7 @@ static const struct dpu_qos_lut_entry sc7180_qos_nrt[] = {
  #include "catalog/dpu_9_2_x1e80100.h"
  
  #include "catalog/dpu_10_0_sm8650.h"
@@ -409,7 +403,7 @@ index 9a993cdfab..97a275d831 100644
  
  #include "catalog/dpu_12_0_sm8750.h"
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.h b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.h
-index f45faf8733..ee27a2ab3f 100644
+index f45faf8..ee27a2a 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.h
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.h
 @@ -772,6 +772,7 @@ extern const struct dpu_mdss_cfg dpu_msm8937_cfg;
@@ -421,7 +415,7 @@ index f45faf8733..ee27a2ab3f 100644
  extern const struct dpu_mdss_cfg dpu_sdm630_cfg;
  extern const struct dpu_mdss_cfg dpu_sdm660_cfg;
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
-index da3556eb6e..554b93f422 100644
+index 1b6286d..3375c0e 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
 @@ -1511,6 +1511,7 @@ static const struct of_device_id dpu_dt_match[] = {
@@ -432,6 +426,3 @@ index da3556eb6e..554b93f422 100644
  	{ .compatible = "qcom,sm8650-dpu", .data = &dpu_sm8650_cfg, },
  	{ .compatible = "qcom,sm8750-dpu", .data = &dpu_sm8750_cfg, },
  	{ .compatible = "qcom,x1e80100-dpu", .data = &dpu_x1e80100_cfg, },
--- 
-2.56.0
-

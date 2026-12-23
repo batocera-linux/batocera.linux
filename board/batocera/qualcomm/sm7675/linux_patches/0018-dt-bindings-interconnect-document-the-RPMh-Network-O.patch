@@ -8,15 +8,11 @@ Document the RPMh Network-On-Chip Interconnect of the Palawan platform.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- .../interconnect/qcom,palawan-rpmh.yaml       | 135 ++++++++++++++++
- .../interconnect/qcom,palawan-rpmh.h          | 146 ++++++++++++++++++
- 2 files changed, 281 insertions(+)
  create mode 100644 Documentation/devicetree/bindings/interconnect/qcom,palawan-rpmh.yaml
  create mode 100644 include/dt-bindings/interconnect/qcom,palawan-rpmh.h
-
 diff --git a/Documentation/devicetree/bindings/interconnect/qcom,palawan-rpmh.yaml b/Documentation/devicetree/bindings/interconnect/qcom,palawan-rpmh.yaml
 new file mode 100644
-index 0000000000..a29ca428b2
+index 0000000..a29ca42
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/interconnect/qcom,palawan-rpmh.yaml
 @@ -0,0 +1,135 @@
@@ -157,7 +153,7 @@ index 0000000000..a29ca428b2
 +    };
 diff --git a/include/dt-bindings/interconnect/qcom,palawan-rpmh.h b/include/dt-bindings/interconnect/qcom,palawan-rpmh.h
 new file mode 100644
-index 0000000000..d3168deb17
+index 0000000..d3168de
 --- /dev/null
 +++ b/include/dt-bindings/interconnect/qcom,palawan-rpmh.h
 @@ -0,0 +1,146 @@
@@ -307,6 +303,3 @@ index 0000000000..d3168deb17
 +
 +
 +#endif
--- 
-2.56.0
-

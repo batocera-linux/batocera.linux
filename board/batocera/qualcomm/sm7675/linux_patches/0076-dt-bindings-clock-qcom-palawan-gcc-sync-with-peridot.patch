@@ -9,11 +9,8 @@ Document the CX power domain.
 Source: https://github.com/redzrush101/linux peridot/devel
 commit 4d7e64243702da544ed5ceea00d0cf20451966c5
 ---
- .../devicetree/bindings/clock/qcom,palawan-gcc.yaml         | 6 ++++++
- 1 file changed, 6 insertions(+)
-
 diff --git a/Documentation/devicetree/bindings/clock/qcom,palawan-gcc.yaml b/Documentation/devicetree/bindings/clock/qcom,palawan-gcc.yaml
-index 82594c635f..80c584b04f 100644
+index 82594c6..80c584b 100644
 --- a/Documentation/devicetree/bindings/clock/qcom,palawan-gcc.yaml
 +++ b/Documentation/devicetree/bindings/clock/qcom,palawan-gcc.yaml
 @@ -30,6 +30,10 @@ properties:
@@ -43,6 +40,3 @@ index 82594c635f..80c584b04f 100644
        #clock-cells = <1>;
        #reset-cells = <1>;
        #power-domain-cells = <1>;
--- 
-2.56.0
-

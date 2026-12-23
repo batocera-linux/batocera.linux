@@ -17,26 +17,22 @@ Add devicetree for the Palawan QRD
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- arch/arm64/boot/dts/qcom/Makefile        |    1 +
- arch/arm64/boot/dts/qcom/palawan-qrd.dts | 1003 ++++++++++++++++++++++
- 2 files changed, 1004 insertions(+)
  create mode 100644 arch/arm64/boot/dts/qcom/palawan-qrd.dts
-
 diff --git a/arch/arm64/boot/dts/qcom/Makefile b/arch/arm64/boot/dts/qcom/Makefile
-index 1c86e7e98f..e44bfe3828 100644
+index 88230c4..bf918cb 100644
 --- a/arch/arm64/boot/dts/qcom/Makefile
 +++ b/arch/arm64/boot/dts/qcom/Makefile
-@@ -160,6 +160,7 @@ dtb-$(CONFIG_ARCH_QCOM)	+= msm8998-sony-xperia-yoshino-lilac.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= msm8998-sony-xperia-yoshino-maple.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= msm8998-sony-xperia-yoshino-poplar.dtb
+@@ -175,6 +175,7 @@ dtb-$(CONFIG_ARCH_QCOM)	+= msm8998-sony-xperia-yoshino-poplar.dtb
  dtb-$(CONFIG_ARCH_QCOM)	+= msm8998-xiaomi-sagit.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= nord-ride.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= nord-rrd.dtb
 +dtb-$(CONFIG_ARCH_QCOM)	+= palawan-qrd.dtb
  dtb-$(CONFIG_ARCH_QCOM)	+= purwa-iot-evk.dtb
  
  purwa-iot-evk-el2-dtbs	:= purwa-iot-evk.dtb x1-el2.dtbo
 diff --git a/arch/arm64/boot/dts/qcom/palawan-qrd.dts b/arch/arm64/boot/dts/qcom/palawan-qrd.dts
 new file mode 100644
-index 0000000000..b1c22ed737
+index 0000000..b1c22ed
 --- /dev/null
 +++ b/arch/arm64/boot/dts/qcom/palawan-qrd.dts
 @@ -0,0 +1,1003 @@
@@ -1043,6 +1039,3 @@ index 0000000000..b1c22ed737
 +&xo_board {
 +	clock-frequency = <76800000>;
 +};
--- 
-2.56.0
-

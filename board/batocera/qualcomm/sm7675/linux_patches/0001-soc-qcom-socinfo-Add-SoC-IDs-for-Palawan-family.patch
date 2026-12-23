@@ -7,14 +7,11 @@ Add the entries for the 'Palawan' family, namely SM8635, SM8635P, SM7675, SM7675
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- drivers/soc/qcom/socinfo.c | 4 ++++
- 1 file changed, 4 insertions(+)
-
 diff --git a/drivers/soc/qcom/socinfo.c b/drivers/soc/qcom/socinfo.c
-index 1836e226a2..1c6ec5a255 100644
+index b794ae3..5e3d846 100644
 --- a/drivers/soc/qcom/socinfo.c
 +++ b/drivers/soc/qcom/socinfo.c
-@@ -522,12 +522,16 @@ static const struct soc_id soc_id[] = {
+@@ -523,12 +523,16 @@ static const struct soc_id soc_id[] = {
  	{ qcom_board_id(IPQ5312) },
  	{ qcom_board_id(IPQ5302) },
  	{ qcom_board_id(QCS8550) },
@@ -31,6 +28,3 @@ index 1836e226a2..1c6ec5a255 100644
  	{ qcom_board_id(IPQ5321) },
  	{ qcom_board_id(IPQ5424) },
  	{ qcom_board_id(QCM6690) },
--- 
-2.56.0
-

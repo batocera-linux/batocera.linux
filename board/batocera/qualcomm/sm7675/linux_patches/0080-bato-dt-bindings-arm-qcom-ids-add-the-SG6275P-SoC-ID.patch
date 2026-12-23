@@ -4,21 +4,15 @@ Date: Fri, 11 Dec 2026 21:13:10 +1000
 Subject: [PATCH 80/83] dt-bindings: arm: qcom,ids: add the SG6275P SoC ID
 
 ---
- include/dt-bindings/arm/qcom,ids.h | 1 +
- 1 file changed, 1 insertion(+)
-
 diff --git a/include/dt-bindings/arm/qcom,ids.h b/include/dt-bindings/arm/qcom,ids.h
-index 29e46dc322..41255a1a3c 100644
+index d3455cb..60b23fe 100644
 --- a/include/dt-bindings/arm/qcom,ids.h
 +++ b/include/dt-bindings/arm/qcom,ids.h
-@@ -304,6 +304,7 @@
- #define QCOM_ID_QCS9075			676
+@@ -306,6 +306,7 @@
  #define QCOM_ID_QCS615			680
  #define QCOM_ID_SA8797P			690
+ #define QCOM_ID_SM8975			707
 +#define QCOM_ID_SG6275P			700
  #define QCOM_ID_CQ7790M			731
  #define QCOM_ID_CQ7790S			732
- #define QCOM_ID_CQ2390M			756
--- 
-2.56.0
-
+ #define QCOM_ID_SM8950			735

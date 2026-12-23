@@ -7,14 +7,11 @@ Document the compatible for Qualcomm Palawan SoC TSENS module.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- Documentation/devicetree/bindings/thermal/qcom-tsens.yaml | 1 +
- 1 file changed, 1 insertion(+)
-
 diff --git a/Documentation/devicetree/bindings/thermal/qcom-tsens.yaml b/Documentation/devicetree/bindings/thermal/qcom-tsens.yaml
-index 5a8f7673e7..a55caea4fe 100644
+index c78074f..7e16083 100644
 --- a/Documentation/devicetree/bindings/thermal/qcom-tsens.yaml
 +++ b/Documentation/devicetree/bindings/thermal/qcom-tsens.yaml
-@@ -64,6 +64,7 @@ properties:
+@@ -65,6 +65,7 @@ properties:
                - qcom,msm8953-tsens
                - qcom,msm8996-tsens
                - qcom,msm8998-tsens
@@ -22,6 +19,3 @@ index 5a8f7673e7..a55caea4fe 100644
                - qcom,qcm2290-tsens
                - qcom,qcs8300-tsens
                - qcom,qcs615-tsens
--- 
-2.56.0
-

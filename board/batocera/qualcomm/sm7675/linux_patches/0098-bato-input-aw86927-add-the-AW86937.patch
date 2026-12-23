@@ -5,6 +5,8 @@ The Anbernic RG DDS has an AW86937 (chip ID 0x9370), from the same
 AW8693x family as the AW86938, so drive it the same way.
 
 ---
+diff --git a/drivers/input/misc/aw86927.c b/drivers/input/misc/aw86927.c
+index 0657c52..dac4f68 100644
 --- a/drivers/input/misc/aw86927.c
 +++ b/drivers/input/misc/aw86927.c
 @@ -146,6 +146,7 @@
@@ -15,7 +17,7 @@ AW8693x family as the AW86938, so drive it the same way.
  #define AW86938_CHIPID				0x9380
  
  #define AW86927_TMCFG_REG			0x5b
-@@ -750,6 +751,7 @@
+@@ -750,6 +751,7 @@ static int aw86927_detect(struct aw86927_data *haptics)
  	case AW86927_CHIPID:
  		haptics->model = AW86927;
  		break;

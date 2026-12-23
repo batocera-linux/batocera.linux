@@ -8,14 +8,11 @@ Add compatible for Palawan IMEM.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- Documentation/devicetree/bindings/sram/qcom,imem.yaml | 1 +
- 1 file changed, 1 insertion(+)
-
 diff --git a/Documentation/devicetree/bindings/sram/qcom,imem.yaml b/Documentation/devicetree/bindings/sram/qcom,imem.yaml
-index b4f082f2af..ad34b797cb 100644
+index 2f12037..11c283c 100644
 --- a/Documentation/devicetree/bindings/sram/qcom,imem.yaml
 +++ b/Documentation/devicetree/bindings/sram/qcom,imem.yaml
-@@ -22,6 +22,7 @@ properties:
+@@ -21,6 +21,7 @@ properties:
            - qcom,msm8226-imem
            - qcom,msm8974-imem
            - qcom,msm8976-imem
@@ -23,6 +20,3 @@ index b4f082f2af..ad34b797cb 100644
            - qcom,qcs404-imem
            - qcom,qcs615-imem
            - qcom,qcs8300-imem
--- 
-2.56.0
-

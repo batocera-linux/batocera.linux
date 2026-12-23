@@ -9,21 +9,15 @@ Controller.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- Documentation/devicetree/bindings/clock/qcom,rpmhcc.yaml | 1 +
- 1 file changed, 1 insertion(+)
-
 diff --git a/Documentation/devicetree/bindings/clock/qcom,rpmhcc.yaml b/Documentation/devicetree/bindings/clock/qcom,rpmhcc.yaml
-index 2b446aca52..739c440695 100644
+index 5c9b653..ff5d95f 100644
 --- a/Documentation/devicetree/bindings/clock/qcom,rpmhcc.yaml
 +++ b/Documentation/devicetree/bindings/clock/qcom,rpmhcc.yaml
-@@ -24,6 +24,7 @@ properties:
-           - qcom,kaanapali-rpmh-clk
+@@ -25,6 +25,7 @@ properties:
+           - qcom,kuno-rpmh-clk
            - qcom,milos-rpmh-clk
            - qcom,nord-rpmh-clk
 +          - qcom,palawan-rpmh-clk
            - qcom,qcs615-rpmh-clk
            - qcom,qdu1000-rpmh-clk
            - qcom,sa8775p-rpmh-clk
--- 
-2.56.0
-

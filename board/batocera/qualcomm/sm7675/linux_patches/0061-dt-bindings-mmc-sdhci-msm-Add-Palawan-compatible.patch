@@ -8,21 +8,15 @@ Palawan platform.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- Documentation/devicetree/bindings/mmc/qcom,sdhci-msm.yaml | 1 +
- 1 file changed, 1 insertion(+)
-
 diff --git a/Documentation/devicetree/bindings/mmc/qcom,sdhci-msm.yaml b/Documentation/devicetree/bindings/mmc/qcom,sdhci-msm.yaml
-index b3fcc1673c..79f4edb4c9 100644
+index cc43a3e..b01e275 100644
 --- a/Documentation/devicetree/bindings/mmc/qcom,sdhci-msm.yaml
 +++ b/Documentation/devicetree/bindings/mmc/qcom,sdhci-msm.yaml
-@@ -48,6 +48,7 @@ properties:
-               - qcom,ipq9650-sdhci
+@@ -51,6 +51,7 @@ properties:
                - qcom,kaanapali-sdhci
+               - qcom,maili-sdhci
                - qcom,milos-sdhci
 +              - qcom,palawan-sdhci
                - qcom,qcm2290-sdhci
                - qcom,qcs404-sdhci
                - qcom,qcs615-sdhci
--- 
-2.56.0
-

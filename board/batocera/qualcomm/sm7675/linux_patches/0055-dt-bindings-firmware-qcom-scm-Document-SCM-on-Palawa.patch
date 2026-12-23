@@ -8,14 +8,11 @@ Document Secure Channel Manager(SCM) for Qualcomm Palawan SoC.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- Documentation/devicetree/bindings/firmware/qcom,scm.yaml | 2 ++
- 1 file changed, 2 insertions(+)
-
 diff --git a/Documentation/devicetree/bindings/firmware/qcom,scm.yaml b/Documentation/devicetree/bindings/firmware/qcom,scm.yaml
-index 037d4ad8f7..0b2eff2159 100644
+index 40a267c..6f60016 100644
 --- a/Documentation/devicetree/bindings/firmware/qcom,scm.yaml
 +++ b/Documentation/devicetree/bindings/firmware/qcom,scm.yaml
-@@ -52,6 +52,7 @@ properties:
+@@ -54,6 +54,7 @@ properties:
            - qcom,scm-msm8996
            - qcom,scm-msm8998
            - qcom,scm-nord
@@ -23,7 +20,7 @@ index 037d4ad8f7..0b2eff2159 100644
            - qcom,scm-qcm2290
            - qcom,scm-qcs615
            - qcom,scm-qcs8300
-@@ -225,6 +226,7 @@ allOf:
+@@ -229,6 +230,7 @@ allOf:
                  - qcom,scm-kaanapali
                  - qcom,scm-maili
                  - qcom,scm-milos
@@ -31,6 +28,3 @@ index 037d4ad8f7..0b2eff2159 100644
                  - qcom,scm-sm8450
                  - qcom,scm-sm8550
                  - qcom,scm-sm8650
--- 
-2.56.0
-

@@ -9,21 +9,15 @@ fallback.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- Documentation/devicetree/bindings/phy/qcom,snps-eusb2-phy.yaml | 1 +
- 1 file changed, 1 insertion(+)
-
 diff --git a/Documentation/devicetree/bindings/phy/qcom,snps-eusb2-phy.yaml b/Documentation/devicetree/bindings/phy/qcom,snps-eusb2-phy.yaml
-index 096f6b5466..688c1299bc 100644
+index 931cd0e..e9ddad1 100644
 --- a/Documentation/devicetree/bindings/phy/qcom,snps-eusb2-phy.yaml
 +++ b/Documentation/devicetree/bindings/phy/qcom,snps-eusb2-phy.yaml
-@@ -19,6 +19,7 @@ properties:
-           - enum:
+@@ -20,6 +20,7 @@ properties:
                - qcom,eliza-snps-eusb2-phy
                - qcom,milos-snps-eusb2-phy
+               - qcom,nord-snps-eusb2-phy
 +              - qcom,palawan-snps-eusb2-phy
                - qcom,sar2130p-snps-eusb2-phy
                - qcom,sdx75-snps-eusb2-phy
                - qcom,sm8650-snps-eusb2-phy
--- 
-2.56.0
-

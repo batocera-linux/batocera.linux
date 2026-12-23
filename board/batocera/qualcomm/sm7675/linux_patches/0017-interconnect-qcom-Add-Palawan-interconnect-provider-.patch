@@ -9,17 +9,12 @@ Add driver for RPMh Network-On-Chip Interconnect support of the Palawan
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- drivers/interconnect/qcom/Kconfig   |    9 +
- drivers/interconnect/qcom/Makefile  |    2 +
- drivers/interconnect/qcom/palawan.c | 1851 +++++++++++++++++++++++++++
- 3 files changed, 1862 insertions(+)
  create mode 100644 drivers/interconnect/qcom/palawan.c
-
 diff --git a/drivers/interconnect/qcom/Kconfig b/drivers/interconnect/qcom/Kconfig
-index b3187acf90..44a1027981 100644
+index 7f3a977..8f61914 100644
 --- a/drivers/interconnect/qcom/Kconfig
 +++ b/drivers/interconnect/qcom/Kconfig
-@@ -57,6 +57,15 @@ config INTERCONNECT_QCOM_MAILI
+@@ -77,6 +77,15 @@ config INTERCONNECT_QCOM_MAILI
  	  This is a driver for the Qualcomm Network-on-Chip on maili-based
  	  platforms.
  
@@ -36,10 +31,10 @@ index b3187acf90..44a1027981 100644
  	tristate "Qualcomm MSM8909 interconnect driver"
  	depends on INTERCONNECT_QCOM
 diff --git a/drivers/interconnect/qcom/Makefile b/drivers/interconnect/qcom/Makefile
-index 5f139a370b..10ec9b99f0 100644
+index a71478a..e0e28a9 100644
 --- a/drivers/interconnect/qcom/Makefile
 +++ b/drivers/interconnect/qcom/Makefile
-@@ -20,6 +20,7 @@ qnoc-msm8976-objs			:= msm8976.o
+@@ -21,6 +21,7 @@ qnoc-msm8976-objs			:= msm8976.o
  qnoc-msm8996-objs			:= msm8996.o
  qnoc-nord-objs				:= nord.o
  icc-osm-l3-objs				:= osm-l3.o
@@ -47,7 +42,7 @@ index 5f139a370b..10ec9b99f0 100644
  qnoc-qcm2290-objs			:= qcm2290.o
  qnoc-qcs404-objs			:= qcs404.o
  qnoc-qcs615-objs			:= qcs615.o
-@@ -68,6 +69,7 @@ obj-$(CONFIG_INTERCONNECT_QCOM_MSM8974) += qnoc-msm8974.o
+@@ -70,6 +71,7 @@ obj-$(CONFIG_INTERCONNECT_QCOM_MSM8974) += qnoc-msm8974.o
  obj-$(CONFIG_INTERCONNECT_QCOM_MSM8976) += qnoc-msm8976.o
  obj-$(CONFIG_INTERCONNECT_QCOM_MSM8996) += qnoc-msm8996.o
  obj-$(CONFIG_INTERCONNECT_QCOM_NORD) += qnoc-nord.o
@@ -57,7 +52,7 @@ index 5f139a370b..10ec9b99f0 100644
  obj-$(CONFIG_INTERCONNECT_QCOM_QCS404) += qnoc-qcs404.o
 diff --git a/drivers/interconnect/qcom/palawan.c b/drivers/interconnect/qcom/palawan.c
 new file mode 100644
-index 0000000000..018adc4573
+index 0000000..018adc4
 --- /dev/null
 +++ b/drivers/interconnect/qcom/palawan.c
 @@ -0,0 +1,1851 @@
@@ -1912,6 +1907,3 @@ index 0000000000..018adc4573
 +
 +MODULE_DESCRIPTION("Palawan NoC driver");
 +MODULE_LICENSE("GPL");
--- 
-2.56.0
-

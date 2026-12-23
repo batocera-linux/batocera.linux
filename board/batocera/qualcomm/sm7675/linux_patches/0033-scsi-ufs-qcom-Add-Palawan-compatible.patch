@@ -9,14 +9,11 @@ SM8550.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- drivers/ufs/host/ufs-qcom.c | 1 +
- 1 file changed, 1 insertion(+)
-
 diff --git a/drivers/ufs/host/ufs-qcom.c b/drivers/ufs/host/ufs-qcom.c
-index 08f83d789e..769c7e79e8 100644
+index a9ee9cd..201af77 100644
 --- a/drivers/ufs/host/ufs-qcom.c
 +++ b/drivers/ufs/host/ufs-qcom.c
-@@ -3017,6 +3017,7 @@ static const struct ufs_qcom_drvdata ufs_qcom_sa8255p_drvdata = {
+@@ -3059,6 +3059,7 @@ static const struct ufs_qcom_drvdata ufs_qcom_sa8255p_drvdata = {
  static const struct of_device_id ufs_qcom_of_match[] __maybe_unused = {
  	{ .compatible = "qcom,ufshc" },
  	{ .compatible = "qcom,milos-ufshc", .data = &ufs_qcom_milos_drvdata },
@@ -24,6 +21,3 @@ index 08f83d789e..769c7e79e8 100644
  	{ .compatible = "qcom,sm8550-ufshc", .data = &ufs_qcom_sm8550_drvdata },
  	{ .compatible = "qcom,sm8650-ufshc", .data = &ufs_qcom_sm8550_drvdata },
  	{ .compatible = "qcom,sa8255p-ufshc", .data = &ufs_qcom_sa8255p_drvdata },
--- 
-2.56.0
-

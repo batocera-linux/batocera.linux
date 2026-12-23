@@ -7,9 +7,11 @@ lamma.dtsi adds its own GPU OPP table on top of palawan.dtsi, which keeps
 Palawan's 1000 and 1100 MHz levels. Lamma's stock table stops at 950 MHz
 and has no RPMh Mx level for them, so the GPU ran at 1100 MHz.
 ---
+diff --git a/arch/arm64/boot/dts/qcom/lamma.dtsi b/arch/arm64/boot/dts/qcom/lamma.dtsi
+index 5748d8a..a2f498a 100644
 --- a/arch/arm64/boot/dts/qcom/lamma.dtsi
 +++ b/arch/arm64/boot/dts/qcom/lamma.dtsi
-@@ -11,6 +11,10 @@
+@@ -11,6 +11,10 @@ gpu_opp_table: opp-table {
  		compatible = "operating-points-v2-adreno",
  			     "operating-points-v2";
  

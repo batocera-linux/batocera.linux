@@ -9,17 +9,12 @@ SM8635) based devices.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- drivers/clk/qcom/Kconfig         |   9 +
- drivers/clk/qcom/Makefile        |   1 +
- drivers/clk/qcom/gpucc-palawan.c | 636 +++++++++++++++++++++++++++++++
- 3 files changed, 646 insertions(+)
  create mode 100644 drivers/clk/qcom/gpucc-palawan.c
-
 diff --git a/drivers/clk/qcom/Kconfig b/drivers/clk/qcom/Kconfig
-index d0db6c0d2c..731fa01ace 100644
+index 67485d2..4dc8b70 100644
 --- a/drivers/clk/qcom/Kconfig
 +++ b/drivers/clk/qcom/Kconfig
-@@ -230,6 +230,15 @@ config CLK_PALAWAN_GCC
+@@ -301,6 +301,15 @@ config CLK_PALAWAN_GCC
  	  Say Y if you want to use peripheral devices such as UART,
  	  SPI, I2C, USB, SD/UFS, PCIe etc.
  
@@ -36,11 +31,11 @@ index d0db6c0d2c..731fa01ace 100644
  	tristate "Shikra Audio Core Clock Controller"
  	depends on ARM64 || COMPILE_TEST
 diff --git a/drivers/clk/qcom/Makefile b/drivers/clk/qcom/Makefile
-index f88b1735a5..393dcc11b2 100644
+index 1b6dcb1..4f4dd24 100644
 --- a/drivers/clk/qcom/Makefile
 +++ b/drivers/clk/qcom/Makefile
-@@ -48,6 +48,7 @@ obj-$(CONFIG_CLK_NORD_GPUCC) += gpucc-nord.o gpu2cc-nord.o
- obj-$(CONFIG_CLK_NORD_TCSRCC) += tcsrcc-nord.o
+@@ -56,6 +56,7 @@ obj-$(CONFIG_CLK_NORD_TCSRCC) += tcsrcc-nord.o
+ obj-$(CONFIG_CLK_NORD_VIDEOCC) += videocc-glymur.o
  obj-$(CONFIG_CLK_PALAWAN_CAMCC) += camcc-palawan.o
  obj-$(CONFIG_CLK_PALAWAN_GCC) += gcc-palawan.o
 +obj-$(CONFIG_CLK_PALAWAN_GPUCC) += gpucc-palawan.o
@@ -49,7 +44,7 @@ index f88b1735a5..393dcc11b2 100644
  obj-$(CONFIG_CLK_X1E80100_CAMCC) += camcc-x1e80100.o
 diff --git a/drivers/clk/qcom/gpucc-palawan.c b/drivers/clk/qcom/gpucc-palawan.c
 new file mode 100644
-index 0000000000..9bf6ea51ad
+index 0000000..9bf6ea5
 --- /dev/null
 +++ b/drivers/clk/qcom/gpucc-palawan.c
 @@ -0,0 +1,636 @@
@@ -689,6 +684,3 @@ index 0000000000..9bf6ea51ad
 +
 +MODULE_DESCRIPTION("QTI GPU_CC Palawan Driver");
 +MODULE_LICENSE("GPL");
--- 
-2.56.0
-

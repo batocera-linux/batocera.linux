@@ -7,15 +7,12 @@ Add support for RPMH clocks on Palawan (e.g. SM8635) SoC.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- drivers/clk/qcom/clk-rpmh.c | 19 +++++++++++++++++++
- 1 file changed, 19 insertions(+)
-
 diff --git a/drivers/clk/qcom/clk-rpmh.c b/drivers/clk/qcom/clk-rpmh.c
-index 88e872e58f..2149e10c9a 100644
+index 68640e5..404f0f1 100644
 --- a/drivers/clk/qcom/clk-rpmh.c
 +++ b/drivers/clk/qcom/clk-rpmh.c
-@@ -1010,6 +1010,24 @@ static const struct clk_rpmh_desc clk_rpmh_hawi = {
- 	.num_clks = ARRAY_SIZE(hawi_rpmh_clocks),
+@@ -1047,6 +1047,25 @@ static const struct clk_rpmh_desc clk_rpmh_sm7250 = {
+ 	.num_clks = ARRAY_SIZE(sm7250_rpmh_clocks),
  };
  
 +static struct clk_hw *palawan_rpmh_clocks[] = {
@@ -31,6 +28,7 @@ index 88e872e58f..2149e10c9a 100644
 +	[RPMH_RF_CLK2_A]	= &clk_rpmh_clk2_a1_ao.hw,
 +	[RPMH_IPA_CLK]		= &clk_rpmh_ipa.hw,
 +};
++
 +static const struct clk_rpmh_desc clk_rpmh_palawan = {
 +	.clks = palawan_rpmh_clocks,
 +	.num_clks = ARRAY_SIZE(palawan_rpmh_clocks),
@@ -39,14 +37,11 @@ index 88e872e58f..2149e10c9a 100644
  static struct clk_hw *of_clk_rpmh_hw_get(struct of_phandle_args *clkspec,
  					 void *data)
  {
-@@ -1104,6 +1122,7 @@ static const struct of_device_id clk_rpmh_match_table[] = {
- 	{ .compatible = "qcom,kaanapali-rpmh-clk", .data = &clk_rpmh_kaanapali},
+@@ -1142,6 +1161,7 @@ static const struct of_device_id clk_rpmh_match_table[] = {
+ 	{ .compatible = "qcom,kuno-rpmh-clk", .data = &clk_rpmh_kuno},
  	{ .compatible = "qcom,milos-rpmh-clk", .data = &clk_rpmh_milos},
  	{ .compatible = "qcom,nord-rpmh-clk", .data = &clk_rpmh_nord},
 +	{ .compatible = "qcom,palawan-rpmh-clk", .data = &clk_rpmh_palawan},
  	{ .compatible = "qcom,qcs615-rpmh-clk", .data = &clk_rpmh_qcs615},
  	{ .compatible = "qcom,qdu1000-rpmh-clk", .data = &clk_rpmh_qdu1000},
  	{ .compatible = "qcom,sa8775p-rpmh-clk", .data = &clk_rpmh_sa8775p},
--- 
-2.56.0
-

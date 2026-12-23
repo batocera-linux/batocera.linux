@@ -10,11 +10,8 @@ across various subsystems found on the SoC.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- Documentation/devicetree/bindings/mailbox/qcom-ipcc.yaml | 1 +
- 1 file changed, 1 insertion(+)
-
 diff --git a/Documentation/devicetree/bindings/mailbox/qcom-ipcc.yaml b/Documentation/devicetree/bindings/mailbox/qcom-ipcc.yaml
-index a378fe8c71..d92db43366 100644
+index a378fe8..d92db43 100644
 --- a/Documentation/devicetree/bindings/mailbox/qcom-ipcc.yaml
 +++ b/Documentation/devicetree/bindings/mailbox/qcom-ipcc.yaml
 @@ -31,6 +31,7 @@ properties:
@@ -25,6 +22,3 @@ index a378fe8c71..d92db43366 100644
            - qcom,qcs8300-ipcc
            - qcom,qdu1000-ipcc
            - qcom,sa8255p-ipcc
--- 
-2.56.0
-

@@ -9,17 +9,12 @@ based devices.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- drivers/clk/qcom/Kconfig       |    9 +
- drivers/clk/qcom/Makefile      |    1 +
- drivers/clk/qcom/gcc-palawan.c | 2901 ++++++++++++++++++++++++++++++++
- 3 files changed, 2911 insertions(+)
  create mode 100644 drivers/clk/qcom/gcc-palawan.c
-
 diff --git a/drivers/clk/qcom/Kconfig b/drivers/clk/qcom/Kconfig
-index 497768e1be..d0db6c0d2c 100644
+index bfda7e1..67485d2 100644
 --- a/drivers/clk/qcom/Kconfig
 +++ b/drivers/clk/qcom/Kconfig
-@@ -221,6 +221,15 @@ config CLK_PALAWAN_CAMCC
+@@ -292,6 +292,15 @@ config CLK_PALAWAN_CAMCC
  	  Support for the camera clock controller on Palawan devices.
  	  Say Y if you want to support camera devices and camera functionality.
  
@@ -36,12 +31,12 @@ index 497768e1be..d0db6c0d2c 100644
  	tristate "Shikra Audio Core Clock Controller"
  	depends on ARM64 || COMPILE_TEST
 diff --git a/drivers/clk/qcom/Makefile b/drivers/clk/qcom/Makefile
-index c2ca001921..f88b1735a5 100644
+index a25778a..1b6dcb1 100644
 --- a/drivers/clk/qcom/Makefile
 +++ b/drivers/clk/qcom/Makefile
-@@ -47,6 +47,7 @@ obj-$(CONFIG_CLK_NORD_GCC) += gcc-nord.o negcc-nord.o nwgcc-nord.o segcc-nord.o
- obj-$(CONFIG_CLK_NORD_GPUCC) += gpucc-nord.o gpu2cc-nord.o
+@@ -55,6 +55,7 @@ obj-$(CONFIG_CLK_NORD_GPUCC) += gpucc-nord.o gpu2cc-nord.o
  obj-$(CONFIG_CLK_NORD_TCSRCC) += tcsrcc-nord.o
+ obj-$(CONFIG_CLK_NORD_VIDEOCC) += videocc-glymur.o
  obj-$(CONFIG_CLK_PALAWAN_CAMCC) += camcc-palawan.o
 +obj-$(CONFIG_CLK_PALAWAN_GCC) += gcc-palawan.o
  obj-$(CONFIG_CLK_SHIKRA_AUDIOCORECC) += audiocorecc-shikra.o
@@ -49,7 +44,7 @@ index c2ca001921..f88b1735a5 100644
  obj-$(CONFIG_CLK_X1E80100_CAMCC) += camcc-x1e80100.o
 diff --git a/drivers/clk/qcom/gcc-palawan.c b/drivers/clk/qcom/gcc-palawan.c
 new file mode 100644
-index 0000000000..e82d86d467
+index 0000000..e82d86d
 --- /dev/null
 +++ b/drivers/clk/qcom/gcc-palawan.c
 @@ -0,0 +1,2901 @@
@@ -2954,6 +2949,3 @@ index 0000000000..e82d86d467
 +
 +MODULE_DESCRIPTION("QTI GCC Palawan Driver");
 +MODULE_LICENSE("GPL");
--- 
-2.56.0
-

@@ -10,22 +10,19 @@ to the existing schema used for SM8550.
 
 Signed-off-by: Alexandr Zubtsov <devizure@mainlining.org>
 ---
- .../devicetree/bindings/clock/qcom,sm8450-videocc.yaml          | 2 ++
- 1 file changed, 2 insertions(+)
-
 diff --git a/Documentation/devicetree/bindings/clock/qcom,sm8450-videocc.yaml b/Documentation/devicetree/bindings/clock/qcom,sm8450-videocc.yaml
-index 910c6d5672..67ac77e102 100644
+index e985a45..0be0b64 100644
 --- a/Documentation/devicetree/bindings/clock/qcom,sm8450-videocc.yaml
 +++ b/Documentation/devicetree/bindings/clock/qcom,sm8450-videocc.yaml
-@@ -31,6 +31,7 @@ properties:
-       - qcom,hawi-videocc
+@@ -33,6 +33,7 @@ properties:
        - qcom,kaanapali-videocc
        - qcom,maili-videocc
+       - qcom,nord-videocc
 +      - qcom,palawan-videocc
        - qcom,sm8450-videocc
        - qcom,sm8475-videocc
        - qcom,sm8550-videocc
-@@ -72,6 +73,7 @@ allOf:
+@@ -74,6 +75,7 @@ allOf:
            not:
              contains:
                enum:
@@ -33,6 +30,3 @@ index 910c6d5672..67ac77e102 100644
                  - qcom,sm8475-videocc
                  - qcom,sm8650-videocc
      then:
--- 
-2.56.0
-

@@ -9,9 +9,8 @@ and log a single error if the retry loop ultimately fails.
 
 Adapted for aw88166 from Val Packett's aw88261 series.
 ---
-
 diff --git a/sound/soc/codecs/aw88166.c b/sound/soc/codecs/aw88166.c
-index fb73f384e..39622a824 100644
+index 90ba0cc..0d520be 100644
 --- a/sound/soc/codecs/aw88166.c
 +++ b/sound/soc/codecs/aw88166.c
 @@ -101,7 +101,7 @@ static int aw_dev_get_iis_status(struct aw_device *aw_dev)

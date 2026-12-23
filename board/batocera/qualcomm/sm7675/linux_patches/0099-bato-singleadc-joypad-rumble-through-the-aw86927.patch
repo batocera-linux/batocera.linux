@@ -6,9 +6,11 @@ haptics driver, which exports a rumble entry point for it, as the Odin
 gamepad does with the pmi8998 haptics.
 
 ---
+diff --git a/drivers/input/joystick/Kconfig b/drivers/input/joystick/Kconfig
+index d896755..f8110ba 100644
 --- a/drivers/input/joystick/Kconfig
 +++ b/drivers/input/joystick/Kconfig
-@@ -404,7 +404,9 @@
+@@ -404,7 +404,9 @@ config JOYSTICK_SINGLEADC_JOYPAD
  	tristate "Single-ADC / MCU SPI handheld gamepad"
  	depends on OF
  	depends on SPI
@@ -18,6 +20,8 @@ gamepad does with the pmi8998 haptics.
  	help
  	  Say Y here to enable support for the handheld gamepad found on
  	  Anbernic SM4450 devices such as the RG 55G1, where the digital
+diff --git a/drivers/input/joystick/singleadc-joypad.c b/drivers/input/joystick/singleadc-joypad.c
+index 304974a..8823ac4 100644
 --- a/drivers/input/joystick/singleadc-joypad.c
 +++ b/drivers/input/joystick/singleadc-joypad.c
 @@ -18,6 +18,7 @@
@@ -28,7 +32,7 @@ gamepad does with the pmi8998 haptics.
  #include <linux/regulator/consumer.h>
  #include <linux/slab.h>
  #include <linux/soc/qcom/geni-se.h>
-@@ -1311,6 +1312,13 @@
+@@ -1311,6 +1312,13 @@ static int joypad_gpio_setup(struct device *dev, struct joypad *joypad)
  	return 0;
  }
  
@@ -42,7 +46,7 @@ gamepad does with the pmi8998 haptics.
  static int joypad_input_setup(struct device *dev, struct joypad *joypad)
  {
  	struct input_dev *input;
-@@ -1378,6 +1386,11 @@
+@@ -1378,6 +1386,11 @@ static int joypad_input_setup(struct device *dev, struct joypad *joypad)
  
  	input_set_poll_interval(input, joypad->poll_interval);
  
@@ -54,6 +58,8 @@ gamepad does with the pmi8998 haptics.
  	error = input_register_device(input);
  	if (error)
  		return error;
+diff --git a/drivers/input/misc/aw86927.c b/drivers/input/misc/aw86927.c
+index dac4f68..cb36e73 100644
 --- a/drivers/input/misc/aw86927.c
 +++ b/drivers/input/misc/aw86927.c
 @@ -13,6 +13,7 @@
@@ -64,7 +70,7 @@ gamepad does with the pmi8998 haptics.
  #include <linux/module.h>
  #include <linux/regmap.h>
  #include <linux/regulator/consumer.h>
-@@ -330,6 +331,8 @@
+@@ -330,6 +331,8 @@ static int aw86927_stop(struct aw86927_data *haptics)
  	return 0;
  }
  
@@ -73,7 +79,7 @@ gamepad does with the pmi8998 haptics.
  static int aw86927_haptics_play(struct input_dev *dev, void *data, struct ff_effect *effect)
  {
  	struct aw86927_data *haptics = input_get_drvdata(dev);
-@@ -763,6 +766,26 @@
+@@ -763,6 +766,26 @@ static int aw86927_detect(struct aw86927_data *haptics)
  	return 0;
  }
  
@@ -100,7 +106,7 @@ gamepad does with the pmi8998 haptics.
  static int aw86927_probe(struct i2c_client *client)
  {
  	struct aw86927_data *haptics;
-@@ -859,7 +882,9 @@
+@@ -859,7 +882,9 @@ static int aw86927_probe(struct i2c_client *client)
  	if (err)
  		return dev_err_probe(haptics->dev, err, "Failed to register input device\n");
  
@@ -111,6 +117,9 @@ gamepad does with the pmi8998 haptics.
  }
  
  static const struct of_device_id aw86927_of_id[] = {
+diff --git a/include/linux/input/aw86927.h b/include/linux/input/aw86927.h
+new file mode 100644
+index 0000000..db114e4
 --- /dev/null
 +++ b/include/linux/input/aw86927.h
 @@ -0,0 +1,7 @@
