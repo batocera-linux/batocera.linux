@@ -7,7 +7,7 @@ floor is a corner logic can run at.
 
 ---
 diff --git a/drivers/pmdomain/qcom/rpmhpd.c b/drivers/pmdomain/qcom/rpmhpd.c
-index 907432759..3646f4d7a 100644
+index 3f50e7d..7dec974 100644
 --- a/drivers/pmdomain/qcom/rpmhpd.c
 +++ b/drivers/pmdomain/qcom/rpmhpd.c
 @@ -41,6 +41,7 @@
@@ -34,7 +34,7 @@ index 907432759..3646f4d7a 100644
  };
  
  static struct rpmhpd gfx1 = {
-@@ -231,6 +234,7 @@ static struct rpmhpd qphy = {
+@@ -236,6 +239,7 @@ static struct rpmhpd qphy = {
  static struct rpmhpd gmxc = {
  	.pd = { .name = "gmxc", },
  	.res_name = "gmxc.lvl",
@@ -42,9 +42,9 @@ index 907432759..3646f4d7a 100644
  };
  
  /* Eliza RPMH powerdomains */
-@@ -967,6 +971,10 @@ static int rpmhpd_aggregate_corner(struct rpmhpd *pd, unsigned int corner)
+@@ -1008,6 +1012,10 @@ static int rpmhpd_aggregate_corner(struct rpmhpd *pd, unsigned int corner)
  
- 	if (pd->state_synced) {
+ 	if (pd->state_synced || pd == &gfx || pd == &gmxc) {
  		to_active_sleep(pd, corner, &this_active_corner, &this_sleep_corner);
 +	} else if (pd->presync_floor) {
 +		/* Keep GMU managed rails alive but low until sync_state */

@@ -1,0 +1,46 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Subject: [PATCH] thermal/drivers/qcom/tsens: wake only on the critical interrupt
+
+With a separate critical interrupt, the up/low interrupt only feeds the
+governors. Armed as a wakeup source it aborts every suspend that crosses
+a trip while the system goes down, such as the 50 C fan trips on the
+AYANEO Pocket DS when the lid is closed warm. Keep the critical interrupt
+as the wake source.
+
+---
+diff --git a/drivers/thermal/qcom/tsens.c b/drivers/thermal/qcom/tsens.c
+--- a/drivers/thermal/qcom/tsens.c
++++ b/drivers/thermal/qcom/tsens.c
+@@ -1294,13 +1294,13 @@ int tsens_suspend_common(struct tsens_priv *priv)
+ 	if (!device_may_wakeup(priv->dev))
+ 		return 0;
+ 
++	/* uplow only feeds the governors, crossing a fan trip must not wake the system */
+ 	if (priv->feat->combo_int)
+ 		enable_irq_wake(priv->combined_irq);
+-	else {
++	else if (priv->feat->crit_int)
++		enable_irq_wake(priv->crit_irq);
++	else
+ 		enable_irq_wake(priv->uplow_irq);
+-		if (priv->feat->crit_int)
+-			enable_irq_wake(priv->crit_irq);
+-	}
+ 
+ 	return 0;
+ }
+@@ -1315,11 +1315,10 @@ int tsens_resume_common(struct tsens_priv *priv)
+ 
+ 	if (priv->feat->combo_int)
+ 		disable_irq_wake(priv->combined_irq);
+-	else {
++	else if (priv->feat->crit_int)
++		disable_irq_wake(priv->crit_irq);
++	else
+ 		disable_irq_wake(priv->uplow_irq);
+-		if (priv->feat->crit_int)
+-			disable_irq_wake(priv->crit_irq);
+-	}
+ 
+ 	return 0;
+ }

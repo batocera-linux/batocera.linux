@@ -10,17 +10,11 @@ Signed-off-by: Gianni Spadoni <me@gio.blue>
 
 Signed-off-by: Teguh Sobirin <teguh@sobir.in>
 ---
- drivers/net/wireless/ath/ath12k/core.h      |  1 +
- drivers/net/wireless/ath/ath12k/wifi7/hal.c |  7 ++
- drivers/net/wireless/ath/ath12k/wifi7/hw.c  | 88 +++++++++++++++++++++
- drivers/net/wireless/ath/ath12k/wifi7/pci.c | 22 ++++++
- 4 files changed, 118 insertions(+)
-
 diff --git a/drivers/net/wireless/ath/ath12k/core.h b/drivers/net/wireless/ath/ath12k/core.h
-index 30726e580..d6a91bcd0 100644
+index 99d71da..5395488 100644
 --- a/drivers/net/wireless/ath/ath12k/core.h
 +++ b/drivers/net/wireless/ath/ath12k/core.h
-@@ -157,6 +157,7 @@ enum ath12k_hw_rev {
+@@ -156,6 +156,7 @@ enum ath12k_hw_rev {
  	ATH12K_HW_QCN9274_HW20,
  	ATH12K_HW_WCN7850_HW20,
  	ATH12K_HW_IPQ5332_HW10,
@@ -29,7 +23,7 @@ index 30726e580..d6a91bcd0 100644
  	ATH12K_HW_IPQ5424_HW10,
  };
 diff --git a/drivers/net/wireless/ath/ath12k/wifi7/hal.c b/drivers/net/wireless/ath/ath12k/wifi7/hal.c
-index a0a1902fb..744ac7b06 100644
+index a0a1902..744ac7b 100644
 --- a/drivers/net/wireless/ath/ath12k/wifi7/hal.c
 +++ b/drivers/net/wireless/ath/ath12k/wifi7/hal.c
 @@ -43,6 +43,13 @@ static const struct ath12k_hw_version_map ath12k_wifi7_hw_ver_map[] = {
@@ -47,12 +41,12 @@ index a0a1902fb..744ac7b06 100644
  		.hal_ops = &hal_qcc2072_ops,
  		.hal_desc_sz = sizeof(struct hal_rx_desc_qcc2072),
 diff --git a/drivers/net/wireless/ath/ath12k/wifi7/hw.c b/drivers/net/wireless/ath/ath12k/wifi7/hw.c
-index 03dedfd90..2218e4fa7 100644
+index b1c17cc..3bd3a23 100644
 --- a/drivers/net/wireless/ath/ath12k/wifi7/hw.c
 +++ b/drivers/net/wireless/ath/ath12k/wifi7/hw.c
-@@ -709,6 +709,94 @@ static const struct ath12k_hw_params ath12k_wifi7_hw_params[] = {
- 
+@@ -723,6 +723,94 @@ static const struct ath12k_hw_params ath12k_wifi7_hw_params[] = {
  		.host_alloc_ml_id = true,
+ 		.advertise_iface_mac_pool = false,
  	},
 +	{
 +		.name = "wcn7860 hw2.0",
@@ -146,7 +140,7 @@ index 03dedfd90..2218e4fa7 100644
  		.name = "qcc2072 hw1.0",
  		.hw_rev = ATH12K_HW_QCC2072_HW10,
 diff --git a/drivers/net/wireless/ath/ath12k/wifi7/pci.c b/drivers/net/wireless/ath/ath12k/wifi7/pci.c
-index 6c96b52de..893474de4 100644
+index 6c96b52..893474d 100644
 --- a/drivers/net/wireless/ath/ath12k/wifi7/pci.c
 +++ b/drivers/net/wireless/ath/ath12k/wifi7/pci.c
 @@ -19,6 +19,7 @@

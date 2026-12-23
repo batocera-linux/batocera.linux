@@ -1,13 +1,13 @@
 diff --git a/drivers/mailbox/qcom-ipcc.c b/drivers/mailbox/qcom-ipcc.c
-index d957d989c..2e4bb5efb 100644
+index d986d45..d96bb0d 100644
 --- a/drivers/mailbox/qcom-ipcc.c
 +++ b/drivers/mailbox/qcom-ipcc.c
-@@ -331,7 +331,7 @@ static int qcom_ipcc_probe(struct platform_device *pdev)
+@@ -325,7 +325,7 @@ static int qcom_ipcc_probe(struct platform_device *pdev)
  		goto err_mbox;
  
  	ret = devm_request_irq(&pdev->dev, ipcc->irq, qcom_ipcc_irq_fn,
 -			       IRQF_TRIGGER_HIGH | IRQF_NO_SUSPEND |
 +			       IRQF_TRIGGER_HIGH |
- 			       IRQF_NO_THREAD, name, ipcc);
+ 			       IRQF_NO_THREAD, dev_name(&pdev->dev), ipcc);
  	if (ret < 0)
  		goto err_mbox;
