@@ -12,7 +12,7 @@ Original commit message:
 
 ---
 diff --git a/sound/soc/qcom/sm8250.c b/sound/soc/qcom/sm8250.c
-index 517e2b313..20f3f4e1e 100644
+index 4fe0a52..15340e6 100644
 --- a/sound/soc/qcom/sm8250.c
 +++ b/sound/soc/qcom/sm8250.c
 @@ -20,6 +20,7 @@
@@ -23,7 +23,7 @@ index 517e2b313..20f3f4e1e 100644
  	struct snd_soc_card *card;
  	struct snd_soc_jack jack;
  	struct snd_soc_jack usb_offload_jack;
-@@ -74,6 +75,8 @@ static int sm8250_snd_startup(struct snd_pcm_substream *substream)
+@@ -84,6 +85,8 @@ static int sm8250_snd_startup(struct snd_pcm_substream *substream)
  	unsigned int fmt = SND_SOC_DAIFMT_BP_FP;
  	unsigned int codec_dai_fmt = SND_SOC_DAIFMT_BC_FC;
  	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
@@ -32,7 +32,7 @@ index 517e2b313..20f3f4e1e 100644
  	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
  	struct snd_soc_dai *codec_dai;
  	int j;
-@@ -81,54 +84,60 @@ static int sm8250_snd_startup(struct snd_pcm_substream *substream)
+@@ -91,54 +94,60 @@ static int sm8250_snd_startup(struct snd_pcm_substream *substream)
  	switch (cpu_dai->id) {
  	case PRIMARY_MI2S_RX:
  		codec_dai_fmt |= SND_SOC_DAIFMT_NB_NF | SND_SOC_DAIFMT_I2S;
@@ -109,9 +109,9 @@ index 517e2b313..20f3f4e1e 100644
 +				Q6AFE_LPASS_CLK_ID_QUI_MI2S_IBIT,
 +				MI2S_BCLK_RATE, SNDRV_PCM_STREAM_PLAYBACK);
  		snd_soc_dai_set_fmt(cpu_dai, fmt);
- 		for_each_rtd_codec_dais(rtd, j, codec_dai)
- 			snd_soc_dai_set_fmt(codec_dai, codec_dai_fmt);
-@@ -156,6 +165,57 @@ static int sm8250_snd_startup(struct snd_pcm_substream *substream)
+ 		snd_soc_dai_set_fmt(codec_dai, codec_dai_fmt);
+ 		break;
+@@ -174,6 +183,57 @@ static int sm8250_snd_startup(struct snd_pcm_substream *substream)
  	return qcom_snd_sdw_startup(substream);
  }
  
@@ -169,7 +169,7 @@ index 517e2b313..20f3f4e1e 100644
  static int sm8250_snd_prepare(struct snd_pcm_substream *substream)
  {
  	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
-@@ -176,7 +236,7 @@ static int sm8250_snd_hw_free(struct snd_pcm_substream *substream)
+@@ -194,7 +254,7 @@ static int sm8250_snd_hw_free(struct snd_pcm_substream *substream)
  
  static const struct snd_soc_ops sm8250_be_ops = {
  	.startup = sm8250_snd_startup,
