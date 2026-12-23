@@ -316,6 +316,11 @@ do_update() {
     else
 	upgmsg "Stale files to be removed on next boot (${STALE_COUNT})" 1
 	cat /boot/boot.stale
+	# the bootloader picks a device tree before the initramfs cleans up, so drop renamed ones now
+	grep '\.dtb$' /boot/boot.stale | while IFS= read -r STALEDTB
+	do
+	    rm -f "/boot/${STALEDTB}"
+	done
     fi
 
     # restore boot files
