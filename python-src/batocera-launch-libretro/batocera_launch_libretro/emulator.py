@@ -61,7 +61,7 @@ from .load import load_core
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from .core import Core
+    from .core import Core, CoreGunMappingDict
 
 _logger = logging.getLogger(__name__)
 
@@ -170,7 +170,7 @@ class Libretro(SpecialDecorationsMixin, Emulator):
 
     @cached_property
     def hotkeygen_context(self) -> HotkeysContext:
-        keys: dict[str, Sequence[str]] = {
+        keys: dict[str, str | Sequence[str]] = {
             'exit': ['KEY_LEFTSHIFT', 'KEY_ESC'],
             'menu': ['KEY_LEFTSHIFT', 'KEY_F1'],
             'pause': ['KEY_LEFTSHIFT', 'KEY_P'],
@@ -1050,10 +1050,11 @@ class Libretro(SpecialDecorationsMixin, Emulator):
 
             # apply gun mapping
             if core_gun_mapping := self.lr_core.gun_mapping:
-                gun_custom_config = core_gun_mapping.get(self.system)
-                if gun_custom_config is None:
-                    gun_custom_config = core_gun_mapping.get('default', {})
+                gun_mapping = core_gun_mapping.get(self.system)
+                if gun_mapping is None:
+                    gun_mapping = core_gun_mapping.get('default', {})
 
+                gun_custom_config: CoreGunMappingDict = {**gun_mapping}
                 gun_core_options: dict[str, str] = {}
 
                 # overwrite configuration by gungames.xml
@@ -1076,37 +1077,43 @@ class Libretro(SpecialDecorationsMixin, Emulator):
                             gun_core_options[game_dependant['mapcorekey']] = game_dependant['mapcorevalue']
 
                 guns_length = len(self.guns)
-                max_gun_index = guns_length - 1
 
-                for player_number in range(1, 5):
-                    if max_gun_index >= (gun_index := gun_custom_config.get(f'p{player_number}', guns_length)):
-                        device_p_value: int | None = gun_custom_config.get(f'device_p{player_number}')
+                player_mappings = (
+                    (gun_custom_config.get('p1', guns_length), gun_custom_config.get('device_p1')),
+                    (gun_custom_config.get('p2', guns_length), gun_custom_config.get('device_p2')),
+                    (gun_custom_config.get('p3', guns_length), gun_custom_config.get('device_p3')),
+                    (gun_custom_config.get('p4', guns_length), gun_custom_config.get('device_p4')),
+                )
 
-                        if device_p_value is None:
-                            device_p_value = gun_custom_config.get('device')
+                for player_number, (gun_index, device_p_value) in enumerate(player_mappings, start=1):
+                    if gun_index >= guns_length:
+                        continue
 
-                        custom_config.set(f'input_libretro_device_p{player_number}', device_p_value)
+                    if device_p_value is None:
+                        device_p_value = gun_custom_config.get('device')
 
-                        pedal_controllers_name = f'controllers.pedals{player_number}'
-                        pedal_key = self.config.get_str(pedal_controllers_name, _PEDAL_TO_KEY[player_number])
-                        gun = self.guns[gun_index]
+                    custom_config.set(f'input_libretro_device_p{player_number}', device_p_value)
 
-                        # gun mapping
-                        custom_config.set(f'input_player{player_number}_mouse_index', gun.mouse_index)
-                        custom_config.set(f'input_player{player_number}_gun_trigger_mbtn', 1)
-                        custom_config.set(f'input_player{player_number}_gun_offscreen_shot_mbtn', 2)
-                        custom_config.set(f'input_player{player_number}_gun_start_mbtn', 3)
-                        custom_config.set(f'input_player{player_number}_gun_select_mbtn', 4)
-                        custom_config.set(f'input_player{player_number}_gun_aux_a_mbtn', 5)
-                        custom_config.set(f'input_player{player_number}_gun_aux_b_mbtn', 6)
-                        custom_config.set(f'input_player{player_number}_gun_aux_c_mbtn', 7)
-                        custom_config.set(f'input_player{player_number}_gun_dpad_up_mbtn', 8)
-                        custom_config.set(f'input_player{player_number}_gun_dpad_down_mbtn', 9)
-                        custom_config.set(f'input_player{player_number}_gun_dpad_left_mbtn', 10)
-                        custom_config.set(f'input_player{player_number}_gun_dpad_right_mbtn', 11)
-                        custom_config.set(self.lr_core.get_pedal_config_name_for_player(player_number), pedal_key)
+                    pedal_controllers_name = f'controllers.pedals{player_number}'
+                    pedal_key = self.config.get_str(pedal_controllers_name, _PEDAL_TO_KEY[player_number])
+                    gun = self.guns[gun_index]
 
-                        self.lr_core.set_gun_config_for_player(custom_config, player_number, gun)
+                    # gun mapping
+                    custom_config.set(f'input_player{player_number}_mouse_index', gun.mouse_index)
+                    custom_config.set(f'input_player{player_number}_gun_trigger_mbtn', 1)
+                    custom_config.set(f'input_player{player_number}_gun_offscreen_shot_mbtn', 2)
+                    custom_config.set(f'input_player{player_number}_gun_start_mbtn', 3)
+                    custom_config.set(f'input_player{player_number}_gun_select_mbtn', 4)
+                    custom_config.set(f'input_player{player_number}_gun_aux_a_mbtn', 5)
+                    custom_config.set(f'input_player{player_number}_gun_aux_b_mbtn', 6)
+                    custom_config.set(f'input_player{player_number}_gun_aux_c_mbtn', 7)
+                    custom_config.set(f'input_player{player_number}_gun_dpad_up_mbtn', 8)
+                    custom_config.set(f'input_player{player_number}_gun_dpad_down_mbtn', 9)
+                    custom_config.set(f'input_player{player_number}_gun_dpad_left_mbtn', 10)
+                    custom_config.set(f'input_player{player_number}_gun_dpad_right_mbtn', 11)
+                    custom_config.set(self.lr_core.get_pedal_config_name_for_player(player_number), pedal_key)
+
+                    self.lr_core.set_gun_config_for_player(custom_config, player_number, gun)
 
                 for key, value in gun_core_options.items():
                     core_options.set(key, value)
@@ -1349,7 +1356,7 @@ class Libretro(SpecialDecorationsMixin, Emulator):
 
                 if viewport_ratio - game_ratio > 0.01:
                     new_x = int(info_width * game_ratio / viewport_ratio)
-                    delta = int(info_width - new_x)
+                    delta = int(info_width - new_x)  # pyrefly: ignore[unnecessary-type-conversion]
                     border_x = delta // 2
 
                 _logger.debug('Bezel_stretch: need to cut off %s pixels', border_x)

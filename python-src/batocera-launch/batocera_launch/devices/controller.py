@@ -165,7 +165,7 @@ class Controller:
     inputs_: InitVar[InputMapping | Iterable[tuple[str, Input]] | None] = None
     inputs: InputDict = field(init=False)
 
-    def __post_init__(self, inputs_: InputMapping | Iterable[tuple[str, Input]] | None, /) -> None:
+    def __post_init__(self, inputs_: InputMapping | Iterable[tuple[str, Input]] | None) -> None:
         self.inputs = dict(inputs_) if inputs_ is not None else {}
 
     def replace(self, /, **changes: Unpack[_ControllerChanges]) -> Self:

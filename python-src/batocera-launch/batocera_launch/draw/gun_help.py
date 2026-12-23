@@ -24,7 +24,8 @@ import json
 import logging
 import shutil
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, NotRequired, TypedDict, cast
+from typing import TYPE_CHECKING, Final, NotRequired, cast
+from typing_extensions import TypedDict
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -60,7 +61,7 @@ _DEFAULT_REPLACEMENTS: Final = {
 }
 
 
-class _GunInfosTextDict(TypedDict):
+class _GunInfosTextDict(TypedDict, closed=True):
     value: str
     x: float
     y: float
@@ -70,7 +71,7 @@ class _GunInfosTextDict(TypedDict):
     font_size_per_height: NotRequired[float]
 
 
-class _GunInfosDict(TypedDict):
+class _GunInfosDict(TypedDict, closed=True):
     texts: NotRequired[list[_GunInfosTextDict]]
     font_size_per_height: NotRequired[float]
     color: NotRequired[str]

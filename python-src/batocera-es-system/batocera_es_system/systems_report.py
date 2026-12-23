@@ -227,7 +227,7 @@ def _generate_target_system_report(
                 if explanation is not None:
                     nb_explanations += 1
 
-                flags = []
+                flags: list[str] = []
                 if (
                     arch_flags := get_deep_value(explanations, target, system_name, emulator_name, core_name, 'flags')
                 ) is not MISSING:

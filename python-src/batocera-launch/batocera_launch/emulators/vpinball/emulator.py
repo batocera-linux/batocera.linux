@@ -29,7 +29,8 @@ from batocera_common.configparser import CaseSensitiveConfigParser
 from batocera_common.dataclasses import cached_dataclass, cached_property
 from batocera_launch import Command, Emulator, HotkeysContext, configure_windows, find_screen
 
-from . import options, windowing
+from .options import configure_options
+from .windowing import configure_ini, get_playfield_and_backglass_screens
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -82,7 +83,7 @@ class VPinball(Emulator):
         screens = await self.screens
 
         # windows position is handled by coordinates by the application (xorg) or the window manager (wayland)
-        playfield_screen, backglass_screen = windowing.get_playfield_and_backglass_screens(self.config, screens)
+        playfield_screen, backglass_screen = get_playfield_and_backglass_screens(self.config, screens)
         await configure_windows(
             'vpinball',
             find_screen(screens, 'primary' if playfield_screen == 0 else 'secondary'),
@@ -135,7 +136,7 @@ class VPinball(Emulator):
             settings.set('Plugin.DMDUtil', 'DMDServer', '0')
 
         # options
-        options.configure_options(settings, self.config)
+        configure_options(settings, self.config)
 
         # the pad is remapped to keys, so VPX's "apply default layout" prompt only swallows the first exit key
         if not settings.has_section('Input'):
@@ -148,7 +149,7 @@ class VPinball(Emulator):
 
         # windows
         screens = await self.screens
-        windowing.configure_ini(settings, self.config, self.resolution, screens)
+        configure_ini(settings, self.config, self.resolution, screens)
 
         # Override values
         if config_file_override.exists():

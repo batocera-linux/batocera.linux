@@ -36,7 +36,7 @@ class MednafenPsx(RACore):
             'device': 260,
             'p1': 0,
             'p2': 1,
-            'gameDependant': [{'key': 'type', 'value': 'justifier', 'mapkey': 'device', 'mapvalue': '516'}],
+            'gameDependant': [{'key': 'type', 'value': 'justifier', 'mapkey': 'device', 'mapvalue': 516}],
         }
     }
 

@@ -39,13 +39,13 @@ class GenesisPlusGX(SquashFSMixin, MegadriveControllerRemapMixin, RACore):
         'megadrive': {
             'device': 516,
             'p2': 0,
-            'gameDependant': [{'key': 'type', 'value': 'justifier', 'mapkey': 'device', 'mapvalue': '772'}],
+            'gameDependant': [{'key': 'type', 'value': 'justifier', 'mapkey': 'device', 'mapvalue': 772}],
         },
         'mastersystem': {'device': 260, 'p1': 0, 'p2': 1},
         'megacd': {
             'device': 516,
             'p2': 0,
-            'gameDependant': [{'key': 'type', 'value': 'justifier', 'mapkey': 'device', 'mapvalue': '772'}],
+            'gameDependant': [{'key': 'type', 'value': 'justifier', 'mapkey': 'device', 'mapvalue': 772}],
         },
     }
 
@@ -145,6 +145,6 @@ class GenesisPlusGXExpanded(GenesisPlusGX):
         'megadrive': {
             'device': 516,
             'p2': 0,
-            'gameDependant': [{'key': 'type', 'value': 'justifier', 'mapkey': 'device', 'mapvalue': '772'}],
+            'gameDependant': [{'key': 'type', 'value': 'justifier', 'mapkey': 'device', 'mapvalue': 772}],
         }
     }

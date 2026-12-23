@@ -276,7 +276,7 @@ def _alpha_paste(
     if image_ratio - screen_ratio > 0.01:
         # cut off bezel sides for 16:10 screens
         new_x = int(image_width * screen_ratio / image_ratio)
-        delta = int(image_width - new_x)
+        delta = image_width - new_x
         border_x = delta // 2
         image_width = new_x
         alpha_new = alpha.crop((border_x, 0, new_x + border_x, image_height))

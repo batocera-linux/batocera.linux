@@ -117,8 +117,8 @@ def _fill_ini_player(
     ini_config.set(section, 'name', str(name_encode))
     ini_config.set(section, 'plugged', 'True')
     ini_config.set(section, 'plugin', '2')
-    ini_config.set(section, 'AnalogDeadzone', str(pad_config['AnalogDeadzone']))
-    ini_config.set(section, 'AnalogPeak', str(pad_config['AnalogPeak']))
+    ini_config.set(section, 'AnalogDeadzone', pad_config['AnalogDeadzone'])
+    ini_config.set(section, 'AnalogPeak', pad_config['AnalogPeak'])
     ini_config.set(section, 'mouse', 'False')
 
     # set dynamic config - clear all keys then fill

@@ -78,7 +78,7 @@ def _write_build(root: Path, game: str, release: str, /, *, iso_data: bool) -> N
 
 @cached_dataclass
 class _Harness(OpenGOAL):
-    def __init__(self, config: SystemConfig, rom: Rom, /) -> None:
+    def __init__(self, config: SystemConfig, rom: Rom, /) -> None:  # pyrefly: ignore[missing-super-call]
         self.config = config
         self.rom = rom
         self._repacked = None

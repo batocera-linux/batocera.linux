@@ -23,6 +23,7 @@ from __future__ import annotations
 import collections
 import re
 import shlex
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final
 
 from batocera_common.dataclasses import cached_dataclass, cached_property
@@ -157,10 +158,12 @@ _JOY_AUTOMAP_BINDINGS: Final = {
 _JOY_BINDING_RE: Final = re.compile(r'Joy\d+\s*=')
 
 
+@dataclass(slots=True)
 class IniFileEditor:
-    def __init__(self, path: Path) -> None:
-        self.path = path
-        self.sections: dict[str, list[str]] = collections.defaultdict(list)
+    path: Path
+    sections: dict[str, list[str]] = field(default_factory=lambda: collections.defaultdict(list))
+
+    def __post_init__(self) -> None:
         if self.path.exists():
             self._parse()
 

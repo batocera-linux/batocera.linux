@@ -28,7 +28,8 @@ from collections import defaultdict
 from contextlib import AbstractAsyncContextManager
 from dataclasses import InitVar, dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, Literal, NotRequired, Self, TypedDict, cast
+from typing import TYPE_CHECKING, Final, Literal, NotRequired, Self, cast
+from typing_extensions import TypedDict
 
 from batocera_common.asyncio import create_ready_task, run
 from batocera_common.paths import CONFIGS
@@ -39,7 +40,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Container, Mapping
     from types import TracebackType
 
-    from ..emulator import Emulator
+    from ..emulator import Emulator  # pyrefly: ignore[import-cycle]
     from .controller import Controller
     from .gun import Gun, Guns
 
@@ -48,7 +49,7 @@ _logger = logging.getLogger(__name__)
 _EVMAPY_RUN_DIR: Final = Path('/var/run/evmapy')
 
 
-class _EvmapyAction(TypedDict):
+class _EvmapyAction(TypedDict, closed=True):
     trigger: str | list[str]
     type: Literal['exec', 'key', 'mouse']
     target: str | list[str]
@@ -56,21 +57,26 @@ class _EvmapyAction(TypedDict):
     hold: NotRequired[float]
 
 
-class _EvmapyButton(TypedDict):
+class _EvmapyButtonBase(TypedDict):
     name: str
     code: int
 
 
-class _EvmapyAxis(_EvmapyButton):
+class _EvmapyButton(_EvmapyButtonBase, closed=True):
+    name: str
+    code: int
+
+
+class _EvmapyAxis(_EvmapyButtonBase, closed=True):
     min: float
     max: float
 
 
-class _EvmapyConfig(TypedDict):
+class _EvmapyConfig(TypedDict, closed=True):
     actions: list[_EvmapyAction]
     grab: bool
-    axes: NotRequired[list[_EvmapyAxis]]
-    buttons: NotRequired[list[_EvmapyButton]]
+    axes: list[_EvmapyAxis]
+    buttons: list[_EvmapyButton]
 
 
 class _KeysActionBase(TypedDict):
@@ -80,12 +86,12 @@ class _KeysActionBase(TypedDict):
     description: NotRequired[str]
 
 
-class _KeysAction(_KeysActionBase):
+class _KeysAction(_KeysActionBase, closed=True):
     type: Literal['exec', 'key']
     target: str | list[str]
 
 
-class _KeysMouseAction(_KeysActionBase):
+class _KeysMouseAction(_KeysActionBase, closed=True):
     type: Literal['mouse']
 
 

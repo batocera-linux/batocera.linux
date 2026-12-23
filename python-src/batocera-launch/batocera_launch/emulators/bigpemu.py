@@ -21,7 +21,8 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any, NotRequired, TypedDict, cast
+from typing import TYPE_CHECKING, Any, NotRequired, cast
+from typing_extensions import TypedDict
 
 from batocera_common.dataclasses import cached_dataclass, cached_property
 from batocera_launch import Command, Emulator, HotkeysContext
@@ -32,21 +33,21 @@ if TYPE_CHECKING:
     from ..devices.input import Input
 
 
-class _ButtonSequence(TypedDict):
+class _ButtonSequence(TypedDict, closed=True):
     button: str
     keyboard: NotRequired[str]
 
 
-class _ButtonComboSequence(TypedDict):
+class _ButtonComboSequence(TypedDict, closed=True):
     buttons: tuple[str, str]
     keyboard: NotRequired[str]
 
 
-class _KeyboardSequence(TypedDict):
+class _KeyboardSequence(TypedDict, closed=True):
     keyboard: str
 
 
-class _BlankSequence(TypedDict):
+class _BlankSequence(TypedDict, closed=True):
     blank: None
 
 
@@ -276,47 +277,49 @@ class BigPEmu(Emulator):
 
         # Ensure the necessary structure in the config
         config['BigPEmuConfig'] = cast('dict[str, Any]', {})
-        config['BigPEmuConfig']['Video'] = {}
+
+        video_section: dict[str, object] = {}
+        config['BigPEmuConfig']['Video'] = video_section
 
         # Adjust basic settings
-        config['BigPEmuConfig']['Video']['DisplayMode'] = 2
-        config['BigPEmuConfig']['Video']['ScreenScaling'] = 5
-        config['BigPEmuConfig']['Video']['DisplayWidth'] = self.resolution.width
-        config['BigPEmuConfig']['Video']['DisplayHeight'] = self.resolution.height
-        config['BigPEmuConfig']['Video']['DisplayFrequency'] = round(float(await get_refresh_rate()))
+        video_section['DisplayMode'] = 2
+        video_section['ScreenScaling'] = 5
+        video_section['DisplayWidth'] = self.resolution.width
+        video_section['DisplayHeight'] = self.resolution.height
+        video_section['DisplayFrequency'] = round(float(await get_refresh_rate()))
 
         # User selections
-        config['BigPEmuConfig']['Video']['VSync'] = self.config.get('bigpemu_vsync', 1)
-        config['BigPEmuConfig']['Video']['ScreenAspect'] = self.config.get_int('bigpemu_ratio', 2)
-        config['BigPEmuConfig']['Video']['LockAspect'] = 1
+        video_section['VSync'] = self.config.get('bigpemu_vsync', 1)
+        video_section['ScreenAspect'] = self.config.get_int('bigpemu_ratio', 2)
+        video_section['LockAspect'] = 1
 
         # Controller config
-        config['BigPEmuConfig']['Input'] = {}
+        input_section: dict[str, object] = {}
+        config['BigPEmuConfig']['Input'] = input_section
 
         # initial settings
-        config['BigPEmuConfig']['Input']['DeviceCount'] = len(self.controllers)
-        config['BigPEmuConfig']['Input']['AnalDeadMice'] = 0.25
-        config['BigPEmuConfig']['Input']['AnalToDigi'] = 0.25
-        config['BigPEmuConfig']['Input']['AnalExpo'] = 0.0
-        config['BigPEmuConfig']['Input']['ConflictingPad'] = 0
-        config['BigPEmuConfig']['Input']['XboxAnus'] = 0
-        config['BigPEmuConfig']['Input']['OLAnchor'] = 3
-        config['BigPEmuConfig']['Input']['OLScale'] = 0.75
-        config['BigPEmuConfig']['Input']['MouseInput'] = 0
-        config['BigPEmuConfig']['Input']['MouseSens'] = 1.0
-        config['BigPEmuConfig']['Input']['MouseThresh'] = 0.5
+        input_section['DeviceCount'] = len(self.controllers)
+        input_section['AnalDeadMice'] = 0.25
+        input_section['AnalToDigi'] = 0.25
+        input_section['AnalExpo'] = 0.0
+        input_section['ConflictingPad'] = 0
+        input_section['XboxAnus'] = 0
+        input_section['OLAnchor'] = 3
+        input_section['OLScale'] = 0.75
+        input_section['MouseInput'] = 0
+        input_section['MouseSens'] = 1.0
+        input_section['MouseThresh'] = 0.5
 
         # per controller settings (standard controller only currently)
         for pad in self.controllers[:8]:
             device_section: dict[str, Any] = {}
-            config['BigPEmuConfig']['Input'][f'Device{pad.player_number - 1}'] = device_section
+            input_section[f'Device{pad.player_number - 1}'] = device_section
 
             device_section['DeviceType'] = 0  # standard controller
             device_section['InvertAnally'] = 0
             device_section['RotaryScale'] = 0.5
             device_section['HeadTrackerScale'] = 8.0
             device_section['HeadTrackerSpring'] = 0
-            device_section['Bindings'] = []
 
             bindings: _Bindings = []
             device_section['Bindings'] = bindings
@@ -417,16 +420,17 @@ class BigPEmu(Emulator):
         config['BigPEmuConfig']['ScriptsEnabled'] = list(set(config['BigPEmuConfig']['ScriptsEnabled']))
 
         # ScriptSettings
-        config['BigPEmuConfig']['ScriptSettings'] = {}
+        script_settings_section: dict[str, object] = {}
+        config['BigPEmuConfig']['ScriptSettings'] = script_settings_section
 
-        config['BigPEmuConfig']['ScriptSettings']['DOOM-Music'] = self.config.get('bigpemu_doom', 0)
+        script_settings_section['DOOM-Music'] = self.config.get('bigpemu_doom', 0)
 
         # Screen filter
-        config['BigPEmuConfig']['Video']['ScreenFilter'] = self.config.get('bigpemu_screenfilter', 0)
+        video_section['ScreenFilter'] = self.config.get('bigpemu_screenfilter', 0)
 
         # Close off input
-        config['BigPEmuConfig']['Input']['InputVer'] = 2
-        config['BigPEmuConfig']['Input']['InputPluginVer'] = 666
+        input_section['InputVer'] = 2
+        input_section['InputPluginVer'] = 666
 
         config['BigPEmuConfig'].update(preserved)
 

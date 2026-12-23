@@ -43,9 +43,9 @@ class Snes9x(SquashFSMixin, Snes9xControllersMixin, RACore):
             'p2': 0,
             'p3': 1,
             'gameDependant': [
-                {'key': 'type', 'value': 'justifier', 'mapkey': 'device', 'mapvalue': '516'},
-                {'key': 'type', 'value': 'justifier', 'mapkey': 'device_p3', 'mapvalue': '772'},
-                {'key': 'type', 'value': 'macsrifle', 'mapkey': 'device', 'mapvalue': '1028'},
+                {'key': 'type', 'value': 'justifier', 'mapkey': 'device', 'mapvalue': 516},
+                {'key': 'type', 'value': 'justifier', 'mapkey': 'device_p3', 'mapvalue': 772},
+                {'key': 'type', 'value': 'macsrifle', 'mapkey': 'device', 'mapvalue': 1028},
                 {
                     'key': 'reversedbuttons',
                     'value': 'true',

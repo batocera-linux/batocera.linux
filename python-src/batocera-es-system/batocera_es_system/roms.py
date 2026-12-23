@@ -38,7 +38,7 @@ def _format_extensions(extensions: Iterable[str], /) -> str:
 
 def _get_extensions_strings(prefix: str, built_system: BuiltSystem, /) -> Iterator[str]:
     if built_system.metadata is None:
-        yield f'{prefix}: {_format_extensions(built_system.system.get("extensions", []))}'
+        yield f'{prefix}: {_format_extensions(built_system.system.get("file_extensions", []))}'
         return
 
     yield f'{prefix}:'

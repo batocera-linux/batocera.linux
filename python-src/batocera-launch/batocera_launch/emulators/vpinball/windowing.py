@@ -163,7 +163,7 @@ def configure_backglass(
 # necessary trick because people can plug their 1080p laptop on a 4k TV
 # (and because VPinballX.ini uses absolute pixel coordinates)
 def convert_to_pixel(total_size: int, percentage: float) -> str:
-    return str(int(int(total_size) * float(percentage) * 1e-2))
+    return str(int(total_size * float(percentage) * 1e-2))
 
 
 # Calculates the relative height, depending on the screen ratio

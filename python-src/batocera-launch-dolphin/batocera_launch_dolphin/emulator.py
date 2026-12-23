@@ -31,7 +31,7 @@ from batocera_common.paths import CACHE, CONFIGS, SAVES
 from batocera_common.vulkan import get_vulkan_info
 from batocera_launch import Command, Emulator, HotkeysContext
 
-from . import controllers, sysconf
+from .controllers import generate_controller_config
 from .paths import (
     DOLPHIN_BIOS,
     DOLPHIN_CONFIG,
@@ -41,6 +41,7 @@ from .paths import (
     DOLPHIN_SAVES,
     DOLPHIN_SYSCONF,
 )
+from .sysconf import get_ratio_from_config as _sysconf_get_ratio_from_config, update as _sysconf_update
 
 _logger = logging.getLogger(__name__)
 
@@ -82,7 +83,7 @@ class Dolphin(Emulator):
         aspect_ratio = gfx.get('Settings', 'AspectRatio', fallback='0')
 
         try:
-            wii_tv_mode = sysconf.get_ratio_from_config(self.config, self.resolution)
+            wii_tv_mode = _sysconf_get_ratio_from_config(self.config, self.resolution)
         except Exception:
             wii_tv_mode = self.config.get_bool('widescreen_hack', return_values=(1, 0))
 
@@ -101,7 +102,7 @@ class Dolphin(Emulator):
         (DOLPHIN_SAVES / 'StateSaves').mkdir(parents=True, exist_ok=True)
         (DOLPHIN_SAVES / 'GameSettings').mkdir(parents=True, exist_ok=True)
 
-        controllers.generate_controller_config(self, self.controllers, self.metadata, self.wheels, self.rom, self.guns)
+        generate_controller_config(self, self.controllers, self.metadata, self.wheels, self.rom, self.guns)
 
         ## [ Qt.ini ] ##
         qt_ini = CaseSensitiveConfigParser(interpolation=None)
@@ -390,7 +391,7 @@ class Dolphin(Emulator):
 
         # Update SYSCONF
         try:
-            sysconf.update(self.config, DOLPHIN_SYSCONF, self.resolution)
+            _sysconf_update(self.config, DOLPHIN_SYSCONF, self.resolution)
         except Exception:
             _logger.debug("couldn't update SYSCONF", exc_info=True)  # don't fail in case of SYSCONF update
 

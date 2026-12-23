@@ -120,7 +120,7 @@ def _load_initial_context(debug: bool) -> HotkeysContext:
     return get_hotkeys_context(context, include_common, debug=debug)
 
 
-def _get_mapping_associations(mapping: Mapping[int, str], caps: evdev._AbsInfoCapabilities) -> dict[int, str]:
+def _get_mapping_associations(mapping: Mapping[int, str], caps: evdev._AbsInfoCapabilities) -> dict[int, str]:  # pyrefly: ignore[protected-access]
     capskeys = set(caps[ecodes.EV_KEY])
     return {key: value for key, value in mapping.items() if key in capskeys}
 
