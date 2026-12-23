@@ -16,9 +16,11 @@ the LDO and -V on the NCP.
 Ported from the downstream qpnp-lcdb-regulator driver.
 
 ---
+diff --git a/drivers/regulator/Kconfig b/drivers/regulator/Kconfig
+index 83a76b7..6c65755 100644
 --- a/drivers/regulator/Kconfig
 +++ b/drivers/regulator/Kconfig
-@@ -1889,4 +1889,15 @@
+@@ -1916,4 +1916,15 @@ config REGULATOR_QCOM_LABIBB
  	  boost regulator and IBB can be used as a negative boost regulator
  	  for LCD display panel.
  
@@ -34,16 +36,21 @@ Ported from the downstream qpnp-lcdb-regulator driver.
 +	  come from the PMIC rather than a discrete supply.
 +
  endif
+diff --git a/drivers/regulator/Makefile b/drivers/regulator/Makefile
+index 6aabcc5..6259276 100644
 --- a/drivers/regulator/Makefile
 +++ b/drivers/regulator/Makefile
-@@ -121,6 +121,7 @@
- obj-$(CONFIG_REGULATOR_MT6397)	+= mt6397-regulator.o
+@@ -123,6 +123,7 @@ obj-$(CONFIG_REGULATOR_MT6397)	+= mt6397-regulator.o
  obj-$(CONFIG_REGULATOR_MTK_DVFSRC) += mtk-dvfsrc-regulator.o
+ obj-$(CONFIG_REGULATOR_NEX10000UB) += nex10000ub-regulator.o
  obj-$(CONFIG_REGULATOR_QCOM_LABIBB) += qcom-labibb-regulator.o
 +obj-$(CONFIG_REGULATOR_QCOM_LCDB) += qcom-pm8150l-lcdb-regulator.o
  obj-$(CONFIG_REGULATOR_QCOM_PM8008) += qcom-pm8008-regulator.o
  obj-$(CONFIG_REGULATOR_QCOM_REFGEN) += qcom-refgen-regulator.o
  obj-$(CONFIG_REGULATOR_QCOM_RPM) += qcom_rpm-regulator.o
+diff --git a/drivers/regulator/qcom-pm8150l-lcdb-regulator.c b/drivers/regulator/qcom-pm8150l-lcdb-regulator.c
+new file mode 100644
+index 0000000..ebfa104
 --- /dev/null
 +++ b/drivers/regulator/qcom-pm8150l-lcdb-regulator.c
 @@ -0,0 +1,213 @@
