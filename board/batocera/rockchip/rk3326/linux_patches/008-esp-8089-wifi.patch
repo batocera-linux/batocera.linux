@@ -4,42 +4,6 @@ Date: Sat, 1 Oct 2022 12:43:53 +0000
 Subject: [PATCH] add esp8089 kernel driver
 
 ---
- drivers/net/wireless/Kconfig                  |    1 +
- drivers/net/wireless/Makefile                 |    1 +
- drivers/net/wireless/esp8089/.gitignore       |    7 +
- drivers/net/wireless/esp8089/Kconfig          |   13 +
- drivers/net/wireless/esp8089/LICENSE          |  340 +++
- drivers/net/wireless/esp8089/Makefile         |    7 +
- drivers/net/wireless/esp8089/Makefile.old     |   99 +
- drivers/net/wireless/esp8089/README.md        |   31 +
- drivers/net/wireless/esp8089/esp_ctrl.c       |  801 ++++++
- drivers/net/wireless/esp8089/esp_ctrl.h       |   58 +
- drivers/net/wireless/esp8089/esp_debug.c      |  297 ++
- drivers/net/wireless/esp8089/esp_debug.h      |  101 +
- drivers/net/wireless/esp8089/esp_ext.c        |  542 ++++
- drivers/net/wireless/esp8089/esp_ext.h        |  100 +
- drivers/net/wireless/esp8089/esp_file.c       |  258 ++
- drivers/net/wireless/esp8089/esp_file.h       |   43 +
- drivers/net/wireless/esp8089/esp_init_data.h  |    7 +
- drivers/net/wireless/esp8089/esp_io.c         |  639 +++++
- drivers/net/wireless/esp8089/esp_mac80211.c   | 1727 ++++++++++++
- drivers/net/wireless/esp8089/esp_mac80211.h   |   38 +
- drivers/net/wireless/esp8089/esp_main.c       |  263 ++
- drivers/net/wireless/esp8089/esp_path.h       |    6 +
- drivers/net/wireless/esp8089/esp_pub.h        |  222 ++
- drivers/net/wireless/esp8089/esp_sif.h        |  207 ++
- drivers/net/wireless/esp8089/esp_sip.c        | 2418 +++++++++++++++++
- drivers/net/wireless/esp8089/esp_sip.h        |  171 ++
- drivers/net/wireless/esp8089/esp_utils.c      |  262 ++
- drivers/net/wireless/esp8089/esp_utils.h      |   41 +
- drivers/net/wireless/esp8089/esp_version.h    |    1 +
- drivers/net/wireless/esp8089/esp_wl.h         |   63 +
- drivers/net/wireless/esp8089/esp_wmac.h       |   92 +
- .../wireless/esp8089/firmware/LICENSE-2.0.txt |  203 ++
- drivers/net/wireless/esp8089/sdio_sif_esp.c   |  811 ++++++
- drivers/net/wireless/esp8089/sip2_common.h    |  475 ++++
- .../net/wireless/esp8089/slc_host_register.h  |  271 ++
- 35 files changed, 10616 insertions(+)
  create mode 100644 drivers/net/wireless/esp8089/.gitignore
  create mode 100644 drivers/net/wireless/esp8089/Kconfig
  create mode 100644 drivers/net/wireless/esp8089/LICENSE
@@ -73,34 +37,29 @@ Subject: [PATCH] add esp8089 kernel driver
  create mode 100644 drivers/net/wireless/esp8089/sdio_sif_esp.c
  create mode 100644 drivers/net/wireless/esp8089/sip2_common.h
  create mode 100644 drivers/net/wireless/esp8089/slc_host_register.h
-
 diff --git a/drivers/net/wireless/Kconfig b/drivers/net/wireless/Kconfig
-index cb1c15012dd0..de5e37846397 100644
 --- a/drivers/net/wireless/Kconfig
 +++ b/drivers/net/wireless/Kconfig
-@@ -37,6 +37,7 @@ source "drivers/net/wireless/st/Kconfig"
+@@ -38,6 +38,7 @@ source "drivers/net/wireless/st/Kconfig"
  source "drivers/net/wireless/ti/Kconfig"
  source "drivers/net/wireless/zydas/Kconfig"
  source "drivers/net/wireless/quantenna/Kconfig"
 +source "drivers/net/wireless/esp8089/Kconfig"
  
- config PCMCIA_RAYCS
- 	tristate "Aviator/Raytheon 2.4GHz wireless support"
+ source "drivers/net/wireless/virtual/Kconfig"
+ 
 diff --git a/drivers/net/wireless/Makefile b/drivers/net/wireless/Makefile
-index a61cf6c90343..92ffd2cef51c 100644
 --- a/drivers/net/wireless/Makefile
 +++ b/drivers/net/wireless/Makefile
-@@ -22,6 +22,7 @@ obj-$(CONFIG_WLAN_VENDOR_SILABS) += silabs/
+@@ -23,5 +23,6 @@ obj-$(CONFIG_WLAN_VENDOR_SILABS) += silabs/
  obj-$(CONFIG_WLAN_VENDOR_ST) += st/
  obj-$(CONFIG_WLAN_VENDOR_TI) += ti/
  obj-$(CONFIG_WLAN_VENDOR_ZYDAS) += zydas/
 +obj-$(CONFIG_ESP8089) += esp8089/
  
- # 16-bit wireless PCMCIA client drivers
- obj-$(CONFIG_PCMCIA_RAYCS)	+= ray_cs.o
+ obj-$(CONFIG_WLAN) += virtual/
 diff --git a/drivers/net/wireless/esp8089/.gitignore b/drivers/net/wireless/esp8089/.gitignore
 new file mode 100644
-index 000000000000..eae6529085d0
 --- /dev/null
 +++ b/drivers/net/wireless/esp8089/.gitignore
 @@ -0,0 +1,7 @@
@@ -113,7 +72,6 @@ index 000000000000..eae6529085d0
 +*.mod.c
 diff --git a/drivers/net/wireless/esp8089/Kconfig b/drivers/net/wireless/esp8089/Kconfig
 new file mode 100644
-index 000000000000..8db1fc54712d
 --- /dev/null
 +++ b/drivers/net/wireless/esp8089/Kconfig
 @@ -0,0 +1,13 @@
@@ -132,7 +90,6 @@ index 000000000000..8db1fc54712d
 +	  DebugFS support for ESP8089
 diff --git a/drivers/net/wireless/esp8089/LICENSE b/drivers/net/wireless/esp8089/LICENSE
 new file mode 100644
-index 000000000000..d6a93266f748
 --- /dev/null
 +++ b/drivers/net/wireless/esp8089/LICENSE
 @@ -0,0 +1,340 @@
@@ -478,7 +435,6 @@ index 000000000000..d6a93266f748
 +
 diff --git a/drivers/net/wireless/esp8089/Makefile b/drivers/net/wireless/esp8089/Makefile
 new file mode 100644
-index 000000000000..36decfd20ecd
 --- /dev/null
 +++ b/drivers/net/wireless/esp8089/Makefile
 @@ -0,0 +1,7 @@
@@ -491,7 +447,6 @@ index 000000000000..36decfd20ecd
 +obj-$(CONFIG_ESP8089) := esp8089.o
 diff --git a/drivers/net/wireless/esp8089/Makefile.old b/drivers/net/wireless/esp8089/Makefile.old
 new file mode 100644
-index 000000000000..b7b1a47b159c
 --- /dev/null
 +++ b/drivers/net/wireless/esp8089/Makefile.old
 @@ -0,0 +1,99 @@
@@ -596,7 +551,6 @@ index 000000000000..b7b1a47b159c
 +.PHONY: all modules clean install config_check
 diff --git a/drivers/net/wireless/esp8089/README.md b/drivers/net/wireless/esp8089/README.md
 new file mode 100644
-index 000000000000..56b40db272f3
 --- /dev/null
 +++ b/drivers/net/wireless/esp8089/README.md
 @@ -0,0 +1,31 @@
@@ -633,7 +587,6 @@ index 000000000000..56b40db272f3
 +To load the module.
 diff --git a/drivers/net/wireless/esp8089/esp_ctrl.c b/drivers/net/wireless/esp8089/esp_ctrl.c
 new file mode 100644
-index 000000000000..a19d2437dd82
 --- /dev/null
 +++ b/drivers/net/wireless/esp8089/esp_ctrl.c
 @@ -0,0 +1,801 @@
@@ -1440,7 +1393,6 @@ index 000000000000..a19d2437dd82
 +}
 diff --git a/drivers/net/wireless/esp8089/esp_ctrl.h b/drivers/net/wireless/esp8089/esp_ctrl.h
 new file mode 100644
-index 000000000000..29c18caa9ede
 --- /dev/null
 +++ b/drivers/net/wireless/esp8089/esp_ctrl.h
 @@ -0,0 +1,58 @@
@@ -1504,7 +1456,6 @@ index 000000000000..29c18caa9ede
 +#endif				/* _ESP_CTRL_H_ */
 diff --git a/drivers/net/wireless/esp8089/esp_debug.c b/drivers/net/wireless/esp8089/esp_debug.c
 new file mode 100644
-index 000000000000..5ce8fd2ebd6b
 --- /dev/null
 +++ b/drivers/net/wireless/esp8089/esp_debug.c
 @@ -0,0 +1,297 @@
@@ -1807,7 +1758,6 @@ index 000000000000..5ce8fd2ebd6b
 +#endif				/* HOST_RC */
 diff --git a/drivers/net/wireless/esp8089/esp_debug.h b/drivers/net/wireless/esp8089/esp_debug.h
 new file mode 100644
-index 000000000000..bab695d34bfb
 --- /dev/null
 +++ b/drivers/net/wireless/esp8089/esp_debug.h
 @@ -0,0 +1,101 @@
@@ -1914,7 +1864,6 @@ index 000000000000..bab695d34bfb
 +#endif				/* _DEBUG_H_ */
 diff --git a/drivers/net/wireless/esp8089/esp_ext.c b/drivers/net/wireless/esp8089/esp_ext.c
 new file mode 100644
-index 000000000000..541f27a6853f
 --- /dev/null
 +++ b/drivers/net/wireless/esp8089/esp_ext.c
 @@ -0,0 +1,542 @@
@@ -2462,7 +2411,6 @@ index 000000000000..541f27a6853f
 +#endif				/* USE_EXT_GPIO */
 diff --git a/drivers/net/wireless/esp8089/esp_ext.h b/drivers/net/wireless/esp8089/esp_ext.h
 new file mode 100644
-index 000000000000..0eeba4d22111
 --- /dev/null
 +++ b/drivers/net/wireless/esp8089/esp_ext.h
 @@ -0,0 +1,100 @@
@@ -2568,7 +2516,6 @@ index 000000000000..0eeba4d22111
 +#endif				/* USE_EXT_GPIO */
 diff --git a/drivers/net/wireless/esp8089/esp_file.c b/drivers/net/wireless/esp8089/esp_file.c
 new file mode 100644
-index 000000000000..ea702f010eec
 --- /dev/null
 +++ b/drivers/net/wireless/esp8089/esp_file.c
 @@ -0,0 +1,258 @@
@@ -2832,7 +2779,6 @@ index 000000000000..ea702f010eec
 +}
 diff --git a/drivers/net/wireless/esp8089/esp_file.h b/drivers/net/wireless/esp8089/esp_file.h
 new file mode 100644
-index 000000000000..5ba39c626baa
 --- /dev/null
 +++ b/drivers/net/wireless/esp8089/esp_file.h
 @@ -0,0 +1,43 @@
@@ -2881,7 +2827,6 @@ index 000000000000..5ba39c626baa
 +#endif				/* _ESP_FILE_H_ */
 diff --git a/drivers/net/wireless/esp8089/esp_init_data.h b/drivers/net/wireless/esp8089/esp_init_data.h
 new file mode 100644
-index 000000000000..16f451affd1e
 --- /dev/null
 +++ b/drivers/net/wireless/esp8089/esp_init_data.h
 @@ -0,0 +1,7 @@
@@ -2894,7 +2839,6 @@ index 000000000000..16f451affd1e
 +0 };
 diff --git a/drivers/net/wireless/esp8089/esp_io.c b/drivers/net/wireless/esp8089/esp_io.c
 new file mode 100644
-index 000000000000..6c5c01aad4e5
 --- /dev/null
 +++ b/drivers/net/wireless/esp8089/esp_io.c
 @@ -0,0 +1,639 @@
@@ -3539,7 +3483,6 @@ index 000000000000..6c5c01aad4e5
 +}
 diff --git a/drivers/net/wireless/esp8089/esp_mac80211.c b/drivers/net/wireless/esp8089/esp_mac80211.c
 new file mode 100644
-index 000000000000..14186365fdd4
 --- /dev/null
 +++ b/drivers/net/wireless/esp8089/esp_mac80211.c
 @@ -0,0 +1,1731 @@
@@ -5276,7 +5219,6 @@ index 000000000000..14186365fdd4
 +}
 diff --git a/drivers/net/wireless/esp8089/esp_mac80211.h b/drivers/net/wireless/esp8089/esp_mac80211.h
 new file mode 100644
-index 000000000000..699b27dcadd1
 --- /dev/null
 +++ b/drivers/net/wireless/esp8089/esp_mac80211.h
 @@ -0,0 +1,38 @@
@@ -5320,7 +5262,6 @@ index 000000000000..699b27dcadd1
 +#endif				/* _ESP_MAC80211_H_ */
 diff --git a/drivers/net/wireless/esp8089/esp_main.c b/drivers/net/wireless/esp8089/esp_main.c
 new file mode 100644
-index 000000000000..404e0d7a6f54
 --- /dev/null
 +++ b/drivers/net/wireless/esp8089/esp_main.c
 @@ -0,0 +1,263 @@
@@ -5589,7 +5530,6 @@ index 000000000000..404e0d7a6f54
 +#endif				/* !FPGA_DEBUG */
 diff --git a/drivers/net/wireless/esp8089/esp_path.h b/drivers/net/wireless/esp8089/esp_path.h
 new file mode 100644
-index 000000000000..1ceb14bc3b15
 --- /dev/null
 +++ b/drivers/net/wireless/esp8089/esp_path.h
 @@ -0,0 +1,6 @@
@@ -5601,7 +5541,6 @@ index 000000000000..1ceb14bc3b15
 +#endif				/* _ESP_PATH_H_ */
 diff --git a/drivers/net/wireless/esp8089/esp_pub.h b/drivers/net/wireless/esp8089/esp_pub.h
 new file mode 100644
-index 000000000000..0d3ad3655cf4
 --- /dev/null
 +++ b/drivers/net/wireless/esp8089/esp_pub.h
 @@ -0,0 +1,222 @@
@@ -5829,7 +5768,6 @@ index 000000000000..0d3ad3655cf4
 +#endif				/* _ESP_PUB_H_ */
 diff --git a/drivers/net/wireless/esp8089/esp_sif.h b/drivers/net/wireless/esp8089/esp_sif.h
 new file mode 100644
-index 000000000000..2d49f2bc8035
 --- /dev/null
 +++ b/drivers/net/wireless/esp8089/esp_sif.h
 @@ -0,0 +1,207 @@
@@ -6042,7 +5980,6 @@ index 000000000000..2d49f2bc8035
 +#endif				/* _ESP_SIF_H_ */
 diff --git a/drivers/net/wireless/esp8089/esp_sip.c b/drivers/net/wireless/esp8089/esp_sip.c
 new file mode 100644
-index 000000000000..6602a1e22ab1
 --- /dev/null
 +++ b/drivers/net/wireless/esp8089/esp_sip.c
 @@ -0,0 +1,2420 @@
@@ -8468,7 +8405,6 @@ index 000000000000..6602a1e22ab1
 +#endif				/* FPGA_TXDATA */
 diff --git a/drivers/net/wireless/esp8089/esp_sip.h b/drivers/net/wireless/esp8089/esp_sip.h
 new file mode 100644
-index 000000000000..95cc42989b2c
 --- /dev/null
 +++ b/drivers/net/wireless/esp8089/esp_sip.h
 @@ -0,0 +1,171 @@
@@ -8645,7 +8581,6 @@ index 000000000000..95cc42989b2c
 +#endif
 diff --git a/drivers/net/wireless/esp8089/esp_utils.c b/drivers/net/wireless/esp8089/esp_utils.c
 new file mode 100644
-index 000000000000..8b188de79b2c
 --- /dev/null
 +++ b/drivers/net/wireless/esp8089/esp_utils.c
 @@ -0,0 +1,262 @@
@@ -8913,7 +8848,6 @@ index 000000000000..8b188de79b2c
 +}
 diff --git a/drivers/net/wireless/esp8089/esp_utils.h b/drivers/net/wireless/esp8089/esp_utils.h
 new file mode 100644
-index 000000000000..ed16d9ca0a65
 --- /dev/null
 +++ b/drivers/net/wireless/esp8089/esp_utils.h
 @@ -0,0 +1,41 @@
@@ -8960,14 +8894,12 @@ index 000000000000..ed16d9ca0a65
 +#endif
 diff --git a/drivers/net/wireless/esp8089/esp_version.h b/drivers/net/wireless/esp8089/esp_version.h
 new file mode 100644
-index 000000000000..481d98841fc2
 --- /dev/null
 +++ b/drivers/net/wireless/esp8089/esp_version.h
 @@ -0,0 +1 @@
 +#define DRIVER_VER 0xbdf5087c3debll
 diff --git a/drivers/net/wireless/esp8089/esp_wl.h b/drivers/net/wireless/esp8089/esp_wl.h
 new file mode 100644
-index 000000000000..e3e62a83d505
 --- /dev/null
 +++ b/drivers/net/wireless/esp8089/esp_wl.h
 @@ -0,0 +1,63 @@
@@ -9036,7 +8968,6 @@ index 000000000000..e3e62a83d505
 +#endif				/* _ESP_WL_H_ */
 diff --git a/drivers/net/wireless/esp8089/esp_wmac.h b/drivers/net/wireless/esp8089/esp_wmac.h
 new file mode 100644
-index 000000000000..72d13cbfc0e5
 --- /dev/null
 +++ b/drivers/net/wireless/esp8089/esp_wmac.h
 @@ -0,0 +1,92 @@
@@ -9134,7 +9065,6 @@ index 000000000000..72d13cbfc0e5
 +#endif				/* _ESP_WMAC_H_ */
 diff --git a/drivers/net/wireless/esp8089/firmware/LICENSE-2.0.txt b/drivers/net/wireless/esp8089/firmware/LICENSE-2.0.txt
 new file mode 100644
-index 000000000000..0dd35c82a001
 --- /dev/null
 +++ b/drivers/net/wireless/esp8089/firmware/LICENSE-2.0.txt
 @@ -0,0 +1,203 @@
@@ -9343,7 +9273,6 @@ index 000000000000..0dd35c82a001
 +   limitations under the License.
 diff --git a/drivers/net/wireless/esp8089/sdio_sif_esp.c b/drivers/net/wireless/esp8089/sdio_sif_esp.c
 new file mode 100644
-index 000000000000..2bd2c63f5388
 --- /dev/null
 +++ b/drivers/net/wireless/esp8089/sdio_sif_esp.c
 @@ -0,0 +1,824 @@
@@ -10173,7 +10102,6 @@ index 000000000000..2bd2c63f5388
 +module_exit(esp_sdio_exit);
 diff --git a/drivers/net/wireless/esp8089/sip2_common.h b/drivers/net/wireless/esp8089/sip2_common.h
 new file mode 100644
-index 000000000000..d46e87589b0b
 --- /dev/null
 +++ b/drivers/net/wireless/esp8089/sip2_common.h
 @@ -0,0 +1,475 @@
@@ -10654,7 +10582,6 @@ index 000000000000..d46e87589b0b
 +#endif				/* _SIP_COMMON_H_ */
 diff --git a/drivers/net/wireless/esp8089/slc_host_register.h b/drivers/net/wireless/esp8089/slc_host_register.h
 new file mode 100644
-index 000000000000..2cdb2c856d15
 --- /dev/null
 +++ b/drivers/net/wireless/esp8089/slc_host_register.h
 @@ -0,0 +1,271 @@
@@ -10929,5 +10856,3 @@ index 000000000000..2cdb2c856d15
 +
 +
 +#endif				// SLC_HOST_REGISTER_H_INCLUDED
--- 
-2.34.1

@@ -354,6 +354,7 @@
 - Qualcomm SM8550 device kernel updated to 7.4
 - Qualcomm SM8650 device kernel updated to 7.3.7
 - Qualcomm SM8750 device kernel updated to 7.4
+- Rockchip RK3326 device kernel updated to 7.4
 - Rockchip RK3562 device kernel updated to 7.4
 - Rockchip RK3568 device kernel updated to 7.4
 - Rockchip RK3588 device kernel updated to 7.4

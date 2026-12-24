@@ -1,8 +1,1313 @@
+diff --git a/arch/arm64/boot/dts/rockchip/rk3326-anbernic-rg351m.dts b/arch/arm64/boot/dts/rockchip/rk3326-anbernic-rg351m.dts
+--- a/arch/arm64/boot/dts/rockchip/rk3326-anbernic-rg351m.dts
++++ b/arch/arm64/boot/dts/rockchip/rk3326-anbernic-rg351m.dts
+@@ -6,16 +6,81 @@
+  */
+ 
+ /dts-v1/;
+-#include "rk3326-anbernic-rg351m.dtsi"
++#include "rk3326-odroid-go.dtsi"
+ 
+ / {
+ 	model = "Anbernic RG351M";
+ 	compatible = "anbernic,rg351m", "rockchip,rk3326";
++
++        battery: battery {
++               compatible = "simple-battery";
++               charge-full-design-microamp-hours = <3500000>;
++               charge-term-current-microamp = <350000>;
++               constant-charge-current-max-microamp = <2000000>;
++               constant-charge-voltage-max-microvolt = <4200000>;
++               factory-internal-resistance-micro-ohms = <180000>;
++               voltage-max-design-microvolt = <4100000>;
++               voltage-min-design-microvolt = <3500000>;
++
++               ocv-capacity-celsius = <20>;
++               ocv-capacity-table-0 =  <4046950 100>, <4001920 95>, <3967900 90>, <3919950 85>,
++                                       <3888450 80>, <3861850 75>, <3831540 70>, <3799130 65>,
++                                       <3768190 60>, <3745650 55>, <3726610 50>, <3711630 45>,
++                                       <3696720 40>, <3685660 35>, <3674950 30>, <3663050 25>,
++                                       <3649470 20>, <3635260 15>, <3616920 10>, <3592440 5>,
++                                       <3574170 0>;
++       };
++
++	vibrator {
++		compatible = "pwm-vibrator";
++		pwms = <&pwm0 0 1000000 0>;
++		pwm-names = "enable";
++	};
+ };
+ 
++/delete-node/ &vcc_host; /* conflicts with pwm vibration motor */
++
++#include "rk3326-panel-elida-kd35t133.dtsi"
+ &internal_display {
+-	compatible = "elida,kd35t133";
+ 	iovcc-supply = <&vcc_lcd>;
+-	rotation = <270>;
+ 	vdd-supply = <&vcc_lcd>;
++	rotation = <270>;
++};
++
++&pwm0 {
++	status = "okay";
++};
++
++&rk817_charger {
++       /* This device does not have a current sense resistor */
++       //rockchip,resistor-sense-micro-ohms = <0>;
++       monitored-battery = <&battery>;
++};
++
++/* Per mainline no LED in RG351M */
++/delete-node/ &pwm_led;
++/delete-node/ &pwm3;
++
++&red_led {
++	gpios = <&gpio2 RK_PB5 GPIO_ACTIVE_HIGH>;
++};
++
++&red_led_pin {
++	rockchip,pins = <2 RK_PB5 RK_FUNC_GPIO &pcfg_pull_none>;
++};
++
++&rk817 {
++	regulators {
++		vcc_wifi: LDO_REG9 {
++			regulator-name = "vcc_wifi";
++			regulator-min-microvolt = <3300000>;
++			regulator-max-microvolt = <3300000>;
++			regulator-always-on;
++
++			regulator-state-mem {
++				regulator-off-in-suspend;
++				regulator-suspend-microvolt = <3300000>;
++			};
++		};
++	};
+ };
+diff --git a/arch/arm64/boot/dts/rockchip/rk3326-anbernic-rg351v.dts b/arch/arm64/boot/dts/rockchip/rk3326-anbernic-rg351v.dts
+--- a/arch/arm64/boot/dts/rockchip/rk3326-anbernic-rg351v.dts
++++ b/arch/arm64/boot/dts/rockchip/rk3326-anbernic-rg351v.dts
+@@ -1,32 +1,81 @@
+ // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
++/*
++ * Copyright (c) 2019 Hardkernel Co., Ltd
++ * Copyright (c) 2020 Theobroma Systems Design und Consulting GmbH
++ * Copyright (c) 2022 Maya Matuszczyk <maccraft123mc@gmail.com>
++ */
+ 
+ /dts-v1/;
+-#include "rk3326-anbernic-rg351m.dtsi"
++#include "rk3326-odroid-go.dtsi"
+ 
+ / {
+ 	model = "Anbernic RG351V";
+ 	compatible = "anbernic,rg351v", "rockchip,rk3326";
+ 
+-	gpio_keys_vol: gpio-keys-vol {
+-		compatible = "gpio-keys";
+-		autorepeat;
++       aliases {
++               mmc0 = &sdio;
++               mmc1 = &sdmmc;
++       };
+ 
+-		button-vol-down {
+-			gpios = <&gpio2 RK_PA1 GPIO_ACTIVE_LOW>;
+-			label = "VOLUMEDOWN";
+-			linux,code = <KEY_VOLUMEDOWN>;
+-		};
++        gpio-keys-vol {
++                compatible = "gpio-keys";
++                autorepeat;
++                pinctrl-0 = <&btn_pins_vol>;
++                pinctrl-names = "default";
+ 
+-		button-vol-up {
+-			gpios = <&gpio2 RK_PA0 GPIO_ACTIVE_LOW>;
+-			label = "VOLUMEUP";
+-			linux,code = <KEY_VOLUMEUP>;
+-		};
++                button-vol-down {
++                        gpios = <&gpio2 RK_PA1 GPIO_ACTIVE_LOW>;
++                        label = "VOLUMEDOWN";
++                        linux,code = <KEY_VOLUMEDOWN>;
++                };
++
++                button-volume-up {
++                        gpios = <&gpio2 RK_PA0 GPIO_ACTIVE_LOW>;
++                        label = "VOLUMEUP";
++                        linux,code = <KEY_VOLUMEUP>;
++                };
++        };
++
++        battery: battery {
++               compatible = "simple-battery";
++               charge-full-design-microamp-hours = <3500000>;
++               charge-term-current-microamp = <350000>;
++               constant-charge-current-max-microamp = <2000000>;
++               constant-charge-voltage-max-microvolt = <4200000>;
++               factory-internal-resistance-micro-ohms = <180000>;
++               voltage-max-design-microvolt = <4100000>;
++               voltage-min-design-microvolt = <3500000>;
++
++               ocv-capacity-celsius = <20>;
++               ocv-capacity-table-0 =  <4046950 100>, <4001920 95>, <3967900 90>, <3919950 85>,
++                                       <3888450 80>, <3861850 75>, <3831540 70>, <3799130 65>,
++                                       <3768190 60>, <3745650 55>, <3726610 50>, <3711630 45>,
++                                       <3696720 40>, <3685660 35>, <3674950 30>, <3663050 25>,
++                                       <3649470 20>, <3635260 15>, <3616920 10>, <3592440 5>,
++                                       <3574170 0>;
++       };
++
++	vibrator {
++		compatible = "pwm-vibrator";
++		pwms = <&pwm0 0 1000000 0>;
++		pwm-names = "enable";
+ 	};
+ };
+ 
++/* conflicts with pwm vibration motor */
++/delete-node/ &vcc_host;
++
++&red_led {
++	gpios = <&gpio2 RK_PB5 GPIO_ACTIVE_HIGH>;
++};
++
++&red_led_pin {
++	rockchip,pins = <2 RK_PB5 RK_FUNC_GPIO &pcfg_pull_none>;
++};
++
+ &internal_display {
+ 	compatible = "anbernic,rg351v-panel", "newvision,nv3051d";
++	iovcc-supply = <&vcc_lcd>;
+ 	vdd-supply = <&vcc_lcd>;
+ };
+ 
+@@ -34,6 +83,33 @@ &io_domains {
+ 	vccio1-supply = <&vccio_sd>;
+ };
+ 
++/delete-node/ &pwm_led;
++
++&pwm0 {
++	status = "okay";
++};
++
++/delete-node/ &pwm3;
++
++&rk817_charger {
++       /* This device does not have a current sense resistor */
++       rockchip,resistor-sense-micro-ohms = <0>;
++       monitored-battery = <&battery>;
++};
++
++&sdio {
++	cap-sd-highspeed;
++	card-detect-delay = <200>;
++	cd-gpios = <&gpio3 RK_PB4 GPIO_ACTIVE_LOW>; /*[> CD GPIO <]*/
++	sd-uhs-sdr12;
++	sd-uhs-sdr25;
++	sd-uhs-sdr50;
++	sd-uhs-sdr104;
++	vmmc-supply = <&vcc_sd>;
++	vqmmc-supply = <&vccio_sd>;
++	status = "okay";
++};
++
+ &vcc_sd {
+ 	regulator-max-microvolt = <3000000>;
+ 	regulator-min-microvolt = <1800000>;
+@@ -42,3 +118,56 @@ &vcc_sd {
+ &vccio_sd {
+ 	regulator-max-microvolt = <1800000>;
+ };
++
++&pinctrl {
++        btns {
++                btn_pins_vol: btn-pins-vol {
++                        rockchip,pins = <2 RK_PA0 RK_FUNC_GPIO &pcfg_pull_up>,
++                                        <2 RK_PA1 RK_FUNC_GPIO &pcfg_pull_up>;
++                };
++        };
++};
++
++&rk817 {
++	regulators {
++		vcc_wifi: LDO_REG9 {
++			regulator-name = "vcc_wifi";
++			regulator-min-microvolt = <3300000>;
++			regulator-max-microvolt = <3300000>;
++			regulator-always-on;
++
++			regulator-state-mem {
++				regulator-off-in-suspend;
++				regulator-suspend-microvolt = <3300000>;
++			};
++		};
++	};
++};
++
++/* batocera - headphone detect is active low */
++/delete-node/ &{/rk817-sound};
++
++/ {
++	rk817-sound {
++		compatible = "simple-audio-card";
++		simple-audio-card,name = "rk817_int";
++		simple-audio-card,format = "i2s";
++		simple-audio-card,hp-det-gpios = <&gpio2 RK_PC6 GPIO_ACTIVE_LOW>;
++		simple-audio-card,mclk-fs = <256>;
++		simple-audio-card,widgets =
++			"Microphone", "Mic Jack",
++			"Headphone", "Headphones",
++			"Speaker", "Speaker";
++		simple-audio-card,routing =
++			"MICL", "Mic Jack",
++			"Headphones", "HPOL",
++			"Headphones", "HPOR",
++			"Speaker", "SPKO";
++		simple-audio-card,codec {
++			sound-dai = <&rk817>;
++		};
++		simple-audio-card,cpu {
++			sound-dai = <&i2s1_2ch>;
++		};
++	};
++};
+diff --git a/arch/arm64/boot/dts/rockchip/rk3326-gameforce-chi.dts b/arch/arm64/boot/dts/rockchip/rk3326-gameforce-chi.dts
+--- a/arch/arm64/boot/dts/rockchip/rk3326-gameforce-chi.dts
++++ b/arch/arm64/boot/dts/rockchip/rk3326-gameforce-chi.dts
+@@ -21,7 +21,7 @@ aliases {
+ 	};
+ 
+ 	chosen {
+-		stdout-path = "serial2:115200n8";
++		stdout-path = "serial2:1500000n8";
+ 	};
+ 
+ 	adc_joystick: adc-joystick {
+diff --git a/arch/arm64/boot/dts/rockchip/rk3326-odroid-go.dtsi b/arch/arm64/boot/dts/rockchip/rk3326-odroid-go.dtsi
+--- a/arch/arm64/boot/dts/rockchip/rk3326-odroid-go.dtsi
++++ b/arch/arm64/boot/dts/rockchip/rk3326-odroid-go.dtsi
+@@ -18,100 +18,47 @@ aliases {
+ 	};
+ 
+ 	chosen {
+-		stdout-path = "serial2:115200n8";
++		stdout-path = "serial2:1500000n8";
+ 	};
+ 
+ 	backlight: backlight {
+ 		compatible = "pwm-backlight";
+ 		power-supply = <&vcc_bl>;
+ 		pwms = <&pwm1 0 25000 0>;
+-	};
+-
+-	builtin_gamepad: gpio-keys {
+-		compatible = "gpio-keys";
+-		pinctrl-names = "default";
+-		pinctrl-0 = <&btn_pins>;
+-
+-		button-sw1 {
+-			gpios = <&gpio1 RK_PB4 GPIO_ACTIVE_LOW>;
+-			label = "DPAD-UP";
+-			linux,code = <BTN_DPAD_UP>;
+-		};
+-		button-sw2 {
+-			gpios = <&gpio1 RK_PB5 GPIO_ACTIVE_LOW>;
+-			label = "DPAD-DOWN";
+-			linux,code = <BTN_DPAD_DOWN>;
+-		};
+-		button-sw3 {
+-			gpios = <&gpio1 RK_PB6 GPIO_ACTIVE_LOW>;
+-			label = "DPAD-LEFT";
+-			linux,code = <BTN_DPAD_LEFT>;
+-		};
+-		button-sw4 {
+-			gpios = <&gpio1 RK_PB7 GPIO_ACTIVE_LOW>;
+-			label = "DPAD-RIGHT";
+-			linux,code = <BTN_DPAD_RIGHT>;
+-		};
+-		button-sw5 {
+-			gpios = <&gpio1 RK_PA2 GPIO_ACTIVE_LOW>;
+-			label = "BTN-A";
+-			linux,code = <BTN_EAST>;
+-		};
+-		button-sw6 {
+-			gpios = <&gpio1 RK_PA5 GPIO_ACTIVE_LOW>;
+-			label = "BTN-B";
+-			linux,code = <BTN_SOUTH>;
+-		};
+-		button-sw7 {
+-			gpios = <&gpio1 RK_PA6 GPIO_ACTIVE_LOW>;
+-			label = "BTN-Y";
+-			linux,code = <BTN_WEST>;
+-		};
+-		button-sw8 {
+-			gpios = <&gpio1 RK_PA7 GPIO_ACTIVE_LOW>;
+-			label = "BTN-X";
+-			linux,code = <BTN_NORTH>;
+-		};
+-		btn_f1: button-sw9 {
+-			gpios = <&gpio2 RK_PA0 GPIO_ACTIVE_LOW>;
+-			label = "F1";
+-			linux,code = <BTN_TRIGGER_HAPPY1>;
+-		};
+-		btn_f2: button-sw10 {
+-			gpios = <&gpio2 RK_PA1 GPIO_ACTIVE_LOW>;
+-			label = "F2";
+-			linux,code = <BTN_TRIGGER_HAPPY2>;
+-		};
+-		btn_f3: button-sw11 {
+-			gpios = <&gpio2 RK_PA2 GPIO_ACTIVE_LOW>;
+-			label = "F3";
+-			linux,code = <BTN_TRIGGER_HAPPY3>;
+-		};
+-		btn_f4: button-sw12 {
+-			gpios = <&gpio2 RK_PA3 GPIO_ACTIVE_LOW>;
+-			label = "F4";
+-			linux,code = <BTN_TRIGGER_HAPPY4>;
+-		};
+-		btn_f5: button-sw13 {
+-			gpios = <&gpio2 RK_PA4 GPIO_ACTIVE_LOW>;
+-			label = "F5";
+-			linux,code = <BTN_TRIGGER_HAPPY5>;
+-		};
+-		btn_f6: button-sw14 {
+-			gpios = <&gpio2 RK_PA5 GPIO_ACTIVE_LOW>;
+-			label = "F6";
+-			linux,code = <BTN_TRIGGER_HAPPY6>;
+-		};
+-		button-sw15 {
+-			gpios = <&gpio2 RK_PA6 GPIO_ACTIVE_LOW>;
+-			label = "TOP-LEFT";
+-			linux,code = <BTN_TL>;
+-		};
+-		button-sw16 {
+-			gpios = <&gpio2 RK_PA7 GPIO_ACTIVE_LOW>;
+-			label = "TOP-RIGHT";
+-			linux,code = <BTN_TR>;
+-		};
++		brightness-levels = <
++		  0   1   2   3   4   5   6   7
++		  8   9  10  11  12  13  14  15
++		 16  17  18  19  20  21  22  23
++		 24  25  26  27  28  29  30  31
++		 32  33  34  35  36  37  38  39
++		 40  41  42  43  44  45  46  47
++		 48  49  50  51  52  53  54  55
++		 56  57  58  59  60  61  62  63
++		 64  65  66  67  68  69  70  71
++		 72  73  74  75  76  77  78  79
++		 80  81  82  83  84  85  86  87
++		 88  89  90  91  92  93  94  95
++		 96  97  98  99 100 101 102 103
++		104 105 106 107 108 109 110 111
++		112 113 114 115 116 117 118 119
++		120 121 122 123 124 125 126 127
++		128 129 130 131 132 133 134 135
++		136 137 138 139 140 141 142 143
++		144 145 146 147 148 149 150 151
++		152 153 154 155 156 157 158 159
++		160 161 162 163 164 165 166 167
++		168 169 170 171 172 173 174 175
++		176 177 178 179 180 181 182 183
++		184 185 186 187 188 189 190 191
++		192 193 194 195 196 197 198 199
++		200 201 202 203 204 205 206 207
++		208 209 210 211 212 213 214 215
++		216 217 218 219 220 221 222 223
++		224 225 226 227 228 229 230 231
++		232 233 234 235 236 237 238 239
++		240 241 242 243 244 245 246 247
++		248 249 250 251 252 253 254 255>;
++		default-brightness-level = <128>;
+ 	};
+ 
+ 	/* led-1 is wired directly to output of always-on regulator */
+@@ -238,7 +185,6 @@ internal_display: panel@0 {
+ 		reg = <0>;
+ 		backlight = <&backlight>;
+ 		reset-gpios = <&gpio3 RK_PC0 GPIO_ACTIVE_LOW>;
+-		rotation = <270>;
+ 
+ 		port {
+ 			mipi_in_panel: endpoint {
+@@ -273,6 +219,7 @@ rk817: pmic@20 {
+ 		clocks = <&cru SCLK_I2S1_OUT>;
+ 		pinctrl-names = "default";
+ 		pinctrl-0 = <&pmic_int>, <&i2s1_2ch_mclk>;
++		rockchip,system-power-controller;
+ 		wakeup-source;
+ 		#clock-cells = <1>;
+ 		#sound-dai-cells = <0>;
+diff --git a/arch/arm64/boot/dts/rockchip/rk3326-odroid-go2-v11.dts b/arch/arm64/boot/dts/rockchip/rk3326-odroid-go2-v11.dts
+--- a/arch/arm64/boot/dts/rockchip/rk3326-odroid-go2-v11.dts
++++ b/arch/arm64/boot/dts/rockchip/rk3326-odroid-go2-v11.dts
+@@ -7,6 +7,7 @@
+ 
+ /dts-v1/;
+ #include "rk3326-odroid-go.dtsi"
++#include "retrogame_joypad_s2_f1.dtsi"
+ 
+ / {
+ 	model = "ODROID-GO Advance Black Edition";
+@@ -16,28 +17,23 @@ aliases {
+ 		mmc1 = &sdio;
+ 	};
+ 
+-	analog_sticks: adc-joystick {
+-		compatible = "adc-joystick";
+-		io-channels = <&saradc 1>,
+-			      <&saradc 2>;
+-		poll-interval = <60>;
+-		#address-cells = <1>;
+-		#size-cells = <0>;
+-
+-		axis@0 {
+-			reg = <0>;
+-			abs-flat = <10>;
+-			abs-fuzz = <10>;
+-			abs-range = <172 772>;
+-			linux,code = <ABS_X>;
+-			};
++	gpio_keys: volume-keys {
++		compatible = "gpio-keys";
++		autorepeat;
++		pinctrl-0 = <&btn_pins_vol>;
++		pinctrl-names = "default";
++
++		volume-up-button {
++			label = "VOLUMEUP";
++			linux,code = <KEY_VOLUMEUP>;
++			gpios = <&gpio2 RK_PA3 GPIO_ACTIVE_LOW>;
++
++		};
++		volume-down-button {
++			label = "VOLUMEDOWN";
++			linux,code = <KEY_VOLUMEDOWN>;
++			gpios = <&gpio2 RK_PA2 GPIO_ACTIVE_LOW>;
+ 
+-		axis@1 {
+-			reg = <1>;
+-			abs-flat = <10>;
+-			abs-fuzz = <10>;
+-			abs-range = <278 815>;
+-			linux,code = <ABS_Y>;
+ 		};
+ 	};
+ 
+@@ -65,26 +61,104 @@ wifi_pwrseq: wifi-pwrseq {
+ 		pinctrl-names = "default";
+ 		pinctrl-0 = <&wifi_pwrseq_pins>;
+ 		reset-gpios = <&gpio3 RK_PB1 GPIO_ACTIVE_LOW>;
++		post-power-on-delay-ms = <300>;
++		power-off-delay-us = <200000>;
+ 	};
+ };
+ 
+-&builtin_gamepad {
+-	button-sw20 {
+-		gpios = <&gpio3 RK_PB7 GPIO_ACTIVE_LOW>;
+-		label = "TOP-LEFT 2";
+-		linux,code = <BTN_TL2>;
+-	};
+-	button-sw21 {
+-		gpios = <&gpio3 RK_PB2 GPIO_ACTIVE_LOW>;
+-		label = "TOP-RIGHT 2";
+-		linux,code = <BTN_TR2>;
+-	};
++&joypad {
++	compatible = "rocknix-joypad";
++	joypad-name = "odroidgo2_v11_joypad";
++	/* IDs from odroidgo2_v11_joypad */
++	joypad-bustype = <0x0019>; /* BUS_HOST */
++	joypad-vendor = <0x0001>;
++	joypad-product = <0x0002>;
++	joypad-revision = <0x0101>;
++	status = "okay";
++
++	/* gpio pincontrol setup */
++	pinctrl-names = "default";
++	pinctrl-0 = <&btn_pins>;
++
++	/* JOY_X, JOY_Y Channel define */
++	io-channel-names = "joy_x", "joy_y";
++	io-channels = <&saradc 1>, <&saradc 2>;
++	abs-left-first;
++
++	/* adc channel count */
++	button-adc-count = <2>;
++
++	/* adc calculate scale */
++	button-adc-scale = <1>;
++
++	/* adc deadzone range  */
++	button-adc-deadzone = <20>;
++
++	invert-absx = <1>;
++	invert-absy = <0>;
++
++	/*
++	  specifies fuzz value that is used to filter noise from
++	  the event stream.
++	*/
++	button-adc-fuzz = <32>;
++	button-adc-flat = <32>;
++
++	/* poll device interval (ms), adc read interval */
++	poll-interval = <10>;
++
++	/* gpio button auto repeat set value : default disable */
++	/*
++		autorepeat;
++	*/
++
++	/*
++	      *** ODROIDGO2-Advance Switch layoout ***
++	|------------------------------------------------|
++	| sw15                                      sw16 |
++	|        sw20                         sw21       |
++	|------------------------------------------------|
++	|     sw1      |-------------------|      sw8    |
++	|  sw3   sw4   |                   |   sw7   sw5 |
++	|     sw2      |    LCD Display    |      sw6    |
++	|              |                   |             |
++	|              |-------------------|             |
++	|         sw9 sw10   vol- vol+   sw13 sw14       |
++	|------------------------------------------------|
++	*/
++	/*
++	    joypad driver is poll-device driver.
++	    poll-device is does not support wakeup-source.
++	*/
++	up    { gpios = <&gpio1 RK_PB4 GPIO_ACTIVE_LOW>; };
++	down  { gpios = <&gpio1 RK_PB5 GPIO_ACTIVE_LOW>; };
++	left  { gpios = <&gpio1 RK_PB6 GPIO_ACTIVE_LOW>; };
++	right { gpios = <&gpio1 RK_PB7 GPIO_ACTIVE_LOW>; };
++
++	a     { gpios = <&gpio1 RK_PA2 GPIO_ACTIVE_LOW>; };
++	b     { gpios = <&gpio1 RK_PA5 GPIO_ACTIVE_LOW>; };
++	x     { gpios = <&gpio1 RK_PA7 GPIO_ACTIVE_LOW>; };
++	y     { gpios = <&gpio1 RK_PA6 GPIO_ACTIVE_LOW>; };
++
++	tl    { gpios = <&gpio2 RK_PA6 GPIO_ACTIVE_LOW>; };
++	tr    { gpios = <&gpio2 RK_PA7 GPIO_ACTIVE_LOW>; };
++	tl2   { gpios = <&gpio3 RK_PB7 GPIO_ACTIVE_LOW>; };
++	tr2   { gpios = <&gpio3 RK_PB2 GPIO_ACTIVE_LOW>; };
++
++	select{ gpios = <&gpio2 RK_PA0 GPIO_ACTIVE_LOW>; };
++	start { gpios = <&gpio2 RK_PA5 GPIO_ACTIVE_LOW>; };
++
++	thumbl{ gpios = <&gpio2 RK_PA1 GPIO_ACTIVE_LOW>; };
++	thumbr{ gpios = <&gpio2 RK_PA4 GPIO_ACTIVE_LOW>; };
++
++	/delete-node/ mode;
+ };
+ 
++#include "rk3326-panel-elida-kd35t133.dtsi"
+ &internal_display {
+-	compatible = "elida,kd35t133";
+ 	iovcc-supply = <&vcc_lcd>;
+ 	vdd-supply = <&vcc_lcd>;
++	rotation = <270>;
+ };
+ 
+ &rk817 {
+@@ -93,9 +167,11 @@ vcc_wifi: LDO_REG9 {
+ 			regulator-name = "vcc_wifi";
+ 			regulator-min-microvolt = <3300000>;
+ 			regulator-max-microvolt = <3300000>;
++			regulator-always-on;
++			regulator-boot-on;
+ 
+ 			regulator-state-mem {
+-				regulator-on-in-suspend;
++				regulator-off-in-suspend;
+ 				regulator-suspend-microvolt = <3300000>;
+ 			};
+ 		};
+@@ -107,21 +183,22 @@ &rk817_charger {
+ };
+ 
+ &sdio {
++	#address-cells = <1>;
++	#size-cells = <0>;
+ 	bus-width = <4>;
+ 	cap-sd-highspeed;
+ 	cap-sdio-irq;
+ 	disable-wp;
+ 	keep-power-in-suspend;
+-	mmc-pwrseq = <&wifi_pwrseq>;
+ 	non-removable;
+ 	vmmc-supply = <&vcc_wifi>;
+-	#address-cells = <1>;
+-	#size-cells = <0>;
++	mmc-pwrseq = <&wifi_pwrseq>;
+ 	status = "okay";
+ 
+ 	esp8089: wifi@1 {
+ 		compatible = "esp,esp8089";
+ 		reg = <1>;
++		esp,crystal-26M-en = <1>;
+ 	};
+ };
+ 
+@@ -138,8 +215,6 @@ btn_pins: btn-pins {
+ 					<1 RK_PB7 RK_FUNC_GPIO &pcfg_pull_up>,
+ 					<2 RK_PA0 RK_FUNC_GPIO &pcfg_pull_up>,
+ 					<2 RK_PA1 RK_FUNC_GPIO &pcfg_pull_up>,
+-					<2 RK_PA2 RK_FUNC_GPIO &pcfg_pull_up>,
+-					<2 RK_PA3 RK_FUNC_GPIO &pcfg_pull_up>,
+ 					<2 RK_PA4 RK_FUNC_GPIO &pcfg_pull_up>,
+ 					<2 RK_PA5 RK_FUNC_GPIO &pcfg_pull_up>,
+ 					<2 RK_PA6 RK_FUNC_GPIO &pcfg_pull_up>,
+@@ -147,6 +222,10 @@ btn_pins: btn-pins {
+ 					<3 RK_PB2 RK_FUNC_GPIO &pcfg_pull_up>,
+ 					<3 RK_PB7 RK_FUNC_GPIO &pcfg_pull_up>;
+ 		};
++		btn_pins_vol: btn-pins-vol {
++			rockchip,pins = <2 RK_PA2 RK_FUNC_GPIO &pcfg_pull_up>,
++					<2 RK_PA3 RK_FUNC_GPIO &pcfg_pull_up>;
++		};
+ 	};
+ 
+ 	wifi {
+diff --git a/arch/arm64/boot/dts/rockchip/rk3326-odroid-go2.dts b/arch/arm64/boot/dts/rockchip/rk3326-odroid-go2.dts
+--- a/arch/arm64/boot/dts/rockchip/rk3326-odroid-go2.dts
++++ b/arch/arm64/boot/dts/rockchip/rk3326-odroid-go2.dts
+@@ -12,30 +12,175 @@ / {
+ 	model = "ODROID-GO Advance";
+ 	compatible = "hardkernel,rk3326-odroid-go2", "rockchip,rk3326";
+ 
+-	analog_sticks: adc-joystick {
+-		compatible = "adc-joystick";
+-		io-channels = <&saradc 1>,
+-			      <&saradc 2>;
+-		poll-interval = <60>;
+-		#address-cells = <1>;
+-		#size-cells = <0>;
+-
+-		axis@0 {
+-			reg = <0>;
+-			abs-flat = <10>;
+-			abs-fuzz = <10>;
+-			abs-range = <172 772>;
+-			linux,code = <ABS_X>;
+-		};
+-
+-		axis@1 {
+-			reg = <1>;
+-			abs-flat = <10>;
+-			abs-fuzz = <10>;
+-			abs-range = <278 815>;
+-			linux,code = <ABS_Y>;
+-		};
+-	};
++        gpio_keys: volume-keys {
++                compatible = "gpio-keys-polled";
++                poll-interval = <5>;
++                autorepeat;
++
++                volume-up-button {
++                        label = "VOLUME-UP";
++                        linux,code = <KEY_VOLUMEUP>;
++                        gpios = <&gpio2 RK_PA3 GPIO_ACTIVE_LOW>;
++
++                };
++                volume-down-button {
++                        label = "VOLUME-DOWN";
++                        linux,code = <KEY_VOLUMEDOWN>;
++                        gpios = <&gpio2 RK_PA2 GPIO_ACTIVE_LOW>;
++
++                };
++        };
++
++	joypad: odroidgo2-joypad {
++                compatible = "odroidgo2-joypad";
++
++                /*
++                  - odroidgo2-joypad sysfs list -
++		   * for poll device interval(ms)
++		   /sys/devices/platform/odroidgo2_joypad/poll_interval [rw]
++                   * for button-adc-fuzz
++		   /sys/devices/platform/odroidgo2_joypad/adc_fuzz [r]
++                   * for button-adc-flat
++		   /sys/devices/platform/odroidgo2_joypad/adc_flat [r]
++
++		   * for report control(1:enable, 0:disable)
++		   /sys/devices/platform/odroidgo2_joypad/enable [rw]
++		   * for adc calibration value setup(1:current adcs value -> cal value)
++		   /sys/devices/platform/odroidgo2_joypad/adc_cal [rw]
++                */
++
++		/* gpio pincontrol setup */
++                pinctrl-names = "default";
++                pinctrl-0 = <&btn_pins>;
++
++		/* JOY_X, JOY_Y Channel define */
++		io-channel-names = "joy_x", "joy_y";
++		io-channels = <&saradc 1>, <&saradc 2>;
++
++		/* adc channel count */
++		button-adc-count = <2>;
++
++		/* adc calculate scale */
++		button-adc-scale = <2>;
++
++		/* adc deadzone range  */
++		button-adc-deadzone = <20>;
++
++		/*
++		    joy-stick voltage range
++		    /sys/devices/platform/ff288000.saradc/iio:device0
++		    adc-x : in_voltage1_raw
++		    adc-y : in_voltage2_raw
++
++		    range calculate.
++		    (adc raw max value - adc raw min value) * scale * 1.7515
++		*/
++		button-adc-x-range = <1800>;
++		button-adc-y-range = <1800>;
++
++		/*
++		  specifies fuzz value that is used to filter noise from
++		  the event stream.
++		*/
++		button-adc-fuzz = <32>;
++		button-adc-flat = <32>;
++
++		/* poll device interval (ms), adc read interval */
++		poll-interval = <10>;
++
++		/* gpio button auto repeat set value : default disable */
++		/*
++			autorepeat;
++		*/
++
++		/*
++		      *** ODROIDGO2-Advance Switch layoout ***
++		|------------------------------------------------|
++		| sw15                                      sw16 |
++		|------------------------------------------------|
++		|     sw1      |-------------------|      sw8    |
++		|  sw3   sw4   |                   |   sw7   sw5 |
++		|     sw2      |    LCD Display    |      sw6    |
++		|              |                   |             |
++		|              |-------------------|             |
++		|         sw9 sw10   vol- vol+   sw13 sw14       |
++		|------------------------------------------------|
++		*/
++                /*
++                    joypad driver is poll-device driver.
++                    poll-device is does not support wakeup-source.
++		*/
++                sw1 {
++                        gpios = <&gpio1 RK_PB4 GPIO_ACTIVE_LOW>;
++                        label = "GPIO DPAD-UP";
++                        linux,code = <BTN_DPAD_UP>; // 0x220
++                };
++                sw2 {
++                        gpios = <&gpio1 RK_PB5 GPIO_ACTIVE_LOW>;
++                        label = "GPIO DPAD-DOWN";
++                        linux,code = <BTN_DPAD_DOWN>; // 0x221
++                };
++                sw3 {
++                        gpios = <&gpio1 RK_PB6 GPIO_ACTIVE_LOW>;
++                        label = "GPIO DPAD-LEFT";
++                        linux,code = <BTN_DPAD_LEFT>; // 0x222
++                };
++                sw4 {
++                        gpios = <&gpio1 RK_PB7 GPIO_ACTIVE_LOW>;
++                        label = "GPIO DPAD-RIGHT";
++                        linux,code = <BTN_DPAD_RIGHT>; // 0x223
++                };
++                sw5 {
++                        gpios = <&gpio1 RK_PA2 GPIO_ACTIVE_LOW>;
++                        label = "GPIO KEY BTN-A";
++                        linux,code = <BTN_EAST>; // 0x131
++                };
++                sw6 {
++                        gpios = <&gpio1 RK_PA5 GPIO_ACTIVE_LOW>;
++                        label = "GPIO BTN-B";
++                        linux,code = <BTN_SOUTH>; // 0x130
++                };
++                sw7 {
++                        gpios = <&gpio1 RK_PA6 GPIO_ACTIVE_LOW>;
++                        label = "GPIO BTN-Y";
++                        linux,code = <BTN_WEST>; // 0x134
++                };
++                sw8 {
++                        gpios = <&gpio1 RK_PA7 GPIO_ACTIVE_LOW>;
++                        label = "GPIO BTN-X";
++                        linux,code = <BTN_NORTH>; // 0x133
++                };
++                sw9 {
++                        gpios = <&gpio2 RK_PA0 GPIO_ACTIVE_LOW>;
++                        label = "GPIO F1";
++                        linux,code = <BTN_TRIGGER_HAPPY1>; // 0x2c0
++                };
++                sw10 {
++                        gpios = <&gpio2 RK_PA1 GPIO_ACTIVE_LOW>;
++                        label = "GPIO F2";
++                        linux,code = <BTN_TRIGGER_HAPPY2>; // 0x2c1
++                };
++                sw13 {
++                        gpios = <&gpio2 RK_PA4 GPIO_ACTIVE_LOW>;
++                        label = "GPIO F5";
++                        linux,code = <BTN_TRIGGER_HAPPY5>; // 0x2c4
++                };
++                sw14 {
++                        gpios = <&gpio2 RK_PA5 GPIO_ACTIVE_LOW>;
++                        label = "GPIO F6";
++                        linux,code = <BTN_TRIGGER_HAPPY6>; // 0x13c
++                };
++                sw15 {
++                        gpios = <&gpio2 RK_PA6 GPIO_ACTIVE_LOW>;
++                        label = "GPIO TOP-LEFT";
++                        linux,code = <BTN_TL>; // 0x02
++                };
++                sw16 {
++                        gpios = <&gpio2 RK_PA7 GPIO_ACTIVE_LOW>;
++                        label = "GPIO TOP-RIGHT";
++                        linux,code = <BTN_TR>; // 0x05
++                };
++        };
+ 
+ 	battery: battery {
+ 		compatible = "simple-battery";
+@@ -57,12 +202,34 @@ battery: battery {
+ 	};
+ };
+ 
++#include "rk3326-panel-elida-kd35t133.dtsi"
+ &internal_display {
+-	compatible = "elida,kd35t133";
+ 	iovcc-supply = <&vcc_lcd>;
+ 	vdd-supply = <&vcc_lcd>;
++	rotation = <270>;
+ };
+ 
+ &rk817_charger {
+ 	monitored-battery = <&battery>;
+ };
++
++&pinctrl {
++        btns {
++                btn_pins: btn-pins {
++                        rockchip,pins = <1 RK_PA2 RK_FUNC_GPIO &pcfg_pull_up>,
++                                        <1 RK_PA5 RK_FUNC_GPIO &pcfg_pull_up>,
++                                        <1 RK_PA6 RK_FUNC_GPIO &pcfg_pull_up>,
++                                        <1 RK_PA7 RK_FUNC_GPIO &pcfg_pull_up>,
++                                        <1 RK_PB4 RK_FUNC_GPIO &pcfg_pull_up>,
++                                        <1 RK_PB5 RK_FUNC_GPIO &pcfg_pull_up>,
++                                        <1 RK_PB6 RK_FUNC_GPIO &pcfg_pull_up>,
++                                        <1 RK_PB7 RK_FUNC_GPIO &pcfg_pull_up>,
++                                        <2 RK_PA0 RK_FUNC_GPIO &pcfg_pull_up>,
++                                        <2 RK_PA1 RK_FUNC_GPIO &pcfg_pull_up>,
++                                        <2 RK_PA4 RK_FUNC_GPIO &pcfg_pull_up>,
++                                        <2 RK_PA5 RK_FUNC_GPIO &pcfg_pull_up>,
++                                        <2 RK_PA6 RK_FUNC_GPIO &pcfg_pull_up>,
++                                        <2 RK_PA7 RK_FUNC_GPIO &pcfg_pull_up>;
++                };
++        };
++};
+diff --git a/arch/arm64/boot/dts/rockchip/rk3326-odroid-go3.dts b/arch/arm64/boot/dts/rockchip/rk3326-odroid-go3.dts
+--- a/arch/arm64/boot/dts/rockchip/rk3326-odroid-go3.dts
++++ b/arch/arm64/boot/dts/rockchip/rk3326-odroid-go3.dts
+@@ -12,68 +12,202 @@ / {
+ 	model = "ODROID-GO Super";
+ 	compatible = "hardkernel,rk3326-odroid-go3", "rockchip,rk3326";
+ 
+-	joystick_mux_controller: mux-controller {
+-		compatible = "gpio-mux";
+-		pinctrl-0 = <&mux_en_pins>;
+-		pinctrl-names = "default";
+-		#mux-control-cells = <0>;
++	joypad: odroidgo3-joypad {
++		compatible = "rocknix-singleadc-joypad";
+ 
+-		mux-gpios = <&gpio3 RK_PB3 GPIO_ACTIVE_LOW>,
+-			    <&gpio3 RK_PB0 GPIO_ACTIVE_LOW>;
+-	};
++		joypad-name = "odroidgo3_joypad";
++		joypad-vendor = <0x0001>;
++		joypad-product = <0x0001>;
++		joypad-revision = <0x0101>;
++
++		status = "okay";
++                /*
++                  - odroidgo3-joypad sysfs list -
++		   * for poll device interval(ms)
++		   /sys/devices/platform/odroidgo3_joypad/poll_interval [rw]
++		   ex) echo 20 > poll_interval
++                   * for button-adc-fuzz
++		   /sys/devices/platform/odroidgo3_joypad/adc_fuzz [r]
++                   * for button-adc-flat
++		   /sys/devices/platform/odroidgo3_joypad/adc_flat [r]
++
++		   * for report control(1:enable, 0:disable)
++		   /sys/devices/platform/odroidgo3_joypad/enable [rw]
++		   * for adc calibration value setup(current adcs value -> cal value)
++		   /sys/devices/platform/odroidgo3_joypad/adc_cal [rw]
++		   ex) echo 0 > adc_cal
++		   * for amux data debug
++		   * Joypad driver is disabled when using this sysfs.
++		   /sys/devices/platform/odroidgo3_joypad/amux_debug [rw]
++		   ex) echo 0 > amux_debug --> select amux channel
++		   ex) cat amux_debug --> get adc data of seleted channel
++                */
+ 
+-	joystick_mux: adc-mux {
+-		compatible = "io-channel-mux";
++		/* gpio pincontrol setup */
++                pinctrl-names = "default";
++                pinctrl-0 = <&btn_pins>;
++
++		/* Analog mux define */
++		io-channel-names = "amux_adc";
+ 		io-channels = <&saradc 1>;
+-		io-channel-names = "parent";
+-		#io-channel-cells = <1>;
+ 
+-		mux-controls = <&joystick_mux_controller>;
+-		channels = "0", "1", "2", "3";
+-	};
++		/* adc mux channel count */
++		amux-count = <4>;
++		/* adc mux select(a,b) gpio */
++		amux-a-gpios = <&gpio3 RK_PB3 GPIO_ACTIVE_LOW>;
++		amux-b-gpios = <&gpio3 RK_PB0 GPIO_ACTIVE_LOW>;
++		/* adc mux enable gpio */
++		amux-en-gpios = <&gpio3 RK_PB5 GPIO_ACTIVE_LOW>;
+ 
+-	analog_sticks: adc-joystick {
+-		compatible = "adc-joystick";
+-		io-channels = <&joystick_mux 0>,
+-			      <&joystick_mux 1>,
+-			      <&joystick_mux 2>,
+-			      <&joystick_mux 3>;
+-		poll-interval = <60>;
+-		#address-cells = <1>;
+-		#size-cells = <0>;
+-
+-		axis@0 {
+-			reg = <0>;
+-			abs-flat = <10>;
+-			abs-fuzz = <10>;
+-			abs-range = <180 800>;
+-			linux,code = <ABS_X>;
+-		};
++		/* adc calculate scale */
++		button-adc-scale = <2>;
+ 
+-		axis@1 {
+-			reg = <1>;
+-			abs-flat = <10>;
+-			abs-fuzz = <10>;
+-			abs-range = <180 800>;
+-			linux,code = <ABS_RX>;
+-		};
++		/* adc deadzone range  */
++		button-adc-deadzone = <64>;
+ 
+-		axis@2 {
+-			reg = <2>;
+-			abs-flat = <10>;
+-			abs-fuzz = <10>;
+-			abs-range = <180 800>;
+-			linux,code = <ABS_Y>;
+-		};
++		/*
++		  specifies fuzz value that is used to filter noise from
++		  the event stream.
++		*/
++		button-adc-fuzz = <32>;
++		button-adc-flat = <32>;
+ 
+-		axis@3 {
+-			reg = <3>;
+-			abs-flat = <10>;
+-			abs-fuzz = <10>;
+-			abs-range = <180 800>;
+-			linux,code = <ABS_RY>;
+-		};
+-	};
++		/*
++		  Analog Stick data tuning value(precent)
++		  p = positive direction, n = negative direction
++		  report value = (real_adc_data * tuning_value) / 100
++		*/
++		abs_x-p-tuning = <180>;
++		abs_x-n-tuning = <180>;
++
++		abs_y-p-tuning = <180>;
++		abs_y-n-tuning = <170>;
++
++		abs_rx-p-tuning = <180>;
++		abs_rx-n-tuning = <180>;
++
++		abs_ry-p-tuning = <180>;
++		abs_ry-n-tuning = <170>;
++
++		/* poll device interval (ms), adc read interval */
++		poll-interval = <10>;
++
++		/* gpio button auto repeat set value : default disable */
++		/*
++			autorepeat;
++		*/
++
++		/*
++		      *** ODROIDGO3-Advance Switch layoout ***
++		|------------------------------------------------|
++		| sw15  sw21        sw10   sw9        sw20  sw16 |
++		|------------------------------------------------|
++		|      sw19                            sw22      |
++		|              |-------------------|             |
++		|     sw1      |                   |      sw8    |
++		|  sw3   sw4   |                   |   sw7   sw5 |
++		|     sw2      |    LCD Display    |      sw6    |
++		|              |                   |             |
++		|              |                   |             |
++		|              |-------------------|             |
++		|  sw11 sw12        | sd-slot |       sw13 sw14  |
++		|-------------------|         |------------------|
++		*/
++                /*
++                    joypad driver is poll-device driver.
++                    poll-device is does not support wakeup-source.
++		*/
++                sw1 {
++                        gpios = <&gpio1 RK_PB4 GPIO_ACTIVE_LOW>;
++                        label = "GPIO DPAD-UP";
++                        linux,code = <BTN_DPAD_UP>; // 0x220
++                };
++                sw2 {
++                        gpios = <&gpio1 RK_PB5 GPIO_ACTIVE_LOW>;
++                        label = "GPIO DPAD-DOWN";
++                        linux,code = <BTN_DPAD_DOWN>; // 0x221
++                };
++                sw3 {
++                        gpios = <&gpio1 RK_PB6 GPIO_ACTIVE_LOW>;
++                        label = "GPIO DPAD-LEFT";
++                        linux,code = <BTN_DPAD_LEFT>; // 0x222
++                };
++                sw4 {
++                        gpios = <&gpio1 RK_PB7 GPIO_ACTIVE_LOW>;
++                        label = "GPIO DPAD-RIGHT";
++                        linux,code = <BTN_DPAD_RIGHT>; // 0x223
++                };
++                sw5 {
++                        gpios = <&gpio1 RK_PA2 GPIO_ACTIVE_LOW>;
++                        label = "GPIO KEY BTN-A";
++                        linux,code = <BTN_EAST>; // 0x131
++                };
++                sw6 {
++                        gpios = <&gpio1 RK_PA5 GPIO_ACTIVE_LOW>;
++                        label = "GPIO BTN-B";
++                        linux,code = <BTN_SOUTH>; // 0x130
++                };
++                sw7 {
++                        gpios = <&gpio1 RK_PA6 GPIO_ACTIVE_LOW>;
++                        label = "GPIO BTN-Y";
++                        linux,code = <BTN_WEST>; // 0x134
++                };
++                sw8 {
++                        gpios = <&gpio1 RK_PA7 GPIO_ACTIVE_LOW>;
++                        label = "GPIO BTN-X";
++                        linux,code = <BTN_NORTH>; // 0x133
++                };
++                sw11 {
++                        gpios = <&gpio2 RK_PA2 GPIO_ACTIVE_LOW>;
++                        label = "GPIO F3";
++                        linux,code = <BTN_TRIGGER_HAPPY3>; // 0x2c2
++                };
++                sw12 {
++                        gpios = <&gpio2 RK_PA3 GPIO_ACTIVE_LOW>;
++                        label = "GPIO F4";
++                        linux,code = <BTN_THUMBL>; // 0x2c3
++                };
++                sw13 {
++                        gpios = <&gpio2 RK_PA4 GPIO_ACTIVE_LOW>;
++                        label = "GPIO F5";
++                        linux,code = <BTN_THUMBR>; // 0x2c4
++                };
++                sw14 {
++                        gpios = <&gpio2 RK_PA5 GPIO_ACTIVE_LOW>;
++                        label = "GPIO F6";
++                        linux,code = <BTN_TRIGGER_HAPPY6>; // 0x13c
++                };
++                sw15 {
++                        gpios = <&gpio2 RK_PA6 GPIO_ACTIVE_LOW>;
++                        label = "GPIO TOP-LEFT";
++                        linux,code = <BTN_TL>; // 0x02
++                };
++                sw16 {
++                        gpios = <&gpio2 RK_PA7 GPIO_ACTIVE_LOW>;
++                        label = "GPIO TOP-RIGHT";
++                        linux,code = <BTN_TR>; // 0x05
++                };
++                sw19 {
++                        gpios = <&gpio3 RK_PB1 GPIO_ACTIVE_LOW>;
++                        label = "GPIO F1";
++                        linux,code = <BTN_SELECT>;
++                };
++                sw20 {
++                        gpios = <&gpio3 RK_PB7 GPIO_ACTIVE_LOW>;
++                        label = "GPIO TOP-RIGHT2";
++                        linux,code = <BTN_TR2>;
++                };
++                sw21 {
++                        gpios = <&gpio3 RK_PB2 GPIO_ACTIVE_LOW>;
++                        label = "GPIO TOP-LEFT2";
++                        linux,code = <BTN_TL2>;
++                };
++                sw22 {
++                        gpios = <&gpio3 RK_PB4 GPIO_ACTIVE_LOW>;
++                        label = "GPIO F2";
++                        linux,code = <BTN_START>;
++                };
++        };
+ 
+ 	battery: battery {
+ 		compatible = "simple-battery";
+@@ -114,39 +248,12 @@ button-volume-up {
+ 	};
+ };
+ 
+-/* f1 and f2 conflict with volume buttons */
+-/delete-node/ &btn_f1;
+-/delete-node/ &btn_f2;
+-
+-&builtin_gamepad {
+-	button-sw19 {
+-		gpios = <&gpio3 RK_PB1 GPIO_ACTIVE_LOW>;
+-		label = "SELECT";
+-		linux,code = <BTN_SELECT>;
+-	};
+-	/* note that TR2 and TL2 are swapped */
+-	button-sw20 {
+-		gpios = <&gpio3 RK_PB7 GPIO_ACTIVE_LOW>;
+-		label = "TOP-RIGHT 2";
+-		linux,code = <BTN_TR2>;
+-	};
+-	button-sw21 {
+-		gpios = <&gpio3 RK_PB2 GPIO_ACTIVE_LOW>;
+-		label = "TOP-LEFT 2";
+-		linux,code = <BTN_TL2>;
+-	};
+-	button-sw22 {
+-		gpios = <&gpio3 RK_PB4 GPIO_ACTIVE_LOW>;
+-		label = "START";
+-		linux,code = <BTN_START>;
+-	};
+-};
+-
+ &internal_display {
+ 	compatible = "elida,kd50t048a", "sitronix,st7701";
+ 	reset-gpios = <&gpio3 RK_PC0 GPIO_ACTIVE_HIGH>;
+ 	IOVCC-supply = <&vcc_lcd>;
+ 	VCC-supply = <&vcc_lcd>;
++	rotation = <270>;
+ };
+ 
+ &rk817_charger {
+@@ -180,10 +287,4 @@ btn_pins_vol: btn-pins-vol {
+ 					<2 RK_PA1 RK_FUNC_GPIO &pcfg_pull_up>;
+ 		};
+ 	};
+-
+-	joystick {
+-		mux_en_pins: mux-pins {
+-			rockchip,pins = <3 RK_PB5 RK_FUNC_GPIO &pcfg_output_low>;
+-		};
+-	};
+ };
+diff --git a/arch/arm64/boot/dts/rockchip/rk3326.dtsi b/arch/arm64/boot/dts/rockchip/rk3326.dtsi
+--- a/arch/arm64/boot/dts/rockchip/rk3326.dtsi
++++ b/arch/arm64/boot/dts/rockchip/rk3326.dtsi
+@@ -5,6 +5,21 @@
+ 
+ #include "px30.dtsi"
+ 
++/ {
++	reserved-memory {
++		#address-cells = <2>;
++		#size-cells = <2>;
++		ranges;
++
++		linux,cma {
++			compatible = "shared-dma-pool";
++			reusable;
++			size = <0x0 0x4000000>;	/* 64 MiB */
++			linux,cma-default;
++		};
++	};
++};
++
+ &display_subsystem {
+ 	ports = <&vopb_out>;
+ };
+@@ -13,3 +28,52 @@ &display_subsystem {
+ /delete-node/ &lvds_vopl_in;
+ /delete-node/ &vopl;
+ /delete-node/ &vopl_mmu;
++
++&cpu0_opp_table {
++	/delete-node/ opp-600000000;
++	/delete-node/ opp-816000000;
++	/delete-node/ opp-1200000000;
++
++	opp-1416000000 {
++		opp-hz = /bits/ 64 <1416000000>;
++		opp-microvolt = <1350000 1350000 1350000>;
++		clock-latency-ns = <40000>;
++		turbo-mode;
++	};
++};
++
++&gpu_opp_table {
++	/delete-node/ opp-200000000;
++	/delete-node/ opp-300000000;
++	/delete-node/ opp-400000000;
++	/delete-node/ opp-480000000;
++
++	opp-560000000 {
++		opp-hz = /bits/ 64 <560000000>;
++		opp-microvolt = <1150000>;
++	};
++};
++
++&gpu {
++	clock-names = "bus";
++	resets = <&cru SRST_GPU>;
++	power_policy = "coarse_demand";
++
++	power_model@0 {
++		compatible = "arm,mali-simple-power-model";
++		static-coefficient = <100000>;
++		dynamic-coefficient = <953>;
++		ts = <(-108890) 63610 (-1355) 20>;
++		thermal-zone = "gpu-thermal";
++	};
++
++	power_model@1 {
++		compatible = "arm,mali-g31-power-model";
++		scale = <5>;
++	};
++};
++
++&usb20_otg {
++	usb-role-switch;
++	role-switch-default-mode = "host";
++};
 diff --git a/drivers/gpu/drm/panel/panel-newvision-nv3051d.c b/drivers/gpu/drm/panel/panel-newvision-nv3051d.c
-index 5d115ecd5dd4..1b199662e7ed 100644
 --- a/drivers/gpu/drm/panel/panel-newvision-nv3051d.c
 +++ b/drivers/gpu/drm/panel/panel-newvision-nv3051d.c
-@@ -480,14 +480,14 @@ static const struct drm_display_mode nv3051d_rgxx3_modes[] = {
+@@ -474,14 +474,14 @@ static const struct drm_display_mode nv3051d_rgxx3_modes[] = {
  static const struct drm_display_mode nv3051d_rk2023_modes[] = {
  	{
  		.hdisplay       = 640,
@@ -24,7 +1329,7 @@ index 5d115ecd5dd4..1b199662e7ed 100644
  		.flags          = DRM_MODE_FLAG_NHSYNC | DRM_MODE_FLAG_NVSYNC,
  	},
  };
-@@ -520,7 +520,8 @@ static const struct nv3051d_panel_info nv3051d_rk2023_info = {
+@@ -514,7 +514,8 @@ static const struct nv3051d_panel_info nv3051d_rk2023_info = {
  	.height_mm = 57,
  	.bus_flags = DRM_BUS_FLAG_DE_LOW | DRM_BUS_FLAG_PIXDATA_DRIVE_NEGEDGE,
  	.mode_flags = MIPI_DSI_MODE_VIDEO | MIPI_DSI_MODE_VIDEO_BURST |
@@ -35,11 +1340,10 @@ index 5d115ecd5dd4..1b199662e7ed 100644
  
  static const struct of_device_id newvision_nv3051d_of_match[] = {
 diff --git a/drivers/gpu/drm/panel/panel-sitronix-st7703.c b/drivers/gpu/drm/panel/panel-sitronix-st7703.c
-index 67e8e45498cb..a9cc6c6c0fc1 100644
 --- a/drivers/gpu/drm/panel/panel-sitronix-st7703.c
 +++ b/drivers/gpu/drm/panel/panel-sitronix-st7703.c
-@@ -673,6 +673,182 @@ static const struct st7703_panel_desc gameforcechi_desc = {
- 	.init_sequence = gameforcechi_init_sequence,
+@@ -768,6 +768,182 @@ static const struct st7703_panel_desc ayaneo_pocket_ds_lower_desc = {
+ 	.init_sequence = ayaneo_pocket_ds_lower_init_sequence,
  };
  
 +static void xu10_init_sequence(struct mipi_dsi_multi_context *dsi_ctx)
@@ -221,12 +1525,13 @@ index 67e8e45498cb..a9cc6c6c0fc1 100644
  static int st7703_enable(struct drm_panel *panel)
  {
  	struct st7703 *ctx = panel_to_st7703(panel);
-@@ -916,8 +1092,11 @@ static void st7703_remove(struct mipi_dsi_device *dsi)
+@@ -1010,9 +1186,12 @@ static void st7703_remove(struct mipi_dsi_device *dsi)
  }
  
  static const struct of_device_id st7703_of_match[] = {
 +	{ .compatible = "anbernic,rg351v-panel-v2", .data = &rg353v2_desc },
  	{ .compatible = "anbernic,rg353v-panel-v2", .data = &rg353v2_desc },
+ 	{ .compatible = "ayaneo,pocket-ds-lower-panel", .data = &ayaneo_pocket_ds_lower_desc },
 +	{ .compatible = "gameconsole,r36s-panel", .data = &r36s_desc },
  	{ .compatible = "gameforce,chi-panel", .data = &gameforcechi_desc },
 +	{ .compatible = "magicx,xu10-panel", .data = &xu10_desc },

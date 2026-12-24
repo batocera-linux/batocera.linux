@@ -1,8 +1,7 @@
 diff --git a/drivers/gpu/drm/panel/Kconfig b/drivers/gpu/drm/panel/Kconfig
-index 3eac4d0f8..2b05911a1 100644
 --- a/drivers/gpu/drm/panel/Kconfig
 +++ b/drivers/gpu/drm/panel/Kconfig
-@@ -1348,4 +1348,12 @@ config DRM_PANEL_XINPENG_XPP055C272
+@@ -1467,4 +1467,12 @@ config DRM_PANEL_XINPENG_XPP055C272
  	  Say Y here if you want to enable support for the Xinpeng
  	  XPP055C272 controller for 720x1280 LCD panels with MIPI/RGB/SPI
  	  system interfaces.
@@ -16,10 +15,9 @@ index 3eac4d0f8..2b05911a1 100644
 +      Say Y here if you want to enable the generic DSI panel driver.
  endmenu
 diff --git a/drivers/gpu/drm/panel/Makefile b/drivers/gpu/drm/panel/Makefile
-index c2c5cf817..db4fe4062 100644
 --- a/drivers/gpu/drm/panel/Makefile
 +++ b/drivers/gpu/drm/panel/Makefile
-@@ -18,6 +18,7 @@ obj-$(CONFIG_DRM_PANEL_EBBG_FT8719) += panel-ebbg-ft8719.o
+@@ -20,6 +20,7 @@ obj-$(CONFIG_DRM_PANEL_EBBG_FT8719) += panel-ebbg-ft8719.o
  obj-$(CONFIG_DRM_PANEL_ELIDA_KD35T133) += panel-elida-kd35t133.o
  obj-$(CONFIG_DRM_PANEL_FEIXIN_K101_IM2BA02) += panel-feixin-k101-im2ba02.o
  obj-$(CONFIG_DRM_PANEL_FEIYANG_FY07024DI26A30D) += panel-feiyang-fy07024di26a30d.o
@@ -29,10 +27,9 @@ index c2c5cf817..db4fe4062 100644
  obj-$(CONFIG_DRM_PANEL_HIMAX_HX83102) += panel-himax-hx83102.o
 diff --git a/drivers/gpu/drm/panel/panel-generic-dsi.c b/drivers/gpu/drm/panel/panel-generic-dsi.c
 new file mode 100644
-index 000000000..956264da3
 --- /dev/null
 +++ b/drivers/gpu/drm/panel/panel-generic-dsi.c
-@@ -0,0 +1,695 @@
+@@ -0,0 +1,696 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * Generic MIPI-DSI panel driver
@@ -58,6 +55,7 @@ index 000000000..956264da3
 +
 +#include <drm/drm_mipi_dsi.h>
 +#include <drm/drm_modes.h>
++#include <drm/drm_of.h>
 +#include <drm/drm_panel.h>
 +
 +#define DRIVER_NAME "panel-generic-dsi"
@@ -642,7 +640,7 @@ index 000000000..956264da3
 +        return ret;
 +    }
 +
-+    ret = of_drm_get_panel_orientation(dev->of_node, &ctx->orientation);
++    ret = drm_of_get_panel_orientation(dev->of_node, &ctx->orientation);
 +    if (ret < 0) {
 +        dev_err(dev, "%pOF: failed to get orientation %d\n", dev->of_node, ret);
 +        return ret;
