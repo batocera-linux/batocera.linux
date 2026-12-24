@@ -10,14 +10,8 @@ MHz), RGB 8 bit, no HDCP.
 
 Signed-off-by: Igor Pecovnik <igor@armbian.com>
 ---
- drivers/gpu/drm/meson/Kconfig          |   14 +
- drivers/gpu/drm/meson/Makefile         |    1 +
- drivers/gpu/drm/meson/meson_hdmitx21.c | 1014 ++++++++++++++++++++++++
- 3 files changed, 1029 insertions(+)
  create mode 100644 drivers/gpu/drm/meson/meson_hdmitx21.c
-
 diff --git a/drivers/gpu/drm/meson/Kconfig b/drivers/gpu/drm/meson/Kconfig
-index ffc3077c9eac..cbf848a86872 100644
 --- a/drivers/gpu/drm/meson/Kconfig
 +++ b/drivers/gpu/drm/meson/Kconfig
 @@ -23,6 +23,20 @@ config DRM_MESON_DW_HDMI
@@ -42,7 +36,6 @@ index ffc3077c9eac..cbf848a86872 100644
  	tristate "MIPI DSI Synopsys Controller support for Amlogic Meson Display"
  	depends on DRM_MESON
 diff --git a/drivers/gpu/drm/meson/Makefile b/drivers/gpu/drm/meson/Makefile
-index 43071bdbd4b9..f96db1f69be4 100644
 --- a/drivers/gpu/drm/meson/Makefile
 +++ b/drivers/gpu/drm/meson/Makefile
 @@ -7,3 +7,4 @@ meson-drm-y += meson_encoder_hdmi.o meson_encoder_dsi.o
@@ -52,10 +45,9 @@ index 43071bdbd4b9..f96db1f69be4 100644
 +obj-$(CONFIG_DRM_MESON_HDMITX21) += meson_hdmitx21.o
 diff --git a/drivers/gpu/drm/meson/meson_hdmitx21.c b/drivers/gpu/drm/meson/meson_hdmitx21.c
 new file mode 100644
-index 000000000000..9395e2aa46e3
 --- /dev/null
 +++ b/drivers/gpu/drm/meson/meson_hdmitx21.c
-@@ -0,0 +1,1014 @@
+@@ -0,0 +1,1015 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/*
 + * Amlogic T7 HDMI 2.1 transmitter ("hdmitx21") bridge
@@ -86,6 +78,7 @@ index 000000000000..9395e2aa46e3
 +#include <drm/drm_connector.h>
 +#include <drm/drm_edid.h>
 +#include <drm/drm_modes.h>
++#include <drm/drm_panel.h>
 +#include <drm/drm_print.h>
 +#include <drm/display/drm_hdmi_helper.h>
 +#include <sound/hdmi-codec.h>
