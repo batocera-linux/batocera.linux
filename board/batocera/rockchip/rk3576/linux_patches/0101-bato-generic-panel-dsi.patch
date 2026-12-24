@@ -3,7 +3,7 @@ new file mode 100644
 index 0000000..74e1be2
 --- /dev/null
 +++ b/drivers/gpu/drm/panel/panel-generic-dsi.c
-@@ -0,0 +1,693 @@
+@@ -0,0 +1,694 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * Generic MIPI-DSI panel driver
@@ -29,6 +29,7 @@ index 0000000..74e1be2
 +
 +#include <drm/drm_mipi_dsi.h>
 +#include <drm/drm_modes.h>
++#include <drm/drm_of.h>
 +#include <drm/drm_panel.h>
 +
 +#define DRIVER_NAME "panel-generic-dsi"
@@ -611,7 +612,7 @@ index 0000000..74e1be2
 +        return ret;
 +    }
 +
-+    ret = of_drm_get_panel_orientation(dev->of_node, &ctx->orientation);
++    ret = drm_of_get_panel_orientation(dev->of_node, &ctx->orientation);
 +    if (ret < 0) {
 +        dev_err(dev, "%pOF: failed to get orientation %d\n", dev->of_node, ret);
 +        return ret;

@@ -185,7 +185,7 @@
 - Mangmi Air X and Air Y idle audio blocks power down, and CPU frequency changes no longer wait on repeated bus votes
 - Multi-GPU PCs on Wayland render EmulationStation and games on the dedicated GPU like on X11
 - Power modes default to Balanced on the charger and Conservative on battery, and switch when the charger is plugged in or out
-- Rockchip RK3566 and RK3568 device u-boot on the SD card or eMMC is now updated by system upgrades
+- Rockchip RK3566, RK3568 and RK3576 device u-boot on the SD card or eMMC is now updated by system upgrades
 - SDLPoP exits faster under gamescope
 - SM8550 and SM8650 AYN and AYANEO handhelds no longer poll the CPU temperatures for unused fan trip points
 - Steam exit hotkey closes the game through batocera-steam-exit
@@ -359,6 +359,7 @@
 - Rockchip RK3326 device kernel updated to 7.4
 - Rockchip RK3562 device kernel updated to 7.4
 - Rockchip RK3568 device kernel updated to 7.4
+- Rockchip RK3576 device kernel updated to 7.4
 - Rockchip RK3588 device kernel updated to 7.4
 - Rust to 1.100.1
 - SDL3 to 3.4.20
