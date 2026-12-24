@@ -3,13 +3,12 @@ GT1x touch) on DSI0 or DSI1, using the generic DSI panel driver. The
 init sequence and timings come from the vendor overlays.
 
 diff --git a/arch/arm64/boot/dts/rockchip/Makefile b/arch/arm64/boot/dts/rockchip/Makefile
-index 7bd4242f8..3ac18eaec 100644
 --- a/arch/arm64/boot/dts/rockchip/Makefile
 +++ b/arch/arm64/boot/dts/rockchip/Makefile
-@@ -232,6 +232,8 @@ dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-indiedroid-nova.dtb
+@@ -240,6 +240,8 @@ dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-indiedroid-nova.dtb
  dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-khadas-edge2.dtb
  dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-lubancat-4.dtb
- dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-nanopi-m6.dtb
+ dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-nanopi-m6v1.dtb
 +dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-nanopi-m6-yx35-dsi0.dtb
 +dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-nanopi-m6-yx35-dsi1.dtb
  dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-nanopi-r6s.dtb
@@ -17,7 +16,6 @@ index 7bd4242f8..3ac18eaec 100644
  dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-odroid-m2.dtb
 diff --git a/arch/arm64/boot/dts/rockchip/rk3588s-nanopi-m6-yx35-dsi0.dts b/arch/arm64/boot/dts/rockchip/rk3588s-nanopi-m6-yx35-dsi0.dts
 new file mode 100644
-index 000000000..e649891c2
 --- /dev/null
 +++ b/arch/arm64/boot/dts/rockchip/rk3588s-nanopi-m6-yx35-dsi0.dts
 @@ -0,0 +1,87 @@
@@ -110,7 +108,6 @@ index 000000000..e649891c2
 +};
 diff --git a/arch/arm64/boot/dts/rockchip/rk3588s-nanopi-m6-yx35-dsi1.dts b/arch/arm64/boot/dts/rockchip/rk3588s-nanopi-m6-yx35-dsi1.dts
 new file mode 100644
-index 000000000..f0eff19ae
 --- /dev/null
 +++ b/arch/arm64/boot/dts/rockchip/rk3588s-nanopi-m6-yx35-dsi1.dts
 @@ -0,0 +1,87 @@
@@ -203,7 +200,6 @@ index 000000000..f0eff19ae
 +};
 diff --git a/arch/arm64/boot/dts/rockchip/rk3588s-nanopi-m6-yx35.dtsi b/arch/arm64/boot/dts/rockchip/rk3588s-nanopi-m6-yx35.dtsi
 new file mode 100644
-index 000000000..088bc1cfe
 --- /dev/null
 +++ b/arch/arm64/boot/dts/rockchip/rk3588s-nanopi-m6-yx35.dtsi
 @@ -0,0 +1,90 @@
@@ -213,7 +209,7 @@ index 000000000..088bc1cfe
 + * on either of the NanoPi M6 DSI connectors.
 + */
 +
-+#include "rk3588s-nanopi-m6.dts"
++#include "rk3588s-nanopi-m6v1.dts"
 +
 +#define YX35_PANEL_DESCRIPTION \
 +	"G size=45,75 delays=0,20,120,5,0 format=rgb888 lanes=2 flags=0xc03", \

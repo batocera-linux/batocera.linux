@@ -14,7 +14,7 @@ BINARIES_DIR=$4
 TARGET_DIR=$5
 BATOCERA_BINARIES_DIR=$6
 
-DTBS="rk3588s-nanopi-m6.dtb rk3588s-nanopi-m6-yx35-dsi0.dtb rk3588s-nanopi-m6-yx35-dsi1.dtb"
+DTBS="rk3588s-nanopi-m6v1.dtb rk3588s-nanopi-m6-yx35-dsi0.dtb rk3588s-nanopi-m6-yx35-dsi1.dtb"
 
 mkdir -p "${BATOCERA_BINARIES_DIR}/boot/boot"     || exit 1
 mkdir -p "${BATOCERA_BINARIES_DIR}/boot/extlinux" || exit 1
@@ -23,6 +23,7 @@ cp "${BINARIES_DIR}/Image"           "${BATOCERA_BINARIES_DIR}/boot/boot/linux" 
 cp "${BINARIES_DIR}/initrd.lz4"      "${BATOCERA_BINARIES_DIR}/boot/boot/initrd.lz4"      || exit 1
 cp "${BINARIES_DIR}/rootfs.squashfs" "${BATOCERA_BINARIES_DIR}/boot/boot/batocera.update" || exit 1
 cp "${BINARIES_DIR}/rufomaculata"    "${BATOCERA_BINARIES_DIR}/boot/boot/rufomaculata.update" || exit 1
+cp "${BINARIES_DIR}/nanopi-m6/u-boot-rockchip.bin" "${BATOCERA_BINARIES_DIR}/boot/boot/" || exit 1
 
 for dtb in $DTBS
 do

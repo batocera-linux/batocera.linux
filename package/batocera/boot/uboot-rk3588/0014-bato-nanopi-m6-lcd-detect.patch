@@ -48,4 +48,4 @@ diff --git a/configs/nanopi6-series-rk3588s_defconfig b/configs/nanopi6-series-r
  CONFIG_USB_ETHER_SMSC95XX=y
  CONFIG_ERRNO_STR=y
 +CONFIG_USE_PREBOOT=y
-+CONFIG_PREBOOT="setenv fdtfile rk3588s-nanopi-m6.dtb; if i2c dev 5 && i2c read 0x50 0xe0 4 ${scriptaddr} && itest.l *${scriptaddr} == 0x35337879; then setenv fdtfile rk3588s-nanopi-m6-yx35-dsi1.dtb; elif i2c dev 4 && i2c read 0x50 0xe0 4 ${scriptaddr} && itest.l *${scriptaddr} == 0x35337879; then setenv fdtfile rk3588s-nanopi-m6-yx35-dsi0.dtb; fi"
++CONFIG_PREBOOT="setenv fdtfile rk3588s-nanopi-m6v1.dtb; if i2c dev 5 && i2c read 0x50 0xe0 4 ${scriptaddr} && itest.l *${scriptaddr} == 0x35337879; then setenv fdtfile rk3588s-nanopi-m6-yx35-dsi1.dtb; elif i2c dev 4 && i2c read 0x50 0xe0 4 ${scriptaddr} && itest.l *${scriptaddr} == 0x35337879; then setenv fdtfile rk3588s-nanopi-m6-yx35-dsi0.dtb; fi"
