@@ -367,6 +367,7 @@
 - Steam Deck DSP to 1.04-1
 - Touchegg to 2.0.18
 - U-Boot updated to 2026.10 on Allwinner H3, H5, H6, H616, H700 and T527 and Rockchip RK3288 and RK3399 devices
+- UWE5622 Wi-Fi and Bluetooth driver to Dec 10, 2026 build
 - VKD3D Proton to 3.2
 - Vulkan stack to 1.4.370
 - WINE Proton to proton-11.0-3

@@ -6,14 +6,10 @@ Subject: [PATCH] only add the wifi device when the device tree has none
 A sprd,unisoc-wifi node lets udev load the driver from its of alias,
 so skip the hand-made platform device to avoid a second probe.
 ---
- unisocwifi/wl_core.c | 9 +++++++--
- 1 file changed, 7 insertions(+), 2 deletions(-)
-
 diff --git a/unisocwifi/wl_core.c b/unisocwifi/wl_core.c
-index dae97a7..fb608b0 100644
 --- a/unisocwifi/wl_core.c
 +++ b/unisocwifi/wl_core.c
-@@ -753,10 +753,14 @@ static struct platform_driver sprdwl_driver = {
+@@ -771,10 +771,14 @@ static struct platform_driver sprdwl_driver = {
  static struct platform_device *unisoc_pdev;
  static int __init unisoc_wlan_init(void)
  {
@@ -29,10 +25,10 @@ index dae97a7..fb608b0 100644
  		unisoc_pdev = platform_device_alloc("unisoc_wifi", -1);
  		if (platform_device_add(unisoc_pdev) != 0)
  			wl_err("register platform device unisoc wifi failed\n");
-@@ -768,7 +772,8 @@ static int __init unisoc_wlan_init(void)
- static void __exit unisoc_wlan_exit(void)
- {
-     platform_driver_unregister(&sprdwl_driver);
+@@ -789,7 +793,8 @@ static void __exit unisoc_wlan_exit(void)
+ #ifdef CP2_RESET_SUPPORT
+     cancel_work_sync(&sprdwl_reprobe_work);
+ #endif
 -    platform_device_del(unisoc_pdev);
 +    if (unisoc_pdev)
 +        platform_device_del(unisoc_pdev);
