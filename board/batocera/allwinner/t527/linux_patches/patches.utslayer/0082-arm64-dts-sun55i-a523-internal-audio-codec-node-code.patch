@@ -20,15 +20,11 @@ bus/audio plls/dac/adc); they belong to the MCU DSP path. The parent PLLs
 (pll-audio0-4x, pll-audio1-div2/div5) are not referenced either: the CCF
 manages them via CLK_SET_RATE_PARENT of the mcu-ccu.
 ---
- arch/arm64/boot/dts/allwinner/sun55i-a523.dtsi | 14 ++++++++++++++
- 1 file changed, 14 insertions(+)
-
 diff --git a/arch/arm64/boot/dts/allwinner/sun55i-a523.dtsi b/arch/arm64/boot/dts/allwinner/sun55i-a523.dtsi
-index 55672e46b..a31ce8b6b 100644
 --- a/arch/arm64/boot/dts/allwinner/sun55i-a523.dtsi
 +++ b/arch/arm64/boot/dts/allwinner/sun55i-a523.dtsi
-@@ -1223,6 +1223,20 @@ mcu_ccu: clock-controller@7102000 {
- 			#reset-cells = <1>;
+@@ -1453,6 +1453,20 @@ i2s1: i2s@7113000 {
+ 			status = "disabled";
  		};
  
 +		codec: codec@7110000 {
@@ -48,6 +44,3 @@ index 55672e46b..a31ce8b6b 100644
  		i2s2: i2s@7114000 {
  			compatible = "allwinner,sun55i-a523-i2s",
  				     "allwinner,sun50i-r329-i2s";
--- 
-2.53.0
-

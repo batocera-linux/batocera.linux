@@ -24,13 +24,7 @@ card.
 
 Signed-off-by: enthropy7 <enthropy7@users.noreply.github.com>
 ---
- drivers/gpu/drm/sun4i/sun4i_tv.c    | 39 ++++++-
- drivers/gpu/drm/sun4i/sun8i_mixer.c | 57 +++++++++-
- drivers/gpu/drm/sun4i/sun8i_mixer.h |  8 +-
- 3 files changed, 98 insertions(+), 6 deletions(-)
-
 diff --git a/drivers/gpu/drm/sun4i/sun4i_tv.c b/drivers/gpu/drm/sun4i/sun4i_tv.c
-index 111111111111..222222222222 100644
 --- a/drivers/gpu/drm/sun4i/sun4i_tv.c
 +++ b/drivers/gpu/drm/sun4i/sun4i_tv.c
 @@ -9,6 +9,7 @@
@@ -80,7 +74,7 @@ index 111111111111..222222222222 100644
 +	if (!quirks)
 +		return -EINVAL;
 +
- 	tv = devm_kzalloc(dev, sizeof(*tv), GFP_KERNEL);
+ 	tv = devm_kzalloc_obj(dev, *tv);
  	if (!tv)
  		return -ENOMEM;
 @@ -476,6 +492,11 @@ static int sun4i_tv_bind(struct device *dev, struct device *master,
@@ -95,7 +89,7 @@ index 111111111111..222222222222 100644
  	drm_encoder_helper_add(&tv->encoder,
  			       &sun4i_tv_helper_funcs);
  	ret = drm_encoder_init(drm, &tv->encoder, &sun4i_tv_funcs,
-@@ -553,8 +574,22 @@ static void sun4i_tv_remove(struct platform_device *pdev)
+@@ -555,8 +576,22 @@ static void sun4i_tv_remove(struct platform_device *pdev)
  	component_del(&pdev->dev, &sun4i_tv_ops);
  }
  
@@ -120,7 +114,6 @@ index 111111111111..222222222222 100644
  };
  MODULE_DEVICE_TABLE(of, sun4i_tv_of_table);
 diff --git a/drivers/gpu/drm/sun4i/sun8i_mixer.c b/drivers/gpu/drm/sun4i/sun8i_mixer.c
-index 111111111111..222222222222 100644
 --- a/drivers/gpu/drm/sun4i/sun8i_mixer.c
 +++ b/drivers/gpu/drm/sun4i/sun8i_mixer.c
 @@ -40,6 +40,16 @@ struct de2_fmt_info {
@@ -172,7 +165,7 @@ index 111111111111..222222222222 100644
  };
  
  static const struct sunxi_engine_ops sun50i_engine_ops = {
-@@ -818,6 +846,25 @@ static const struct sun8i_mixer_cfg sun8i_h3_mixer0_cfg = {
+@@ -825,6 +853,25 @@ static const struct sun8i_mixer_cfg sun8i_h3_mixer0_cfg = {
  	.vi_num		= 1,
  };
  
@@ -198,7 +191,7 @@ index 111111111111..222222222222 100644
  static const struct sun8i_mixer_cfg sun8i_r40_mixer0_cfg = {
  	.lay_cfg = {
  		.ccsc		= CCSC_MIXER0_LAYOUT,
-@@ -953,6 +1000,10 @@ static const struct of_device_id sun8i_mixer_of_table[] = {
+@@ -960,6 +1007,10 @@ static const struct of_device_id sun8i_mixer_of_table[] = {
  		.compatible = "allwinner,sun8i-h3-de2-mixer-0",
  		.data = &sun8i_h3_mixer0_cfg,
  	},
@@ -210,7 +203,6 @@ index 111111111111..222222222222 100644
  		.compatible = "allwinner,sun8i-r40-de2-mixer-0",
  		.data = &sun8i_r40_mixer0_cfg,
 diff --git a/drivers/gpu/drm/sun4i/sun8i_mixer.h b/drivers/gpu/drm/sun4i/sun8i_mixer.h
-index 111111111111..222222222222 100644
 --- a/drivers/gpu/drm/sun4i/sun8i_mixer.h
 +++ b/drivers/gpu/drm/sun4i/sun8i_mixer.h
 @@ -125,6 +125,13 @@
@@ -235,6 +227,3 @@ index 111111111111..222222222222 100644
  
  #define SUN50I_MIXER_FCE_EN			0x70000
  #define SUN50I_MIXER_PEAK_EN			0x70800
--- 
-Armbian
-

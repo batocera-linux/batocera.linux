@@ -18,14 +18,7 @@ simultaneous stream supported").
 Co-authored-by: opencode <noreply@opencode.ai>
 Signed-off-by: Juan Sanchez <juanesf91@gmail.com>
 ---
- arch/arm64/boot/dts/allwinner/sun55i-a523.dtsi            |  1 +
- arch/arm64/boot/dts/allwinner/sun55i-a527-cubie-a5e.dts   | 38 ++++++++++
- arch/arm64/boot/dts/allwinner/sun55i-t527-avaota-a1.dts   | 38 ++++++++++
- arch/arm64/boot/dts/allwinner/sun55i-t527-orangepi-4a.dts | 38 ++++++++++
- 4 files changed, 115 insertions(+)
-
 diff --git a/arch/arm64/boot/dts/allwinner/sun55i-a523.dtsi b/arch/arm64/boot/dts/allwinner/sun55i-a523.dtsi
-index 111111111111..222222222222 100644
 --- a/arch/arm64/boot/dts/allwinner/sun55i-a523.dtsi
 +++ b/arch/arm64/boot/dts/allwinner/sun55i-a523.dtsi
 @@ -326,6 +326,7 @@ hdmi: hdmi@5520000 {
@@ -37,10 +30,9 @@ index 111111111111..222222222222 100644
  
  			ports {
 diff --git a/arch/arm64/boot/dts/allwinner/sun55i-a527-cubie-a5e.dts b/arch/arm64/boot/dts/allwinner/sun55i-a527-cubie-a5e.dts
-index 111111111111..222222222222 100644
 --- a/arch/arm64/boot/dts/allwinner/sun55i-a527-cubie-a5e.dts
 +++ b/arch/arm64/boot/dts/allwinner/sun55i-a527-cubie-a5e.dts
-@@ -96,6 +96,40 @@ hdmi_con_in: endpoint {
+@@ -65,6 +65,40 @@ hdmi_con_in: endpoint {
  		};
  	};
  
@@ -81,7 +73,7 @@ index 111111111111..222222222222 100644
  	leds {
  		compatible = "gpio-leds";
  
-@@ -614,3 +648,7 @@ hdmi_out_con: endpoint {
+@@ -576,3 +610,7 @@ hdmi_out_con: endpoint {
  		remote-endpoint = <&hdmi_con_in>;
  	};
  };
@@ -90,10 +82,9 @@ index 111111111111..222222222222 100644
 +	status = "okay";
 +};
 diff --git a/arch/arm64/boot/dts/allwinner/sun55i-t527-avaota-a1.dts b/arch/arm64/boot/dts/allwinner/sun55i-t527-avaota-a1.dts
-index 111111111111..222222222222 100644
 --- a/arch/arm64/boot/dts/allwinner/sun55i-t527-avaota-a1.dts
 +++ b/arch/arm64/boot/dts/allwinner/sun55i-t527-avaota-a1.dts
-@@ -132,6 +132,40 @@ hdmi_con_in: endpoint {
+@@ -446,6 +446,40 @@ hdmi_con_in: endpoint {
  			};
  		};
  	};
@@ -133,8 +124,8 @@ index 111111111111..222222222222 100644
 +	};
  };
  
- &ehci0 {
-@@ -609,3 +643,7 @@ hdmi_out_con: endpoint {
+ &r_pio {
+@@ -565,3 +599,7 @@ hdmi_out_con: endpoint {
  		remote-endpoint = <&hdmi_con_in>;
  	};
  };
@@ -143,7 +134,6 @@ index 111111111111..222222222222 100644
 +	status = "okay";
 +};
 diff --git a/arch/arm64/boot/dts/allwinner/sun55i-t527-orangepi-4a.dts b/arch/arm64/boot/dts/allwinner/sun55i-t527-orangepi-4a.dts
-index 111111111111..222222222222 100644
 --- a/arch/arm64/boot/dts/allwinner/sun55i-t527-orangepi-4a.dts
 +++ b/arch/arm64/boot/dts/allwinner/sun55i-t527-orangepi-4a.dts
 @@ -70,6 +70,40 @@ hdmi_con_in: endpoint {
@@ -195,6 +185,3 @@ index 111111111111..222222222222 100644
 +&i2s2 {
 +	status = "okay";
 +};
--- 
-Armbian
-
