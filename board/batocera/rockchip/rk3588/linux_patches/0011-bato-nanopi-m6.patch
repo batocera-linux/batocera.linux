@@ -1,0 +1,48 @@
+NanoPi M6: IR receiver, pwm5 fan header, a steady SYS LED and SD card
+activity on LED1.
+
+--- a/arch/arm64/boot/dts/rockchip/rk3588s-nanopi-m6v1.dts
++++ b/arch/arm64/boot/dts/rockchip/rk3588s-nanopi-m6v1.dts
+@@ -26,6 +26,21 @@
+ 			"Headphone", "Headphones",
+ 			"Microphone", "Microphone Jack";
+ 	};
++
++	// Batocera - IR receiver on the pwm3 m0 pin
++	ir-receiver {
++		compatible = "gpio-ir-receiver";
++		gpios = <&gpio0 RK_PD4 GPIO_ACTIVE_LOW>;
++	};
++
++	// Batocera - fan header on pwm5m1
++	fan: pwm-fan {
++		compatible = "pwm-fan";
++		#cooling-cells = <2>;
++		cooling-levels = <0 35 64 100 150 255>;
++		fan-supply = <&vcc5v0_sys>;
++		pwms = <&pwm5 0 50000 0>;
++	};
+ };
+ 
+ &i2c7 {
+@@ -55,3 +70,20 @@
+ 		};
+ 	};
+ };
++
++// Batocera - fan header on pwm5m1
++&pwm5 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&pwm5m1_pins>;
++	status = "okay";
++};
++
++// Batocera - steady when on, off in standby
++&sys_led {
++	linux,default-trigger = "default-on";
++};
++
++// Batocera - SD card activity
++&user_led {
++	linux,default-trigger = "mmc0";
++};
