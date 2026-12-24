@@ -324,6 +324,7 @@
 - Allwinner H700 device kernel updated to 7.4
 - ALSA library to 1.2.16.1 and utilities to 1.2.16
 - Amlogic A311D2 kernel updated to 7.4
+- Amlogic S9gen4 device kernel updated to 7.4
 - Armbian firmware to Dec 12, 2026 build
 - Buildroot to 2026.11
 - Cabextract to v1.12

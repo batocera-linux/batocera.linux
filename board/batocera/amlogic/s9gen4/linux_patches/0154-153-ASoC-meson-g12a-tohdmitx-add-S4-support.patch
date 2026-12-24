@@ -19,11 +19,7 @@ Signed-off-by: jiebing chen <jiebing.chen@amlogic.com>
 Assisted-by: Claude:claude-opus-5-5
 Signed-off-by: Christian Hewitt <christianshewitt@gmail.com>
 ---
- sound/soc/meson/g12a-tohdmitx.c | 76 ++++++++++++++++++++++++++++++++-
- 1 file changed, 74 insertions(+), 2 deletions(-)
-
 diff --git a/sound/soc/meson/g12a-tohdmitx.c b/sound/soc/meson/g12a-tohdmitx.c
-index 57223bde7dcf..8490d73c4042 100644
 --- a/sound/soc/meson/g12a-tohdmitx.c
 +++ b/sound/soc/meson/g12a-tohdmitx.c
 @@ -19,6 +19,10 @@
@@ -159,7 +155,7 @@ index 57223bde7dcf..8490d73c4042 100644
 +
  	ret = device_reset(dev);
  	if (ret)
- 		return ret;
+ 		return dev_err_probe(dev, ret, "failed to reset device\n");
 @@ -217,7 +289,7 @@ static int g12a_tohdmitx_probe(struct platform_device *pdev)
  	}
  
@@ -169,6 +165,3 @@ index 57223bde7dcf..8490d73c4042 100644
  			ARRAY_SIZE(g12a_tohdmitx_dai_drv));
  }
  
--- 
-2.43.0
-

@@ -16,14 +16,7 @@ for colorspace changes, which also reprogram the colour conversion.
 Assisted-by: Claude:claude-opus-5-5
 Signed-off-by: Christian Hewitt <christianshewitt@gmail.com>
 ---
- drivers/gpu/drm/meson/Kconfig              |  1 +
- drivers/gpu/drm/meson/meson_crtc.c         |  3 ++
- drivers/gpu/drm/meson/meson_encoder_hdmi.c | 49 +++++++++++++++++++++-
- drivers/gpu/drm/meson/meson_encoder_hdmi.h |  4 ++
- 4 files changed, 55 insertions(+), 2 deletions(-)
-
 diff --git a/drivers/gpu/drm/meson/Kconfig b/drivers/gpu/drm/meson/Kconfig
-index 0dc5ca21e4fc..ffc3077c9eac 100644
 --- a/drivers/gpu/drm/meson/Kconfig
 +++ b/drivers/gpu/drm/meson/Kconfig
 @@ -6,6 +6,7 @@ config DRM_MESON
@@ -35,7 +28,6 @@ index 0dc5ca21e4fc..ffc3077c9eac 100644
  	select DRM_GEM_DMA_HELPER
  	select DRM_DISPLAY_CONNECTOR
 diff --git a/drivers/gpu/drm/meson/meson_crtc.c b/drivers/gpu/drm/meson/meson_crtc.c
-index b77d2d24ead1..8b6fb51c8d80 100644
 --- a/drivers/gpu/drm/meson/meson_crtc.c
 +++ b/drivers/gpu/drm/meson/meson_crtc.c
 @@ -19,6 +19,7 @@
@@ -56,18 +48,17 @@ index b77d2d24ead1..8b6fb51c8d80 100644
  
  static const struct drm_crtc_helper_funcs meson_crtc_helper_funcs = {
 diff --git a/drivers/gpu/drm/meson/meson_encoder_hdmi.c b/drivers/gpu/drm/meson/meson_encoder_hdmi.c
-index f383df2b067e..2238c287a666 100644
 --- a/drivers/gpu/drm/meson/meson_encoder_hdmi.c
 +++ b/drivers/gpu/drm/meson/meson_encoder_hdmi.c
 @@ -23,6 +23,7 @@
  #include <drm/drm_edid.h>
+ #include <drm/drm_encoder.h>
  #include <drm/drm_probe_helper.h>
- #include <drm/drm_simple_kms_helper.h>
 +#include <drm/display/drm_hdmi_helper.h>
  
  #include <linux/media-bus-format.h>
  #include <linux/videodev2.h>
-@@ -431,8 +432,7 @@ static int meson_encoder_hdmi_atomic_check(struct drm_bridge *bridge,
+@@ -429,8 +430,7 @@ static int meson_encoder_hdmi_atomic_check(struct drm_bridge *bridge,
  
  	dev_dbg(priv->dev, "output_bus_fmt %lx\n", encoder_hdmi->output_bus_fmt);
  
@@ -77,7 +68,7 @@ index f383df2b067e..2238c287a666 100644
  		crtc_state->mode_changed = true;
  
  	return 0;
-@@ -548,6 +548,51 @@ int meson_encoder_hdmi_probe(struct meson_drm *priv)
+@@ -551,6 +551,51 @@ int meson_encoder_hdmi_probe(struct meson_drm *priv)
  	return 0;
  }
  
@@ -130,7 +121,6 @@ index f383df2b067e..2238c287a666 100644
  {
  	struct meson_encoder_hdmi *meson_encoder_hdmi;
 diff --git a/drivers/gpu/drm/meson/meson_encoder_hdmi.h b/drivers/gpu/drm/meson/meson_encoder_hdmi.h
-index fd5485875db8..cc7edaacf861 100644
 --- a/drivers/gpu/drm/meson/meson_encoder_hdmi.h
 +++ b/drivers/gpu/drm/meson/meson_encoder_hdmi.h
 @@ -7,7 +7,11 @@
@@ -145,6 +135,3 @@ index fd5485875db8..cc7edaacf861 100644
  void meson_encoder_hdmi_remove(struct meson_drm *priv);
  
  #endif /* __MESON_ENCODER_HDMI_H */
--- 
-2.43.0
-

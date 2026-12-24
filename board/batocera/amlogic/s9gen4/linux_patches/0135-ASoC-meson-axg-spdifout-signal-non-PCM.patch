@@ -15,11 +15,7 @@ sets the control after hw_params has returned.
 Assisted-by: Claude:claude-opus-5
 Signed-off-by: Christian Hewitt <christianshewitt@gmail.com>
 ---
- sound/soc/meson/axg-spdifout.c | 87 ++++++++++++++++++++++++++++++++--
- 1 file changed, 83 insertions(+), 4 deletions(-)
-
 diff --git a/sound/soc/meson/axg-spdifout.c b/sound/soc/meson/axg-spdifout.c
-index 84868fe574e0..9b9c75b6bbd4 100644
 --- a/sound/soc/meson/axg-spdifout.c
 +++ b/sound/soc/meson/axg-spdifout.c
 @@ -10,6 +10,7 @@
@@ -169,7 +165,7 @@ index 84868fe574e0..9b9c75b6bbd4 100644
  	void __iomem *regs;
 +	int ret;
  
- 	priv = devm_kzalloc(dev, sizeof(*priv), GFP_KERNEL);
+ 	priv = devm_kzalloc_obj(dev, *priv);
  	if (!priv)
  		return -ENOMEM;
  	platform_set_drvdata(pdev, priv);
@@ -182,6 +178,3 @@ index 84868fe574e0..9b9c75b6bbd4 100644
  	regs = devm_platform_ioremap_resource(pdev, 0);
  	if (IS_ERR(regs))
  		return PTR_ERR(regs);
--- 
-2.43.0
-
