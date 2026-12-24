@@ -9,13 +9,7 @@ and open recovers the MAC. Request a reset after a WoL resume.
 
 Signed-off-by: Igor Pecovnik <igor@armbian.com>
 ---
- drivers/net/ethernet/stmicro/stmmac/dwmac-meson8b.c | 2 ++
- drivers/net/ethernet/stmicro/stmmac/stmmac_main.c   | 4 ++++
- include/linux/stmmac.h                              | 1 +
- 3 files changed, 7 insertions(+)
-
 diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac-meson8b.c b/drivers/net/ethernet/stmicro/stmmac/dwmac-meson8b.c
-index e4d5c41294f4..3f730023b232 100644
 --- a/drivers/net/ethernet/stmicro/stmmac/dwmac-meson8b.c
 +++ b/drivers/net/ethernet/stmicro/stmmac/dwmac-meson8b.c
 @@ -460,6 +460,8 @@ static int meson8b_dwmac_probe(struct platform_device *pdev)
@@ -28,12 +22,11 @@ index e4d5c41294f4..3f730023b232 100644
  	return stmmac_dvr_probe(&pdev->dev, plat_dat, &stmmac_res);
  }
 diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
-index b837e8e27a35..8ff11527d8fe 100644
 --- a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
 +++ b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
-@@ -8393,6 +8393,10 @@ int stmmac_resume(struct device *dev)
- 
- 	netif_device_attach(ndev);
+@@ -8443,6 +8443,10 @@ int stmmac_suspend(struct device *dev)
+ 	if (priv->plat->suspend)
+ 		return priv->plat->suspend(dev, priv->plat->bsp_priv);
  
 +	/* Some MACs stall after the WoL power-down mode. Reset them. */
 +	if (priv->wolopts && (priv->plat->flags & STMMAC_FLAG_RESET_AFTER_WOL))
@@ -41,9 +34,8 @@ index b837e8e27a35..8ff11527d8fe 100644
 +
  	return 0;
  }
- EXPORT_SYMBOL_GPL(stmmac_resume);
+ EXPORT_SYMBOL_GPL(stmmac_suspend);
 diff --git a/include/linux/stmmac.h b/include/linux/stmmac.h
-index 4430b967abde..243427e7f6d4 100644
 --- a/include/linux/stmmac.h
 +++ b/include/linux/stmmac.h
 @@ -211,6 +211,7 @@ enum dwmac_core_type {

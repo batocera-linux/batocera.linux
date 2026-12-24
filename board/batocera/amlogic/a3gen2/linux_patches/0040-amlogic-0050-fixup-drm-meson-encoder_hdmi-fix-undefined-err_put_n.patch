@@ -19,17 +19,13 @@ directly, matching the pattern used for the next_bridge failure.
 
 Signed-off-by: Christian Hewitt <christianshewitt@gmail.com>
 ---
- drivers/gpu/drm/meson/meson_encoder_hdmi.c | 16 +++++-----------
- 1 file changed, 5 insertions(+), 11 deletions(-)
-
 diff --git a/drivers/gpu/drm/meson/meson_encoder_hdmi.c b/drivers/gpu/drm/meson/meson_encoder_hdmi.c
-index 39b35334984e..b233e39a33b6 100644
 --- a/drivers/gpu/drm/meson/meson_encoder_hdmi.c
 +++ b/drivers/gpu/drm/meson/meson_encoder_hdmi.c
-@@ -370,30 +370,24 @@ int meson_encoder_hdmi_probe(struct meson_drm *priv)
- 	/* Encoder */
- 	ret = drm_simple_encoder_init(priv->drm, &meson_encoder_hdmi->encoder,
- 				      DRM_MODE_ENCODER_TMDS);
+@@ -373,30 +373,24 @@ int meson_encoder_hdmi_probe(struct meson_drm *priv)
+ 	ret = drm_encoder_init(priv->drm, &meson_encoder_hdmi->encoder,
+ 			       &meson_encoder_hdmi_funcs,
+ 			       DRM_MODE_ENCODER_TMDS, NULL);
 -	if (ret) {
 -		dev_err_probe(priv->dev, ret, "Failed to init HDMI encoder\n");
 -		goto err_put_node;
@@ -62,6 +58,3 @@ index 39b35334984e..b233e39a33b6 100644
  
  	/*
  	 * We should have now in place:
--- 
-2.43.0
-
