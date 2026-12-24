@@ -5,7 +5,7 @@
 - Amlogic A311D2 moves from the vendor kernel to mainline Linux, with a source-built U-Boot
 - Orange Pi 5 Max and 5 Ultra move to the RK3588 mainline kernel, with Wi-Fi through the bcmdhd driver
 - Orange Pi 5 Pro, Banana Pi M7 / ArmSoM Sige7, NanoPi M6, Firefly ROC-RK3588S-PC / Station M3 and Mekotronics R58X move to the RK3588 mainline kernel, the RK3588 vendor kernel image is removed
-- Orange Pi 4A (T527) moves from the vendor 5.15 kernel to mainline Linux 7.3.5 with mainline U-Boot
+- Orange Pi 4A (T527) moves from the vendor 5.15 kernel to mainline Linux 7.4 with mainline U-Boot
 - Anbernic H700 handhelds now have just two images, one per memory type (LPDDR4 and LPDDR3)
   You will have to manually set the device type if not upgrading from a previous version
 - Ikemen GO moves to v1.0.0, games made for older versions need its external, data and font folders
