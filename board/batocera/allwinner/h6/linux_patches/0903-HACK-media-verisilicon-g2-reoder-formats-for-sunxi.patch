@@ -1,0 +1,46 @@
+From 2d70731d51cd053c8be2951b1e6879b360425cf9 Mon Sep 17 00:00:00 2001
+From: Jernej Skrabec <jernej.skrabec@gmail.com>
+Date: Tue, 16 Dec 2025 21:29:04 +0100
+Subject: [PATCH] HACK: media: verisilicon: g2: reoder formats for Cedrus
+
+Signed-off-by: Jernej Skrabec <jernej.skrabec@gmail.com>
+---
+diff --git a/drivers/media/platform/verisilicon/sunxi_vpu_hw.c b/drivers/media/platform/verisilicon/sunxi_vpu_hw.c
+--- a/drivers/media/platform/verisilicon/sunxi_vpu_hw.c
++++ b/drivers/media/platform/verisilicon/sunxi_vpu_hw.c
+@@ -11,7 +11,7 @@
+ 
+ static const struct hantro_fmt sunxi_vpu_postproc_fmts[] = {
+ 	{
+-		.fourcc = V4L2_PIX_FMT_NV12,
++		.fourcc = V4L2_PIX_FMT_P010,
+ 		.codec_mode = HANTRO_MODE_NONE,
+ 		.postprocessed = true,
+ 		.frmsize = {
+@@ -24,7 +24,7 @@ static const struct hantro_fmt sunxi_vpu_postproc_fmts[] = {
+ 		},
+ 	},
+ 	{
+-		.fourcc = V4L2_PIX_FMT_P010,
++		.fourcc = V4L2_PIX_FMT_NV12,
+ 		.codec_mode = HANTRO_MODE_NONE,
+ 		.postprocessed = true,
+ 		.frmsize = {
+@@ -40,7 +40,7 @@ static const struct hantro_fmt sunxi_vpu_postproc_fmts[] = {
+ 
+ static const struct hantro_fmt sunxi_vpu_dec_fmts[] = {
+ 	{
+-		.fourcc = V4L2_PIX_FMT_NV12_4L4,
++		.fourcc = V4L2_PIX_FMT_P010_4L4,
+ 		.codec_mode = HANTRO_MODE_NONE,
+ 		.match_depth = true,
+ 		.frmsize = {
+@@ -53,7 +53,7 @@ static const struct hantro_fmt sunxi_vpu_dec_fmts[] = {
+ 		},
+ 	},
+ 	{
+-		.fourcc = V4L2_PIX_FMT_P010_4L4,
++		.fourcc = V4L2_PIX_FMT_NV12_4L4,
+ 		.codec_mode = HANTRO_MODE_NONE,
+ 		.match_depth = true,
+ 		.frmsize = {

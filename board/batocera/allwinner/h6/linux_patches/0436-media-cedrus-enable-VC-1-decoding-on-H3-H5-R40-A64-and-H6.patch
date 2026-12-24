@@ -1,0 +1,64 @@
+From 247cba18812b816afe38b47f13e61ade2d70818a Mon Sep 17 00:00:00 2001
+From: Jernej Skrabec <jernej.skrabec@gmail.com>
+Date: Wed, 7 Oct 2026 17:57:48 +0200
+Subject: [PATCH] media: cedrus: enable VC-1 decoding on H3, H5, R40, A64 and
+ H6
+
+The video engine of these SoCs decodes VC-1 as well, as the vendor
+library does on them.
+
+Signed-off-by: Jernej Skrabec <jernej.skrabec@gmail.com>
+---
+diff --git a/drivers/staging/media/sunxi/cedrus/cedrus.c b/drivers/staging/media/sunxi/cedrus/cedrus.c
+--- a/drivers/staging/media/sunxi/cedrus/cedrus.c
++++ b/drivers/staging/media/sunxi/cedrus/cedrus.c
+@@ -746,7 +746,8 @@ static const struct cedrus_variant sun8i_h3_cedrus_variant = {
+ 			  CEDRUS_CAPABILITY_MPEG2_DEC |
+ 			  CEDRUS_CAPABILITY_H264_DEC |
+ 			  CEDRUS_CAPABILITY_H265_DEC |
+-			  CEDRUS_CAPABILITY_VP8_DEC,
++			  CEDRUS_CAPABILITY_VP8_DEC |
++			  CEDRUS_CAPABILITY_VC1_DEC,
+ 	.mod_rate	= 402000000,
+ };
+ 
+@@ -760,7 +761,8 @@ static const struct cedrus_variant sun8i_r40_cedrus_variant = {
+ 	.capabilities	= CEDRUS_CAPABILITY_UNTILED |
+ 			  CEDRUS_CAPABILITY_MPEG2_DEC |
+ 			  CEDRUS_CAPABILITY_H264_DEC |
+-			  CEDRUS_CAPABILITY_VP8_DEC,
++			  CEDRUS_CAPABILITY_VP8_DEC |
++			  CEDRUS_CAPABILITY_VC1_DEC,
+ 	.mod_rate	= 297000000,
+ };
+ 
+@@ -777,7 +779,8 @@ static const struct cedrus_variant sun50i_a64_cedrus_variant = {
+ 			  CEDRUS_CAPABILITY_MPEG2_DEC |
+ 			  CEDRUS_CAPABILITY_H264_DEC |
+ 			  CEDRUS_CAPABILITY_H265_DEC |
+-			  CEDRUS_CAPABILITY_VP8_DEC,
++			  CEDRUS_CAPABILITY_VP8_DEC |
++			  CEDRUS_CAPABILITY_VC1_DEC,
+ 	.mod_rate	= 402000000,
+ };
+ 
+@@ -786,7 +789,8 @@ static const struct cedrus_variant sun50i_h5_cedrus_variant = {
+ 			  CEDRUS_CAPABILITY_MPEG2_DEC |
+ 			  CEDRUS_CAPABILITY_H264_DEC |
+ 			  CEDRUS_CAPABILITY_H265_DEC |
+-			  CEDRUS_CAPABILITY_VP8_DEC,
++			  CEDRUS_CAPABILITY_VP8_DEC |
++			  CEDRUS_CAPABILITY_VC1_DEC,
+ 	.mod_rate	= 402000000,
+ };
+ 
+@@ -796,7 +800,8 @@ static const struct cedrus_variant sun50i_h6_cedrus_variant = {
+ 			  CEDRUS_CAPABILITY_H264_DEC |
+ 			  CEDRUS_CAPABILITY_H265_DEC |
+ 			  CEDRUS_CAPABILITY_H265_10_DEC |
+-			  CEDRUS_CAPABILITY_VP8_DEC,
++			  CEDRUS_CAPABILITY_VP8_DEC |
++			  CEDRUS_CAPABILITY_VC1_DEC,
+ 	.mod_rate	= 648000000,
+ };
+ 

@@ -1,0 +1,252 @@
+From b3664d8d5ac63b823ab79c613ca579ddabe4a26a Mon Sep 17 00:00:00 2001
+From: Jernej Skrabec <jernej.skrabec@gmail.com>
+Date: Mon, 20 Jul 2026 07:20:54 +0200
+Subject: [PATCH 252/273] drm/sun4i: Disable planes when their CRTC gets
+ disabled
+
+Plane updates are committed with the active-only flag, so planes on a
+CRTC that is being disabled are never committed. The engine then keeps
+scanning out stale buffer addresses once the CRTC is enabled again,
+reading freed buffers through the IOMMU.
+
+Give the planes real atomic_disable callbacks and run them from the
+CRTC atomic_disable hook.
+
+Signed-off-by: Jernej Skrabec <jernej.skrabec@gmail.com>
+---
+diff --git a/drivers/gpu/drm/sun4i/sun4i_crtc.c b/drivers/gpu/drm/sun4i/sun4i_crtc.c
+--- a/drivers/gpu/drm/sun4i/sun4i_crtc.c
++++ b/drivers/gpu/drm/sun4i/sun4i_crtc.c
+@@ -131,11 +131,23 @@ static void sun4i_crtc_atomic_flush(struct drm_crtc *crtc,
+ static void sun4i_crtc_atomic_disable(struct drm_crtc *crtc,
+ 				      struct drm_atomic_commit *state)
+ {
++	struct drm_crtc_state *old_state = drm_atomic_get_old_crtc_state(state,
++									 crtc);
+ 	struct drm_encoder *encoder = sun4i_crtc_get_encoder(crtc);
+ 	struct sun4i_crtc *scrtc = drm_crtc_to_sun4i_crtc(crtc);
+ 
+ 	DRM_DEBUG_DRIVER("Disabling the CRTC\n");
+ 
++	/*
++	 * Planes are only committed on active CRTCs, so they must be
++	 * disabled here. Otherwise the engine would keep scanning out
++	 * stale buffer addresses when the CRTC is enabled again.
++	 */
++	drm_atomic_helper_disable_planes_on_crtc(old_state, false);
++	sunxi_engine_commit(scrtc->engine, crtc, state);
++	sunxi_engine_sync(scrtc->engine);
++	sunxi_engine_wait_for_scanout(scrtc->engine, crtc);
++
+ 	drm_crtc_vblank_off(crtc);
+ 
+ 	sun4i_tcon_set_status(scrtc->tcon, encoder, false);
+diff --git a/drivers/gpu/drm/sun4i/sun4i_framebuffer.c b/drivers/gpu/drm/sun4i/sun4i_framebuffer.c
+--- a/drivers/gpu/drm/sun4i/sun4i_framebuffer.c
++++ b/drivers/gpu/drm/sun4i/sun4i_framebuffer.c
+@@ -13,8 +13,10 @@
+ #include <drm/drm_framebuffer.h>
+ #include <drm/drm_gem_framebuffer_helper.h>
+ 
++#include "sun4i_crtc.h"
+ #include "sun4i_drv.h"
+ #include "sun4i_framebuffer.h"
++#include "sunxi_engine.h"
+ 
+ static const struct drm_framebuffer_funcs sun4i_fb_funcs = {
+ 	.destroy	= drm_gem_fb_destroy,
+@@ -58,9 +60,32 @@ static const struct drm_mode_config_funcs sun4i_de_mode_config_funcs = {
+ 	.fb_create		= sun4i_fb_create,
+ };
+ 
++static bool
++sun4i_de_crtc_needs_scanout_wait(struct drm_atomic_commit *state,
++				 struct drm_crtc *crtc)
++{
++	struct drm_plane_state *old_plane_state;
++	struct drm_plane_state *new_plane_state;
++	struct drm_plane *plane;
++	int i;
++
++	for_each_oldnew_plane_in_state(state, plane, old_plane_state,
++				       new_plane_state, i) {
++		if (old_plane_state->crtc == crtc && old_plane_state->fb &&
++		    (new_plane_state->crtc != crtc ||
++		     new_plane_state->fb != old_plane_state->fb))
++			return true;
++	}
++
++	return false;
++}
++
+ static void sun4i_de_atomic_commit_tail(struct drm_atomic_commit *state)
+ {
++	struct drm_crtc_state *new_crtc_state;
+ 	struct drm_device *dev = state->dev;
++	struct drm_crtc *crtc;
++	int i;
+ 
+ 	drm_atomic_helper_commit_modeset_disables(dev, state);
+ 	drm_atomic_helper_commit_crtc_enable(dev, state);
+@@ -79,6 +104,16 @@ static void sun4i_de_atomic_commit_tail(struct drm_atomic_commit *state)
+ 	 * scans out from them for one more frame.
+ 	 */
+ 	drm_atomic_helper_wait_for_vblanks(dev, state);
++	for_each_new_crtc_in_state(state, crtc, new_crtc_state, i) {
++		struct sun4i_crtc *scrtc;
++
++		if (!new_crtc_state->active ||
++		    !sun4i_de_crtc_needs_scanout_wait(state, crtc))
++			continue;
++
++		scrtc = drm_crtc_to_sun4i_crtc(crtc);
++		sunxi_engine_wait_for_scanout(scrtc->engine, crtc);
++	}
+ 	drm_atomic_helper_cleanup_planes(dev, state);
+ }
+ 
+diff --git a/drivers/gpu/drm/sun4i/sun8i_mixer.c b/drivers/gpu/drm/sun4i/sun8i_mixer.c
+--- a/drivers/gpu/drm/sun4i/sun8i_mixer.c
++++ b/drivers/gpu/drm/sun4i/sun8i_mixer.c
+@@ -9,6 +9,7 @@
+ 
+ #include <linux/component.h>
+ #include <linux/dma-mapping.h>
++#include <linux/iopoll.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
+ #include <linux/of_device.h>
+@@ -485,6 +486,22 @@ static void sun8i_mixer_sync(struct sunxi_engine *engine)
+ 	sun8i_rdma_sync(mixer->rdma);
+ }
+ 
++static void sun8i_mixer_wait_for_scanout(struct sunxi_engine *engine,
++					 struct drm_crtc *crtc)
++{
++	struct sun8i_mixer *mixer = engine_to_sun8i_mixer(engine);
++	u32 val;
++	int ret;
++
++	ret = readl_poll_timeout(mixer->base + SUN8I_MIXER_GLOBAL_DBUFF,
++				 val,
++				 !(val & SUN8I_MIXER_GLOBAL_DBUFF_ENABLE),
++				 10, 50000);
++	if (ret)
++		pr_warn("sun8i-mixer %pOF: double buffer sync timed out\n",
++			mixer->engine.node);
++}
++
+ static const struct sunxi_engine_ops sun50i_engine_ops = {
+ 	.sync		= sun8i_mixer_sync,
+ 	.commit		= sun8i_mixer_commit,
+@@ -492,6 +509,13 @@ static const struct sunxi_engine_ops sun50i_engine_ops = {
+ 	.mode_set	= sun8i_mixer_mode_set,
+ };
+ 
++static const struct sunxi_engine_ops sun50i_de3_engine_ops = {
++	.wait_for_scanout = sun8i_mixer_wait_for_scanout,
++	.commit		  = sun8i_mixer_commit,
++	.layers_init	  = sun8i_layers_init,
++	.mode_set	  = sun8i_mixer_mode_set,
++};
++
+ static int sun8i_mixer_of_get_id(struct device_node *node)
+ {
+ 	struct device_node *ep, *remote;
+@@ -649,6 +673,8 @@ static int sun8i_mixer_bind(struct device *dev, struct device *master,
+ 
+ 	if (mixer->cfg->de_type == SUN8I_MIXER_DE33)
+ 		mixer->engine.ops = &sun50i_engine_ops;
++	else if (mixer->cfg->de_type == SUN8I_MIXER_DE3)
++		mixer->engine.ops = &sun50i_de3_engine_ops;
+ 	else
+ 		mixer->engine.ops = &sun8i_engine_ops;
+ 
+diff --git a/drivers/gpu/drm/sun4i/sun8i_ui_layer.c b/drivers/gpu/drm/sun4i/sun8i_ui_layer.c
+--- a/drivers/gpu/drm/sun4i/sun8i_ui_layer.c
++++ b/drivers/gpu/drm/sun4i/sun8i_ui_layer.c
+@@ -179,6 +179,14 @@ static int sun8i_ui_layer_atomic_check(struct drm_plane *plane,
+ }
+ 
+ 
++static void sun8i_ui_layer_atomic_disable(struct drm_plane *plane,
++					  struct drm_atomic_commit *state)
++{
++	struct sun8i_layer *layer = plane_to_sun8i_layer(plane);
++
++	sun8i_ui_layer_disable(layer);
++}
++
+ static void sun8i_ui_layer_atomic_update(struct drm_plane *plane,
+ 					 struct drm_atomic_commit *state)
+ {
+@@ -199,6 +207,7 @@ static void sun8i_ui_layer_atomic_update(struct drm_plane *plane,
+ static const struct drm_plane_helper_funcs sun8i_ui_layer_helper_funcs = {
+ 	.atomic_check	= sun8i_ui_layer_atomic_check,
+ 	.atomic_update	= sun8i_ui_layer_atomic_update,
++	.atomic_disable	= sun8i_ui_layer_atomic_disable,
+ };
+ 
+ static const struct drm_plane_funcs sun8i_ui_layer_funcs = {
+diff --git a/drivers/gpu/drm/sun4i/sun8i_vi_layer.c b/drivers/gpu/drm/sun4i/sun8i_vi_layer.c
+--- a/drivers/gpu/drm/sun4i/sun8i_vi_layer.c
++++ b/drivers/gpu/drm/sun4i/sun8i_vi_layer.c
+@@ -288,6 +288,14 @@ static int sun8i_vi_layer_atomic_check(struct drm_plane *plane,
+ 						   true, true);
+ }
+ 
++static void sun8i_vi_layer_atomic_disable(struct drm_plane *plane,
++					  struct drm_atomic_commit *state)
++{
++	struct sun8i_layer *layer = plane_to_sun8i_layer(plane);
++
++	sun8i_vi_layer_disable(layer);
++}
++
+ static void sun8i_vi_layer_atomic_update(struct drm_plane *plane,
+ 					 struct drm_atomic_commit *state)
+ {
+@@ -326,6 +334,7 @@ static bool sun8i_vi_layer_format_mod_supported(struct drm_plane *plane,
+ static const struct drm_plane_helper_funcs sun8i_vi_layer_helper_funcs = {
+ 	.atomic_check	= sun8i_vi_layer_atomic_check,
+ 	.atomic_update	= sun8i_vi_layer_atomic_update,
++	.atomic_disable	= sun8i_vi_layer_atomic_disable,
+ };
+ 
+ static const struct drm_plane_funcs sun8i_vi_layer_funcs = {
+diff --git a/drivers/gpu/drm/sun4i/sunxi_engine.h b/drivers/gpu/drm/sun4i/sunxi_engine.h
+--- a/drivers/gpu/drm/sun4i/sunxi_engine.h
++++ b/drivers/gpu/drm/sun4i/sunxi_engine.h
+@@ -33,6 +33,17 @@ struct sunxi_engine_ops {
+ 	 */
+ 	void (*sync)(struct sunxi_engine *engine);
+ 
++	/**
++	 * @wait_for_scanout:
++	 *
++	 * This callback waits until the engine no longer accesses scanout
++	 * buffers replaced by the current atomic update.
++	 *
++	 * This function is optional.
++	 */
++	void (*wait_for_scanout)(struct sunxi_engine *engine,
++				 struct drm_crtc *crtc);
++
+ 	/**
+ 	 * @atomic_begin:
+ 	 *
+@@ -169,6 +180,14 @@ sunxi_engine_sync(struct sunxi_engine *engine)
+ 		engine->ops->sync(engine);
+ }
+ 
++static inline void
++sunxi_engine_wait_for_scanout(struct sunxi_engine *engine,
++			      struct drm_crtc *crtc)
++{
++	if (engine->ops && engine->ops->wait_for_scanout)
++		engine->ops->wait_for_scanout(engine, crtc);
++}
++
+ /**
+  * sunxi_engine_commit() - commit all changes of the engine
+  * @engine:	pointer to the engine

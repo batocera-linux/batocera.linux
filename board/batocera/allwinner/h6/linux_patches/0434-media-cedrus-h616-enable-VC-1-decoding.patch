@@ -1,0 +1,25 @@
+From ed4de56953989cc4a922f548aa97459df32dc2bd Mon Sep 17 00:00:00 2001
+From: Jernej Skrabec <jernej.skrabec@gmail.com>
+Date: Wed, 7 Oct 2026 17:57:48 +0200
+Subject: [PATCH] media: cedrus: h616: enable VC-1 decoding
+
+The H616 video engine decodes VC-1. Tested with the SMPTE conformance
+bitstreams which are publicly available, generated Simple, Main and
+Advanced profile streams compared with the SMPTE reference decoder and
+real-world WMV3/WVC1 files.
+
+Signed-off-by: Jernej Skrabec <jernej.skrabec@gmail.com>
+---
+diff --git a/drivers/staging/media/sunxi/cedrus/cedrus.c b/drivers/staging/media/sunxi/cedrus/cedrus.c
+--- a/drivers/staging/media/sunxi/cedrus/cedrus.c
++++ b/drivers/staging/media/sunxi/cedrus/cedrus.c
+@@ -807,7 +807,8 @@ static const struct cedrus_variant sun50i_h616_cedrus_variant = {
+ 			  CEDRUS_CAPABILITY_H265_DEC |
+ 			  CEDRUS_CAPABILITY_H265_10_DEC |
+ 			  CEDRUS_CAPABILITY_VP8_DEC |
+-			  CEDRUS_CAPABILITY_VP9_DEC,
++			  CEDRUS_CAPABILITY_VP9_DEC |
++			  CEDRUS_CAPABILITY_VC1_DEC,
+ 	.mod_rate	= 600000000,
+ };
+ 

@@ -1,0 +1,85 @@
+From 4f3defa46450a54109a667daf51cf7d06d9867e9 Mon Sep 17 00:00:00 2001
+From: Ondrej Jirman <megous@megous.com>
+Date: Sat, 15 Mar 2025 17:49:23 +0100
+Subject: [PATCH 56/84] net: stmmac: sun8i: Add support for enabling a
+ regulator for PHY I/O pins
+
+Orange Pi 3 has two regulators that power the Realtek RTL8211E. According
+to the phy datasheet, both regulators need to be enabled at the same time.
+
+Add support for the second optional regulator, "phy-io", to the glue
+driver.
+
+Signed-off-by: Ondrej Jirman <megous@megous.com>
+---
+diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac-sun8i.c b/drivers/net/ethernet/stmicro/stmmac/dwmac-sun8i.c
+--- a/drivers/net/ethernet/stmicro/stmmac/dwmac-sun8i.c
++++ b/drivers/net/ethernet/stmicro/stmmac/dwmac-sun8i.c
+@@ -56,6 +56,8 @@ struct emac_variant {
+ /* struct sunxi_priv_data - hold all sunxi private data
+  * @ephy_clk:	reference to the optional EPHY clock for the internal PHY
+  * @regulator:	reference to the optional regulator
++ * @regulator_phy_io:	reference to the optional regulator for
++ *			PHY I/O pins
+  * @rst_ephy:	reference to the optional EPHY reset for the internal PHY
+  * @variant:	reference to the current board variant
+  * @regmap:	regmap for using the syscon
+@@ -66,6 +68,7 @@ struct emac_variant {
+ struct sunxi_priv_data {
+ 	struct clk *ephy_clk;
+ 	struct regulator *regulator;
++	struct regulator *regulator_phy_io;
+ 	struct reset_control *rst_ephy;
+ 	const struct emac_variant *variant;
+ 	struct regmap_field *regmap_field;
+@@ -613,10 +616,16 @@ static int sun8i_dwmac_init(struct device *dev, void *priv)
+ 	struct sunxi_priv_data *gmac = priv;
+ 	int ret;
+ 
++	ret = regulator_enable(gmac->regulator_phy_io);
++	if (ret) {
++		dev_err(dev, "Fail to enable PHY I/O regulator\n");
++		return ret;
++	}
++
+ 	ret = regulator_enable(gmac->regulator);
+ 	if (ret) {
+ 		dev_err(dev, "Fail to enable regulator\n");
+-		return ret;
++		goto err_disable_regulator_phy_io;
+ 	}
+ 
+ 	if (gmac->use_internal_phy) {
+@@ -630,6 +639,8 @@ static int sun8i_dwmac_init(struct device *dev, void *priv)
+ err_disable_regulator:
+ 	if (gmac->regulator)
+ 		regulator_disable(gmac->regulator);
++err_disable_regulator_phy_io:
++	regulator_disable(gmac->regulator_phy_io);
+ 
+ 	return ret;
+ }
+@@ -1032,6 +1043,7 @@ static void sun8i_dwmac_exit(struct device *dev, void *priv)
+ 		sun8i_dwmac_unpower_internal_phy(gmac);
+ 
+ 	regulator_disable(gmac->regulator);
++	regulator_disable(gmac->regulator_phy_io);
+ }
+ 
+ static void sun8i_dwmac_set_mac_loopback(void __iomem *ioaddr, bool enable)
+@@ -1154,6 +1166,15 @@ static int sun8i_dwmac_probe(struct platform_device *pdev)
+ 		return ret;
+ 	}
+ 
++	/* Optional regulator for PHY I/O pins */
++	gmac->regulator_phy_io = devm_regulator_get(dev, "phy-io");
++	if (IS_ERR(gmac->regulator_phy_io)) {
++		ret = PTR_ERR(gmac->regulator_phy_io);
++		if (ret != -EPROBE_DEFER)
++			dev_err(dev, "Failed to get PHY I/O regulator (%d)\n", ret);
++		return ret;
++	}
++
+ 	/* The "GMAC clock control" register might be located in the
+ 	 * CCU address range (on the R40), or the system control address
+ 	 * range (on most other sun8i and later SoCs).
