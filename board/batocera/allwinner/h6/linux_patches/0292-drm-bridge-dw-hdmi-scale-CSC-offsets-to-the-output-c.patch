@@ -1,0 +1,47 @@
+From 986ce9bd78923e82ee3f6c1068f022e4283f2008 Mon Sep 17 00:00:00 2001
+From: Jernej Skrabec <jernej.skrabec@gmail.com>
+Date: Mon, 30 Nov 2026 16:38:13 +0100
+Subject: [PATCH 292/293] drm/bridge: dw-hdmi: scale CSC offsets to the output
+ color depth
+
+The CSC offsets are added in units of the selected CSC color depth, but
+the coefficient tables hold them for 8 bpc. With deep color output they
+are therefore 4 (10 bpc) or 16 (12 bpc) times too small. This is most
+visible with RGB full to limited range conversion: at 10 bpc black ends
+up at 16 instead of 64 and the darkest grey levels are crushed to black.
+
+Shift the offsets by the color depth above 8 bpc. The offset fields are
+15 bit two's complement, so masking keeps negative offsets valid.
+
+Verified on Orange Pi 3 (H6) with 10 bpc RGB limited range output by
+writing the scaled offsets to the registers by hand.
+
+Fixes: 6c3c719936da ("drm/bridge: synopsys: dw-hdmi: add bus format negociation")
+Link: https://forum.libreelec.tv/thread/30661-orange-pi-3-cec-no-longer-turns-off-tv-on-power-off-in-12-2-1-worked-in-12-0-2/?postID=210300#post210300
+Signed-off-by: Jernej Skrabec <jernej.skrabec@gmail.com>
+---
+diff --git a/drivers/gpu/drm/bridge/synopsys/dw-hdmi.c b/drivers/gpu/drm/bridge/synopsys/dw-hdmi.c
+--- a/drivers/gpu/drm/bridge/synopsys/dw-hdmi.c
++++ b/drivers/gpu/drm/bridge/synopsys/dw-hdmi.c
+@@ -1135,6 +1135,7 @@ static bool is_csc_needed(struct dw_hdmi *hdmi)
+ static void dw_hdmi_update_csc_coeffs(struct dw_hdmi *hdmi)
+ {
+ 	const u16 (*csc_coeff)[3][4] = &csc_coeff_default;
++	unsigned int depth = hdmi_bus_fmt_color_depth(hdmi->hdmi_data.enc_out_bus_format);
+ 	bool is_input_rgb, is_output_rgb;
+ 	unsigned i;
+ 	u32 csc_scale = 1;
+@@ -1164,6 +1165,13 @@ static void dw_hdmi_update_csc_coeffs(struct dw_hdmi *hdmi)
+ 		u16 coeff_b = (*csc_coeff)[1][i];
+ 		u16 coeff_c = (*csc_coeff)[2][i];
+ 
++		/* Offsets are given for 8 bpc, scale them to the CSC depth. */
++		if (i == 3) {
++			coeff_a = (coeff_a << (depth - 8)) & 0x7fff;
++			coeff_b = (coeff_b << (depth - 8)) & 0x7fff;
++			coeff_c = (coeff_c << (depth - 8)) & 0x7fff;
++		}
++
+ 		hdmi_writeb(hdmi, coeff_a & 0xff, HDMI_CSC_COEF_A1_LSB + i * 2);
+ 		hdmi_writeb(hdmi, coeff_a >> 8, HDMI_CSC_COEF_A1_MSB + i * 2);
+ 		hdmi_writeb(hdmi, coeff_b & 0xff, HDMI_CSC_COEF_B1_LSB + i * 2);

@@ -1,0 +1,74 @@
+From 8a61a19ef354809611ecc4f36adf9dca4a9c8e1e Mon Sep 17 00:00:00 2001
+From: Jernej Skrabec <jernej.skrabec@gmail.com>
+Date: Sat, 23 Sep 2023 17:52:08 +0200
+Subject: [PATCH 43/44] drm/sun4i: dw-hdmi: Make sun8i_hdmi_phy_get() more
+ intuitive
+
+Let's make sun8i_hdmi_phy_get() to behave more like other kernel
+functions and return phy pointer instead of setting field in struct.
+This also makes function more universal.
+
+Signed-off-by: Jernej Skrabec <jernej.skrabec@gmail.com>
+---
+diff --git a/drivers/gpu/drm/sun4i/sun8i_dw_hdmi.c b/drivers/gpu/drm/sun4i/sun8i_dw_hdmi.c
+--- a/drivers/gpu/drm/sun4i/sun8i_dw_hdmi.c
++++ b/drivers/gpu/drm/sun4i/sun8i_dw_hdmi.c
+@@ -272,10 +272,11 @@ static int sun8i_dw_hdmi_bind(struct device *dev, struct device *master,
+ 		goto err_disable_clk_tmds;
+ 	}
+ 
+-	ret = sun8i_hdmi_phy_get(hdmi, phy_node);
++	hdmi->phy = sun8i_hdmi_phy_get(phy_node);
+ 	of_node_put(phy_node);
+-	if (ret) {
++	if (IS_ERR(hdmi->phy)) {
+ 		dev_err(dev, "Couldn't get the HDMI PHY\n");
++		ret = PTR_ERR(hdmi->phy);
+ 		goto err_disable_clk_tmds;
+ 	}
+ 
+diff --git a/drivers/gpu/drm/sun4i/sun8i_dw_hdmi.h b/drivers/gpu/drm/sun4i/sun8i_dw_hdmi.h
+--- a/drivers/gpu/drm/sun4i/sun8i_dw_hdmi.h
++++ b/drivers/gpu/drm/sun4i/sun8i_dw_hdmi.h
+@@ -202,7 +202,7 @@ encoder_to_sun8i_dw_hdmi(struct drm_encoder *encoder)
+ 	return container_of(encoder, struct sun8i_dw_hdmi, encoder);
+ }
+ 
+-int sun8i_hdmi_phy_get(struct sun8i_dw_hdmi *hdmi, struct device_node *node);
++struct sun8i_hdmi_phy *sun8i_hdmi_phy_get(struct device_node *node);
+ 
+ int sun8i_hdmi_phy_init(struct sun8i_hdmi_phy *phy);
+ void sun8i_hdmi_phy_deinit(struct sun8i_hdmi_phy *phy);
+diff --git a/drivers/gpu/drm/sun4i/sun8i_hdmi_phy.c b/drivers/gpu/drm/sun4i/sun8i_hdmi_phy.c
+--- a/drivers/gpu/drm/sun4i/sun8i_hdmi_phy.c
++++ b/drivers/gpu/drm/sun4i/sun8i_hdmi_phy.c
+@@ -650,25 +650,23 @@ static const struct of_device_id sun8i_hdmi_phy_of_table[] = {
+ 	{ /* sentinel */ }
+ };
+ 
+-int sun8i_hdmi_phy_get(struct sun8i_dw_hdmi *hdmi, struct device_node *node)
++struct sun8i_hdmi_phy *sun8i_hdmi_phy_get(struct device_node *node)
+ {
+ 	struct platform_device *pdev = of_find_device_by_node(node);
+ 	struct sun8i_hdmi_phy *phy;
+ 
+ 	if (!pdev)
+-		return -EPROBE_DEFER;
++		return ERR_PTR(-EPROBE_DEFER);
+ 
+ 	phy = platform_get_drvdata(pdev);
+ 	if (!phy) {
+ 		put_device(&pdev->dev);
+-		return -EPROBE_DEFER;
++		return ERR_PTR(-EPROBE_DEFER);
+ 	}
+ 
+-	hdmi->phy = phy;
+-
+ 	put_device(&pdev->dev);
+ 
+-	return 0;
++	return phy;
+ }
+ 
+ static int sun8i_hdmi_phy_probe(struct platform_device *pdev)

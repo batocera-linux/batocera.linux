@@ -5,6 +5,9 @@
 
 RED="/sys/class/leds/orangepi:red:power/brightness"
 GREEN="/sys/class/leds/orangepi:green:status/brightness"
+# unlabelled DT LEDs are named colour:function
+[ -e "$RED" ] || RED="/sys/class/leds/red:power/brightness"
+[ -e "$GREEN" ] || GREEN="/sys/class/leds/green:status/brightness"
 
 # Hardware check: Exit if the expected LEDs do not exist
 if [ ! -e "$RED" ] || [ ! -e "$GREEN" ]; then

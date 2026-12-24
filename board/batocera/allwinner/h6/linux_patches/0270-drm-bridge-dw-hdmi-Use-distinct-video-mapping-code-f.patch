@@ -1,0 +1,103 @@
+From 5a65834b4f4a7142eff99ca9ac43500d5d256759 Mon Sep 17 00:00:00 2001
+From: Jernej Skrabec <jernej.skrabec@gmail.com>
+Date: Mon, 20 Jul 2026 12:56:38 +0200
+Subject: [PATCH 270/273] drm/bridge: dw-hdmi: Use distinct video mapping code
+ for YUV 4:4:4
+
+hdmi_video_sample() maps packed YUV 4:4:4 (MEDIA_BUS_FMT_YUVn_1X..)
+and subsampled YUV 4:2:0 (MEDIA_BUS_FMT_UYYVYYn_0_5X..) to the same
+HDMI_TX_INVID0 video mapping code at each color depth, as documented
+for controllers with the standard video interface.
+
+The Allwinner integration needs the codes the RK3399 TRM lists as
+"YCbCr 4:4:4 (IPI)" for packed YUV 4:4:4 instead: 0x17, 0x18, 0x19 and
+0x1a for 8, 10, 12 and 16 bits. The vendor driver uses the same 8-bit
+and 10-bit codes for YUV 4:4:4, while it keeps the standard codes for
+YUV 4:2:0.
+
+meson_dw_hdmi.c also negotiates plain YUV 4:4:4 through this shared
+function, so gate the alternative codes behind a plat_data flag
+instead of changing the default for every platform, and set it for
+sun8i.
+
+Signed-off-by: Jernej Skrabec <jernej.skrabec@gmail.com>
+---
+diff --git a/drivers/gpu/drm/bridge/synopsys/dw-hdmi.c b/drivers/gpu/drm/bridge/synopsys/dw-hdmi.c
+--- a/drivers/gpu/drm/bridge/synopsys/dw-hdmi.c
++++ b/drivers/gpu/drm/bridge/synopsys/dw-hdmi.c
+@@ -1031,19 +1031,15 @@ static void hdmi_video_sample(struct dw_hdmi *hdmi)
+ 		color_format = 0x07;
+ 		break;
+ 
+-	case MEDIA_BUS_FMT_YUV8_1X24:
+ 	case MEDIA_BUS_FMT_UYYVYY8_0_5X24:
+ 		color_format = 0x09;
+ 		break;
+-	case MEDIA_BUS_FMT_YUV10_1X30:
+ 	case MEDIA_BUS_FMT_UYYVYY10_0_5X30:
+ 		color_format = 0x0B;
+ 		break;
+-	case MEDIA_BUS_FMT_YUV12_1X36:
+ 	case MEDIA_BUS_FMT_UYYVYY12_0_5X36:
+ 		color_format = 0x0D;
+ 		break;
+-	case MEDIA_BUS_FMT_YUV16_1X48:
+ 	case MEDIA_BUS_FMT_UYYVYY16_0_5X48:
+ 		color_format = 0x0F;
+ 		break;
+@@ -1058,6 +1054,19 @@ static void hdmi_video_sample(struct dw_hdmi *hdmi)
+ 		color_format = 0x12;
+ 		break;
+ 
++	case MEDIA_BUS_FMT_YUV8_1X24:
++		color_format = hdmi->plat_data->ycbcr444_alt_vmap ? 0x17 : 0x09;
++		break;
++	case MEDIA_BUS_FMT_YUV10_1X30:
++		color_format = hdmi->plat_data->ycbcr444_alt_vmap ? 0x18 : 0x0B;
++		break;
++	case MEDIA_BUS_FMT_YUV12_1X36:
++		color_format = hdmi->plat_data->ycbcr444_alt_vmap ? 0x19 : 0x0D;
++		break;
++	case MEDIA_BUS_FMT_YUV16_1X48:
++		color_format = hdmi->plat_data->ycbcr444_alt_vmap ? 0x1A : 0x0F;
++		break;
++
+ 	default:
+ 		return;
+ 	}
+diff --git a/drivers/gpu/drm/sun4i/sun8i_dw_hdmi.c b/drivers/gpu/drm/sun4i/sun8i_dw_hdmi.c
+--- a/drivers/gpu/drm/sun4i/sun8i_dw_hdmi.c
++++ b/drivers/gpu/drm/sun4i/sun8i_dw_hdmi.c
+@@ -383,6 +383,12 @@ static int sun8i_dw_hdmi_bind(struct device *dev, struct device *master,
+ 	plat_data->use_drm_infoframe = hdmi->quirks->use_drm_infoframe;
+ 	plat_data->ycbcr_420_allowed = hdmi->quirks->ycbcr_420_allowed;
+ 	plat_data->output_port = 1;
++	/*
++	 * The controller shares the same distinct video mapping code for
++	 * packed YUV 4:4:4 across all sun8i variants, even where YUV
++	 * output is never negotiated in practice.
++	 */
++	plat_data->ycbcr444_alt_vmap = true;
+ 	sun8i_hdmi_phy_set_ops(phy, plat_data);
+ 
+ 	platform_set_drvdata(pdev, hdmi);
+diff --git a/include/drm/bridge/dw_hdmi.h b/include/drm/bridge/dw_hdmi.h
+--- a/include/drm/bridge/dw_hdmi.h
++++ b/include/drm/bridge/dw_hdmi.h
+@@ -138,6 +138,16 @@ struct dw_hdmi_plat_data {
+ 	bool use_drm_infoframe;
+ 	bool ycbcr_420_allowed;
+ 
++	/*
++	 * Some controller instances use a distinct HDMI_TX_INVID0 video
++	 * mapping code for packed YUV 4:4:4 input, instead of sharing the
++	 * code used for subsampled YUV 4:2:0 at the same color depth.
++	 * Leave this unset unless verified against the specific instance,
++	 * since sharing the code is the long-standing default behavior
++	 * other platforms may depend on.
++	 */
++	bool ycbcr444_alt_vmap;
++
+ 	/*
+ 	 * Private data passed to all the .mode_valid() and .configure_phy()
+ 	 * callback functions.

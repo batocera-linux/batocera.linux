@@ -1,0 +1,48 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Daniel Martin <dmanlfc@gmail.com>
+Date: Thu, 26 Nov 2026 15:00:00 +1000
+Subject: [PATCH] arm64: dts: allwinner: orangepi-3-lts: uwe5622 wifi extras
+
+Hold PM4 in the wifi power sequence, keep bldo3 up for the PM bank and
+wifi IO, derive the wifi and bt addresses from the SoC SID through
+addr-mgt and add a sprd,unisoc-wifi node so the driver loads from the
+device tree.
+
+---
+diff --git a/arch/arm64/boot/dts/allwinner/sun50i-h6-orangepi-3-lts.dts b/arch/arm64/boot/dts/allwinner/sun50i-h6-orangepi-3-lts.dts
+--- a/arch/arm64/boot/dts/allwinner/sun50i-h6-orangepi-3-lts.dts
++++ b/arch/arm64/boot/dts/allwinner/sun50i-h6-orangepi-3-lts.dts
+@@ -94,9 +94,23 @@ wifi_pwrseq: wifi-pwrseq {
+ 		compatible = "mmc-pwrseq-simple";
+ 		clocks = <&rtc 1>;
+ 		clock-names = "ext_clock";
+-		reset-gpios = <&r_pio 1 3 GPIO_ACTIVE_LOW>; /* PM3 */
++		/* batocera: PM4 also holds the AW859A in reset */
++		reset-gpios = <&r_pio 1 3 GPIO_ACTIVE_LOW>, /* PM3 */
++			      <&r_pio 1 4 GPIO_ACTIVE_LOW>; /* PM4 */
+ 		post-power-on-delay-ms = <200>;
+ 	};
++
++	/* batocera: wifi and bt addresses derived from the SoC SID */
++	addr-mgt {
++		compatible = "allwinner,sunxi-addr_mgt";
++		type_addr_wifi = <0x2>;
++		type_addr_bt = <0x2>;
++	};
++
++	/* batocera: lets udev load sprdwl_ng through its of alias */
++	unisoc-wifi {
++		compatible = "sprd,unisoc-wifi";
++	};
+ };
+ 
+ &ac200 {
+@@ -298,6 +312,8 @@ reg_bldo2: bldo2 {
+ 			};
+ 
+ 			reg_bldo3: bldo3 {
++				/* batocera: PM bank and wifi IO stay powered */
++				regulator-always-on;
+ 				regulator-min-microvolt = <1800000>;
+ 				regulator-max-microvolt = <1800000>;
+ 				regulator-name = "vcc-pm-pg-dcxoio-wifi";

@@ -1,0 +1,23 @@
+From 2af8d1cf0a221b0cf957ea505fbfc2372ea5d123 Mon Sep 17 00:00:00 2001
+From: Jernej Skrabec <jernej.skrabec@gmail.com>
+Date: Sat, 23 Sep 2023 13:31:23 +0200
+Subject: [PATCH 42/44] drm/sun4i: Don't show error for deferred probes.
+
+Drivers probing in display pipeline can be deferred for many reasons.
+Don't print error for such cases.
+
+Signed-off-by: Jernej Skrabec <jernej.skrabec@gmail.com>
+---
+diff --git a/drivers/gpu/drm/sun4i/sun4i_drv.c b/drivers/gpu/drm/sun4i/sun4i_drv.c
+--- a/drivers/gpu/drm/sun4i/sun4i_drv.c
++++ b/drivers/gpu/drm/sun4i/sun4i_drv.c
+@@ -90,7 +90,8 @@ static int sun4i_drv_bind(struct device *dev)
+ 
+ 	ret = component_bind_all(drm->dev, drm);
+ 	if (ret) {
+-		dev_err(drm->dev, "Couldn't bind all pipelines components\n");
++		dev_err_probe(drm->dev, ret,
++			      "Couldn't bind all pipelines components\n");
+ 		goto cleanup_mode_config;
+ 	}
+ 

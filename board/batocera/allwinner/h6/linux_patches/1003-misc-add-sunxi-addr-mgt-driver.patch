@@ -1,46 +1,28 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: afaulkner420 <afaulkner420@gmail.com>
-Date: Thu, 22 Oct 2026 09:30:58 +1000
-Subject: [PATCH] Add sunxi-addr driver - Used to fix uwe5622 bluetooth MAC
- addresses
+Date: Fri, 25 Mar 2022 20:18:18 +0000
+Subject: Add sunxi-addr driver - Used to fix uwe5622 bluetooth MAC addresses
 
-batocera: Armbian patch rebased onto 6.6 (misc Kconfig/Makefile context,
-platform_driver .remove_new).
 ---
- drivers/misc/Kconfig                 |   1 +
- drivers/misc/Makefile                |   1 +
- drivers/misc/sunxi-addr/Kconfig      |   6 +
- drivers/misc/sunxi-addr/Makefile     |   5 +
- drivers/misc/sunxi-addr/sha256.c     | 178 ++++++++++++++
- drivers/misc/sunxi-addr/sunxi-addr.c | 356 +++++++++++++++++++++++++++
- 6 files changed, 547 insertions(+)
- create mode 100644 drivers/misc/sunxi-addr/Kconfig
- create mode 100644 drivers/misc/sunxi-addr/Makefile
- create mode 100644 drivers/misc/sunxi-addr/sha256.c
- create mode 100644 drivers/misc/sunxi-addr/sunxi-addr.c
-
 diff --git a/drivers/misc/Kconfig b/drivers/misc/Kconfig
-index cadd4a820..605e4d2ba 100644
 --- a/drivers/misc/Kconfig
 +++ b/drivers/misc/Kconfig
-@@ -579,4 +579,5 @@ source "drivers/misc/cardreader/Kconfig"
- source "drivers/misc/uacce/Kconfig"
- source "drivers/misc/pvpanic/Kconfig"
- source "drivers/misc/mchp_pci1xxxx/Kconfig"
+@@ -601,4 +601,5 @@ source "drivers/misc/keba/Kconfig"
+ source "drivers/misc/amd-sbi/Kconfig"
+ source "drivers/misc/rp1/Kconfig"
+ source "drivers/misc/issei/Kconfig"
 +source "drivers/misc/sunxi-addr/Kconfig"
  endmenu
 diff --git a/drivers/misc/Makefile b/drivers/misc/Makefile
-index f2a4d1ff6..db441ecc3 100644
 --- a/drivers/misc/Makefile
 +++ b/drivers/misc/Makefile
-@@ -67,3 +67,4 @@ obj-$(CONFIG_TMR_MANAGER)      += xilinx_tmr_manager.o
- obj-$(CONFIG_TMR_INJECT)	+= xilinx_tmr_inject.o
- obj-$(CONFIG_TPS6594_ESM)	+= tps6594-esm.o
- obj-$(CONFIG_TPS6594_PFSM)	+= tps6594-pfsm.o
+@@ -72,3 +72,4 @@ obj-y				+= amd-sbi/
+ obj-$(CONFIG_MISC_RP1)		+= rp1/
+ obj-$(CONFIG_INTEL_SSEI)	+= issei/
+ obj-$(CONFIG_TC9564_PCI)	+= tc9564-pci.o
 +obj-$(CONFIG_SUNXI_ADDR_MGT)	+= sunxi-addr/
 diff --git a/drivers/misc/sunxi-addr/Kconfig b/drivers/misc/sunxi-addr/Kconfig
 new file mode 100644
-index 000000000..801dd2c02
 --- /dev/null
 +++ b/drivers/misc/sunxi-addr/Kconfig
 @@ -0,0 +1,6 @@
@@ -52,7 +34,6 @@ index 000000000..801dd2c02
 +    allwinner network mac address management
 diff --git a/drivers/misc/sunxi-addr/Makefile b/drivers/misc/sunxi-addr/Makefile
 new file mode 100644
-index 000000000..f01fd4783
 --- /dev/null
 +++ b/drivers/misc/sunxi-addr/Makefile
 @@ -0,0 +1,5 @@
@@ -63,10 +44,9 @@ index 000000000..f01fd4783
 +obj-$(CONFIG_SUNXI_ADDR_MGT)   += sunxi_addr.o
 diff --git a/drivers/misc/sunxi-addr/sha256.c b/drivers/misc/sunxi-addr/sha256.c
 new file mode 100644
-index 000000000..78825810c
 --- /dev/null
 +++ b/drivers/misc/sunxi-addr/sha256.c
-@@ -0,0 +1,178 @@
+@@ -0,0 +1,180 @@
 +/*
 + * Local implement of sha256.
 + *
@@ -78,6 +58,8 @@ index 000000000..78825810c
 + */
 +#include <linux/kernel.h>
 +#include <linux/string.h>
++
++#include "sha256.h"
 +
 +/****************************** MACROS ******************************/
 +#define ROTRIGHT(a, b) (((a) >> (b)) | ((a) << (32 - (b))))
@@ -236,7 +218,7 @@ index 000000000..78825810c
 +	}
 +}
 +
-+int hmac_sha256(const uint8_t *plaintext, ssize_t psize, uint8_t *output)
++int sunxi_addr_sha256(const uint8_t *plaintext, ssize_t psize, uint8_t *output)
 +{
 +	struct sha256_ctx ctx;
 +
@@ -245,12 +227,26 @@ index 000000000..78825810c
 +	sha256_final(&ctx, output);
 +	return 0;
 +}
+diff --git a/drivers/misc/sunxi-addr/sha256.h b/drivers/misc/sunxi-addr/sha256.h
+new file mode 100644
+--- /dev/null
++++ b/drivers/misc/sunxi-addr/sha256.h
+@@ -0,0 +1,10 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++#ifndef _SUNXI_ADDR_SHA256_H_
++#define _SUNXI_ADDR_SHA256_H_
++
++#include <linux/types.h>
++
++/* Plain SHA-256 of @plaintext into the 32-byte @output; returns 0. */
++int sunxi_addr_sha256(const uint8_t *plaintext, ssize_t psize, uint8_t *output);
++
++#endif /* _SUNXI_ADDR_SHA256_H_ */
 diff --git a/drivers/misc/sunxi-addr/sunxi-addr.c b/drivers/misc/sunxi-addr/sunxi-addr.c
 new file mode 100644
-index 000000000..e4328ce6a
 --- /dev/null
 +++ b/drivers/misc/sunxi-addr/sunxi-addr.c
-@@ -0,0 +1,356 @@
+@@ -0,0 +1,357 @@
 +/*
 + * The driver of SUNXI NET MAC ADDR Manager.
 + *
@@ -267,6 +263,10 @@ index 000000000..e4328ce6a
 +#include <linux/miscdevice.h>
 +#include <linux/of.h>
 +#include <linux/platform_device.h>
++#include <linux/soc/sunxi/sunxi_addr.h>
++#include <linux/soc/sunxi/sunxi_sid.h>
++
++#include "sha256.h"
 +
 +#define ADDR_MGT_DBG(fmt, arg...) printk(KERN_DEBUG "[ADDR_MGT] %s: " fmt "\n",\
 +				__func__, ## arg)
@@ -327,9 +327,6 @@ index 000000000..e4328ce6a
 +	{TYPE_ANY, TYPE_ANY, 0, NULL, "bt"  },
 +	{TYPE_ANY, TYPE_ANY, 1, NULL, "eth" },
 +};
-+
-+extern int hmac_sha256(const uint8_t *plaintext, ssize_t psize, uint8_t *output);
-+extern int sunxi_get_soc_chipid(unsigned char *chipid);
 +
 +static int addr_parse(int fmt, const char *addr, int check)
 +{
@@ -464,7 +461,7 @@ index 000000000..e4328ce6a
 +		memset(cmp_buf, 0x00, ID_LEN);
 +		if (memcmp(id, cmp_buf, ID_LEN) == 0)
 +			return -1;
-+		if (hmac_sha256(id, ID_LEN, hash))
++		if (sunxi_addr_sha256(id, ID_LEN, hash))
 +			return -1;
 +		memcpy(mac, &hash[idx * ADDR_VAL_LEN], ADDR_VAL_LEN);
 +		break;
@@ -594,7 +591,7 @@ index 000000000..e4328ce6a
 +
 +static struct platform_driver addr_mgt_driver = {
 +	.probe  = addr_mgt_probe,
-+	.remove_new = addr_mgt_remove,
++	.remove = addr_mgt_remove,
 +	.driver = {
 +		.owner = THIS_MODULE,
 +		.name  = "sunxi-addr-mgt",
@@ -607,3 +604,23 @@ index 000000000..e4328ce6a
 +MODULE_AUTHOR("Allwinnertech");
 +MODULE_DESCRIPTION("Network MAC Addess Manager");
 +MODULE_LICENSE("GPL");
+diff --git a/include/linux/soc/sunxi/sunxi_addr.h b/include/linux/soc/sunxi/sunxi_addr.h
+new file mode 100644
+--- /dev/null
++++ b/include/linux/soc/sunxi/sunxi_addr.h
+@@ -0,0 +1,15 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * Allwinner network MAC address manager (drivers/misc/sunxi-addr).
++ */
++#ifndef _SUNXI_ADDR_H_
++#define _SUNXI_ADDR_H_
++
++/*
++ * Get the MAC address for interface @name ("wifi", "bt" or "eth").
++ * @fmt: 0 = "xx:xx:xx:xx:xx:xx" string (18 bytes), 1 = 6 raw bytes.
++ * Returns the address type (>= 0) or a negative value on error.
++ */
++int get_custom_mac_address(int fmt, char *name, char *addr);
++
++#endif /* _SUNXI_ADDR_H_ */

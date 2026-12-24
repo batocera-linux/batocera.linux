@@ -321,6 +321,7 @@
 - Xenia Edge to 20261219.0
 - Ymir to v0.4.3
 ### System
+- Allwinner H6 device kernel updated to 7.4
 - Allwinner H616 device kernel updated to 7.4
 - Allwinner H700 device kernel updated to 7.4
 - ALSA library to 1.2.16.1 and utilities to 1.2.16

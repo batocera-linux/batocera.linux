@@ -1,0 +1,24 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Subject: [PATCH] drm/bridge: dw-hdmi: ignore RX sense interrupts
+
+On the Orange Pi 3 LTS RX sense flaps thousands of times a second with
+some sinks. Each flap re-probes the connector and retrains the link, so
+the sink never locks and the shared IRQ is eventually disabled. Detect
+the sink with HPD only.
+---
+diff --git a/drivers/gpu/drm/bridge/synopsys/dw-hdmi.c b/drivers/gpu/drm/bridge/synopsys/dw-hdmi.c
+--- a/drivers/gpu/drm/bridge/synopsys/dw-hdmi.c
++++ b/drivers/gpu/drm/bridge/synopsys/dw-hdmi.c
+@@ -1804,10 +1804,8 @@ void dw_hdmi_phy_update_hpd(struct dw_hdmi *hdmi, void *data,
+ {
+ 	u8 old_mask = hdmi->phy_mask;
+ 
+-	if (force || disabled || !rxsense)
+-		hdmi->phy_mask |= HDMI_PHY_RX_SENSE;
+-	else
+-		hdmi->phy_mask &= ~HDMI_PHY_RX_SENSE;
++	/* RX sense flaps on some sinks and each flap re-probes the link */
++	hdmi->phy_mask |= HDMI_PHY_RX_SENSE;
+ 
+ 	if (old_mask != hdmi->phy_mask)
+ 		hdmi_writeb(hdmi, hdmi->phy_mask, HDMI_PHY_MASK0);
