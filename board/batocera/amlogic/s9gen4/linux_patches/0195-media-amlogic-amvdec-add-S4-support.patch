@@ -66,30 +66,179 @@ capture for HEVC and VP9.
 Assisted-by: Claude:claude-opus-5-5
 Signed-off-by: Christian Hewitt <christianshewitt@gmail.com>
 ---
- .../media/platform/amlogic/amvdec/Makefile    |   1 +
- .../media/platform/amlogic/amvdec/amvdec.c    |  79 +++++---
- .../media/platform/amlogic/amvdec/amvdec.h    |  19 ++
- .../media/platform/amlogic/amvdec/amvdec_1.c  | 169 +++++++++++++-----
- .../platform/amlogic/amvdec/amvdec_helpers.c  | 103 +++++++++--
- .../platform/amlogic/amvdec/amvdec_helpers.h  |  26 +++
- .../platform/amlogic/amvdec/amvdec_hevc.c     | 133 +++++++++++---
- .../platform/amlogic/amvdec/amvdec_hevc.h     |   1 +
- .../platform/amlogic/amvdec/amvdec_platform.c |  75 ++++++++
- .../platform/amlogic/amvdec/amvdec_platform.h |   2 +
- .../platform/amlogic/amvdec/amvdec_tee.c      |  42 +++++
- .../platform/amlogic/amvdec/amvdec_tee.h      |  22 +++
- .../platform/amlogic/amvdec/codec_h264.c      |   9 +-
- .../platform/amlogic/amvdec/codec_hevc.c      |  49 +++--
- .../amlogic/amvdec/codec_hevc_common.c        |  59 +++---
- .../amlogic/amvdec/codec_hevc_common.h        |  29 ++-
- .../media/platform/amlogic/amvdec/codec_vp9.c |  27 +--
- .../media/platform/amlogic/amvdec/esparser.c  |  58 +++++-
- 18 files changed, 721 insertions(+), 182 deletions(-)
  create mode 100644 drivers/media/platform/amlogic/amvdec/amvdec_tee.c
  create mode 100644 drivers/media/platform/amlogic/amvdec/amvdec_tee.h
-
+diff --git a/Documentation/devicetree/bindings/media/amlogic,gx-vdec.yaml b/Documentation/devicetree/bindings/media/amlogic,gx-vdec.yaml
+--- a/Documentation/devicetree/bindings/media/amlogic,gx-vdec.yaml
++++ b/Documentation/devicetree/bindings/media/amlogic,gx-vdec.yaml
+@@ -26,6 +26,10 @@ description: |
+   Both VDEC_1 and VDEC_HEVC share the "vdec" IRQ and as such cannot run
+   concurrently.
+ 
++  S4 has no ESPARSER: the decoder fetches the bitstream from memory directly,
++  and the VDEC_1 and VDEC_HEVC power domains are switched by the secure
++  monitor.
++
+ properties:
+   compatible:
+     oneOf:
+@@ -39,42 +43,49 @@ properties:
+       - enum:
+           - amlogic,g12a-vdec # G12A (S905X2, S905D2)
+           - amlogic,sm1-vdec # SM1 (S905X3, S905D3)
++          - amlogic,s4-vdec # S4 (S805X2, S905Y4)
+ 
+   interrupts:
+-    minItems: 2
++    minItems: 1
++    maxItems: 2
+ 
+   interrupt-names:
++    minItems: 1
+     items:
+       - const: vdec
+       - const: esparser
+ 
+   reg:
+-    minItems: 2
++    maxItems: 2
+ 
+   reg-names:
+     items:
+       - const: dos
+-      - const: esparser
++      - enum: [ esparser, dmc ]
+ 
+   resets:
+-    maxItems: 1
++    minItems: 1
++    maxItems: 3
+ 
+   reset-names:
+-    items:
+-      - const: esparser
++    minItems: 1
++    maxItems: 3
+ 
+   clocks:
+-    minItems: 4
++    minItems: 3
+     maxItems: 5
+ 
+   clock-names:
+-    minItems: 4
++    minItems: 3
++    maxItems: 5
++
++  power-domains:
++    maxItems: 2
++
++  power-domain-names:
+     items:
+-      - const: dos_parser
+-      - const: dos
+-      - const: vdec_1
+-      - const: vdec_hevc
+-      - const: vdec_hevcf
++      - const: vdec
++      - const: hevc
+ 
+   amlogic,ao-sysctrl:
+     description: should point to the AOBUS sysctrl node
+@@ -95,7 +106,11 @@ allOf:
+     then:
+       properties:
+         clock-names:
+-          maxItems: 4
++          items:
++            - const: dos_parser
++            - const: dos
++            - const: vdec_1
++            - const: vdec_hevc
+ 
+   - if:
+       properties:
+@@ -108,7 +123,68 @@ allOf:
+     then:
+       properties:
+         clock-names:
+-          minItems: 5
++          items:
++            - const: dos_parser
++            - const: dos
++            - const: vdec_1
++            - const: vdec_hevc
++            - const: vdec_hevcf
++
++  - if:
++      properties:
++        compatible:
++          contains:
++            const: amlogic,s4-vdec
++
++    then:
++      properties:
++        interrupts:
++          maxItems: 1
++        reg-names:
++          items:
++            - const: dos
++            - const: dmc
++        clock-names:
++          items:
++            - const: dos
++            - const: vdec_1
++            - const: vdec_hevc
++        resets:
++          items:
++            - description: HEVC front pipeline 0
++            - description: HEVC front pipeline 1
++            - description: HEVC back pipeline 1
++        reset-names:
++          items:
++            - const: hevcf-pipl0
++            - const: hevcf-pipl1
++            - const: hevcb-pipl1
++        amlogic,ao-sysctrl: false
++      required:
++        - power-domains
++        - power-domain-names
++
++    else:
++      properties:
++        interrupts:
++          minItems: 2
++        reg:
++          minItems: 2
++        reg-names:
++          items:
++            - const: dos
++            - const: esparser
++        resets:
++          maxItems: 1
++        reset-names:
++          items:
++            - const: esparser
++        power-domains: false
++        power-domain-names: false
++      required:
++        - resets
++        - reset-names
++        - amlogic,ao-sysctrl
+ 
+ required:
+   - compatible
+@@ -118,9 +194,6 @@ required:
+   - interrupt-names
+   - clocks
+   - clock-names
+-  - resets
+-  - reset-names
+-  - amlogic,ao-sysctrl
+   - amlogic,canvas
+ 
+ additionalProperties: false
 diff --git a/drivers/media/platform/amlogic/amvdec/Makefile b/drivers/media/platform/amlogic/amvdec/Makefile
-index d8c70f394b10..80f434da4427 100644
 --- a/drivers/media/platform/amlogic/amvdec/Makefile
 +++ b/drivers/media/platform/amlogic/amvdec/Makefile
 @@ -5,5 +5,6 @@ meson-amvdec-objs = esparser.o amvdec.o amvdec_helpers.o amvdec_platform.o
@@ -100,7 +249,6 @@ index d8c70f394b10..80f434da4427 100644
  
  obj-$(CONFIG_VIDEO_MESON_AMVDEC) += meson-amvdec.o
 diff --git a/drivers/media/platform/amlogic/amvdec/amvdec.c b/drivers/media/platform/amlogic/amvdec/amvdec.c
-index d6aa0abade3a..49bc877a6302 100644
 --- a/drivers/media/platform/amlogic/amvdec/amvdec.c
 +++ b/drivers/media/platform/amlogic/amvdec/amvdec.c
 @@ -11,6 +11,8 @@
@@ -242,7 +390,6 @@ index d6aa0abade3a..49bc877a6302 100644
  	ret = v4l2_device_register(dev, &core->v4l2_dev);
  	if (ret) {
 diff --git a/drivers/media/platform/amlogic/amvdec/amvdec.h b/drivers/media/platform/amlogic/amvdec/amvdec.h
-index b5743317b83c..6023f0804b38 100644
 --- a/drivers/media/platform/amlogic/amvdec/amvdec.h
 +++ b/drivers/media/platform/amlogic/amvdec/amvdec.h
 @@ -80,7 +80,10 @@ struct amvdec_session;
@@ -336,7 +483,6 @@ index b5743317b83c..6023f0804b38 100644
  	u32 fw_idx_to_vb2_idx[32];
  	u32 vb2_idx_to_fw_idx[32];
 diff --git a/drivers/media/platform/amlogic/amvdec/amvdec_1.c b/drivers/media/platform/amlogic/amvdec/amvdec_1.c
-index 90b0b1505883..a620a23fd352 100644
 --- a/drivers/media/platform/amlogic/amvdec/amvdec_1.c
 +++ b/drivers/media/platform/amlogic/amvdec/amvdec_1.c
 @@ -12,6 +12,7 @@
@@ -614,7 +760,6 @@ index 90b0b1505883..a620a23fd352 100644
  	.vififo_level = amvdec_1_vififo_level,
  };
 diff --git a/drivers/media/platform/amlogic/amvdec/amvdec_helpers.c b/drivers/media/platform/amlogic/amvdec/amvdec_helpers.c
-index 435adcd03d14..daacca0ec3b6 100644
 --- a/drivers/media/platform/amlogic/amvdec/amvdec_helpers.c
 +++ b/drivers/media/platform/amlogic/amvdec/amvdec_helpers.c
 @@ -8,9 +8,14 @@
@@ -775,7 +920,6 @@ index 435adcd03d14..daacca0ec3b6 100644
  {
  	return readl_relaxed(core->dos_base + reg);
 diff --git a/drivers/media/platform/amlogic/amvdec/amvdec_helpers.h b/drivers/media/platform/amlogic/amvdec/amvdec_helpers.h
-index f8704e6b2eca..f7ab8480cce6 100644
 --- a/drivers/media/platform/amlogic/amvdec/amvdec_helpers.h
 +++ b/drivers/media/platform/amlogic/amvdec/amvdec_helpers.h
 @@ -11,6 +11,9 @@
@@ -830,7 +974,6 @@ index f8704e6b2eca..f7ab8480cce6 100644
  /* Helpers for the Amlogic compressed framebuffer format */
  u32 meson_amvdec_amfbc_body_size(u32 width, u32 height, u32 is_10bit, u32 use_mmu);
 diff --git a/drivers/media/platform/amlogic/amvdec/amvdec_hevc.c b/drivers/media/platform/amlogic/amvdec/amvdec_hevc.c
-index 509347bbd6c3..14f8a84b61b2 100644
 --- a/drivers/media/platform/amlogic/amvdec/amvdec_hevc.c
 +++ b/drivers/media/platform/amlogic/amvdec/amvdec_hevc.c
 @@ -9,9 +9,11 @@
@@ -1089,7 +1232,6 @@ index 509347bbd6c3..14f8a84b61b2 100644
  	.vififo_level = amvdec_hevc_vififo_level,
  };
 diff --git a/drivers/media/platform/amlogic/amvdec/amvdec_hevc.h b/drivers/media/platform/amlogic/amvdec/amvdec_hevc.h
-index ef41b3d13f4c..7d7d1926f31a 100644
 --- a/drivers/media/platform/amlogic/amvdec/amvdec_hevc.h
 +++ b/drivers/media/platform/amlogic/amvdec/amvdec_hevc.h
 @@ -13,5 +13,6 @@
@@ -1100,7 +1242,6 @@ index ef41b3d13f4c..7d7d1926f31a 100644
  
  #endif
 diff --git a/drivers/media/platform/amlogic/amvdec/amvdec_platform.c b/drivers/media/platform/amlogic/amvdec/amvdec_platform.c
-index aee1293ac529..f32f89c863b6 100644
 --- a/drivers/media/platform/amlogic/amvdec/amvdec_platform.c
 +++ b/drivers/media/platform/amlogic/amvdec/amvdec_platform.c
 @@ -7,6 +7,7 @@
@@ -1200,7 +1341,6 @@ index aee1293ac529..f32f89c863b6 100644
  MODULE_FIRMWARE("meson/vdec/g12a_hevc_mmu.bin");
  MODULE_FIRMWARE("meson/vdec/g12a_vp9.bin");
 diff --git a/drivers/media/platform/amlogic/amvdec/amvdec_platform.h b/drivers/media/platform/amlogic/amvdec/amvdec_platform.h
-index 21de8cd7c689..70df84fe07d9 100644
 --- a/drivers/media/platform/amlogic/amvdec/amvdec_platform.h
 +++ b/drivers/media/platform/amlogic/amvdec/amvdec_platform.h
 @@ -20,6 +20,7 @@ enum amvdec_revision {
@@ -1220,7 +1360,6 @@ index 21de8cd7c689..70df84fe07d9 100644
  #endif
 diff --git a/drivers/media/platform/amlogic/amvdec/amvdec_tee.c b/drivers/media/platform/amlogic/amvdec/amvdec_tee.c
 new file mode 100644
-index 000000000000..014d4b93ffdd
 --- /dev/null
 +++ b/drivers/media/platform/amlogic/amvdec/amvdec_tee.c
 @@ -0,0 +1,42 @@
@@ -1268,7 +1407,6 @@ index 000000000000..014d4b93ffdd
 +}
 diff --git a/drivers/media/platform/amlogic/amvdec/amvdec_tee.h b/drivers/media/platform/amlogic/amvdec/amvdec_tee.h
 new file mode 100644
-index 000000000000..60a1687e0e0e
 --- /dev/null
 +++ b/drivers/media/platform/amlogic/amvdec/amvdec_tee.h
 @@ -0,0 +1,22 @@
@@ -1295,7 +1433,6 @@ index 000000000000..60a1687e0e0e
 +
 +#endif
 diff --git a/drivers/media/platform/amlogic/amvdec/codec_h264.c b/drivers/media/platform/amlogic/amvdec/codec_h264.c
-index f96e5c7dc966..0dbf2e07e6c3 100644
 --- a/drivers/media/platform/amlogic/amvdec/codec_h264.c
 +++ b/drivers/media/platform/amlogic/amvdec/codec_h264.c
 @@ -1601,7 +1601,8 @@ static int codec_h264_start(struct amvdec_session *sess)
@@ -1336,7 +1473,6 @@ index f96e5c7dc966..0dbf2e07e6c3 100644
  
  	return 0;
 diff --git a/drivers/media/platform/amlogic/amvdec/codec_hevc.c b/drivers/media/platform/amlogic/amvdec/codec_hevc.c
-index a269cc698ab5..007356fc0a92 100644
 --- a/drivers/media/platform/amlogic/amvdec/codec_hevc.c
 +++ b/drivers/media/platform/amlogic/amvdec/codec_hevc.c
 @@ -496,7 +496,7 @@ codec_hevc_setup_workspace(struct amvdec_session *sess,
@@ -1484,7 +1620,6 @@ index a269cc698ab5..007356fc0a92 100644
  	meson_amvdec_codec_hevc_setup_decode_head(sess, hevc->is_10bit);
  	codec_hevc_process_segment_header(sess);
 diff --git a/drivers/media/platform/amlogic/amvdec/codec_hevc_common.c b/drivers/media/platform/amlogic/amvdec/codec_hevc_common.c
-index e3a001c9bc8d..2dfead5cccc8 100644
 --- a/drivers/media/platform/amlogic/amvdec/codec_hevc_common.c
 +++ b/drivers/media/platform/amlogic/amvdec/codec_hevc_common.c
 @@ -204,26 +204,31 @@ const u16 meson_amvdec_hevc_parser_cmd[] = {
@@ -1658,7 +1793,6 @@ index e3a001c9bc8d..2dfead5cccc8 100644
  		return 0;
  
 diff --git a/drivers/media/platform/amlogic/amvdec/codec_hevc_common.h b/drivers/media/platform/amlogic/amvdec/codec_hevc_common.h
-index e57eeb959ac0..e1b0cb81e417 100644
 --- a/drivers/media/platform/amlogic/amvdec/codec_hevc_common.h
 +++ b/drivers/media/platform/amlogic/amvdec/codec_hevc_common.h
 @@ -63,24 +63,37 @@ struct codec_hevc_common {
@@ -1708,7 +1842,6 @@ index e57eeb959ac0..e1b0cb81e417 100644
  
  /* Configure decode head read mode */
 diff --git a/drivers/media/platform/amlogic/amvdec/codec_vp9.c b/drivers/media/platform/amlogic/amvdec/codec_vp9.c
-index d4fcafc7b84b..b538ed484ba4 100644
 --- a/drivers/media/platform/amlogic/amvdec/codec_vp9.c
 +++ b/drivers/media/platform/amlogic/amvdec/codec_vp9.c
 @@ -727,7 +727,7 @@ static void codec_vp9_setup_workspace(struct amvdec_session *sess,
@@ -1812,7 +1945,6 @@ index d4fcafc7b84b..b538ed484ba4 100644
  	    meson_amvdec_codec_hevc_fill_mmu_map(sess, &vp9->common,
  				    &vp9->cur_frame->vbuf->vb2_buf,
 diff --git a/drivers/media/platform/amlogic/amvdec/esparser.c b/drivers/media/platform/amlogic/amvdec/esparser.c
-index 17f665448886..0f69c9d4fc2f 100644
 --- a/drivers/media/platform/amlogic/amvdec/esparser.c
 +++ b/drivers/media/platform/amlogic/amvdec/esparser.c
 @@ -190,6 +190,28 @@ static int vp9_update_header(struct amvdec_core *core, struct vb2_buffer *buf)
@@ -1930,6 +2062,3 @@ index 17f665448886..0f69c9d4fc2f 100644
  	reset_control_reset(core->esparser_reset);
  	meson_amvdec_write_parser(core, PARSER_CONFIG,
  			    (10 << PS_CFG_PFIFO_EMPTY_CNT_BIT) |
--- 
-2.43.0
-

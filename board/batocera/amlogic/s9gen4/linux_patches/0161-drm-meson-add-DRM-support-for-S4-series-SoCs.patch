@@ -33,28 +33,7 @@ Signed-off-by: Ao Xu <ao.xu@amlogic.com>
 Assisted-by: Claude:claude-opus-5-5
 Signed-off-by: Christian Hewitt <christianshewitt@gmail.com>
 ---
- drivers/gpu/drm/meson/meson_crtc.c         |  210 ++--
- drivers/gpu/drm/meson/meson_drv.c          |  127 ++-
- drivers/gpu/drm/meson/meson_drv.h          |    7 +
- drivers/gpu/drm/meson/meson_dw_hdmi.c      |  249 ++++-
- drivers/gpu/drm/meson/meson_dw_hdmi.h      |  126 +++
- drivers/gpu/drm/meson/meson_encoder_cvbs.c |   10 +
- drivers/gpu/drm/meson/meson_encoder_hdmi.c |   23 +-
- drivers/gpu/drm/meson/meson_osd_afbcd.c    |   34 +
- drivers/gpu/drm/meson/meson_osd_afbcd.h    |    1 +
- drivers/gpu/drm/meson/meson_overlay.c      |   21 +-
- drivers/gpu/drm/meson/meson_plane.c        |   24 +-
- drivers/gpu/drm/meson/meson_rdma.c         |   22 +-
- drivers/gpu/drm/meson/meson_registers.h    |   31 +
- drivers/gpu/drm/meson/meson_vclk.c         | 1021 ++++++++++++++------
- drivers/gpu/drm/meson/meson_venc.c         |  362 ++++++-
- drivers/gpu/drm/meson/meson_venc.h         |    4 +-
- drivers/gpu/drm/meson/meson_viu.c          |   28 +-
- drivers/gpu/drm/meson/meson_vpp.c          |   12 +-
- 18 files changed, 1852 insertions(+), 460 deletions(-)
-
 diff --git a/drivers/gpu/drm/meson/meson_crtc.c b/drivers/gpu/drm/meson/meson_crtc.c
-index 8b6fb51c8d80..196d551ec5cb 100644
 --- a/drivers/gpu/drm/meson/meson_crtc.c
 +++ b/drivers/gpu/drm/meson/meson_crtc.c
 @@ -29,6 +29,9 @@
@@ -407,7 +386,7 @@ index 8b6fb51c8d80..196d551ec5cb 100644
  		writel_relaxed(VPP_VSC_BANK_LENGTH(4) |
  			       VPP_HSC_BANK_LENGTH(4) |
  			       VPP_SC_VD_EN_ENABLE |
-@@ -695,10 +769,20 @@ int meson_crtc_create(struct meson_drm *priv)
+@@ -694,10 +768,20 @@ int meson_crtc_create(struct meson_drm *priv)
  		return ret;
  	}
  
@@ -431,7 +410,6 @@ index 8b6fb51c8d80..196d551ec5cb 100644
  					meson_crtc_g12a_enable_osd1_afbc;
  		meson_crtc->disable_osd1_afbc =
 diff --git a/drivers/gpu/drm/meson/meson_drv.c b/drivers/gpu/drm/meson/meson_drv.c
-index 49ff9f1f16d3..c213b439a646 100644
 --- a/drivers/gpu/drm/meson/meson_drv.c
 +++ b/drivers/gpu/drm/meson/meson_drv.c
 @@ -11,6 +11,7 @@
@@ -630,7 +608,6 @@ index 49ff9f1f16d3..c213b439a646 100644
  };
  MODULE_DEVICE_TABLE(of, dt_match);
 diff --git a/drivers/gpu/drm/meson/meson_drv.h b/drivers/gpu/drm/meson/meson_drv.h
-index be4b0e4df6e1..0333106712a8 100644
 --- a/drivers/gpu/drm/meson/meson_drv.h
 +++ b/drivers/gpu/drm/meson/meson_drv.h
 @@ -22,6 +22,7 @@ enum vpu_compatible {
@@ -662,7 +639,6 @@ index be4b0e4df6e1..0333106712a8 100644
  		uint32_t vd1_if0_gen_reg;
  		uint32_t vd1_if0_luma_x0;
 diff --git a/drivers/gpu/drm/meson/meson_dw_hdmi.c b/drivers/gpu/drm/meson/meson_dw_hdmi.c
-index 9dadf733b1e4..88df3c457f15 100644
 --- a/drivers/gpu/drm/meson/meson_dw_hdmi.c
 +++ b/drivers/gpu/drm/meson/meson_dw_hdmi.c
 @@ -14,6 +14,7 @@
@@ -673,7 +649,7 @@ index 9dadf733b1e4..88df3c457f15 100644
  
  #include <drm/bridge/dw_hdmi.h>
  #include <drm/drm_atomic_helper.h>
-@@ -90,29 +91,6 @@
+@@ -90,31 +91,9 @@
   * - CEC Management
   */
  
@@ -687,7 +663,9 @@ index 9dadf733b1e4..88df3c457f15 100644
 -#define HDMITX_DWC_ADDR_REG	0x10
 -#define HDMITX_DWC_DATA_REG	0x14
 -#define HDMITX_DWC_CTRL_REG	0x18
--
+ /* Last DWC register; direct layouts place the TOP block at offset 0x8000. */
+ #define HDMITX_DWC_MAX_REGISTER	0x7e12
+ 
 -/* HHI Registers */
 -#define HHI_MEM_PD_REG0		0x100 /* 0x40 */
 -#define HHI_HDMI_CLK_CNTL	0x1cc /* 0x73 */
@@ -703,7 +681,7 @@ index 9dadf733b1e4..88df3c457f15 100644
  static DEFINE_SPINLOCK(reg_lock);
  
  enum meson_venc_source {
-@@ -184,6 +162,39 @@ static unsigned int dw_hdmi_g12a_top_read(struct meson_dw_hdmi *dw_hdmi,
+@@ -186,6 +165,39 @@ static unsigned int dw_hdmi_g12a_top_read(struct meson_dw_hdmi *dw_hdmi,
  	return readl(dw_hdmi->hdmitx + HDMITX_TOP_G12A_OFFSET + (addr << 2));
  }
  
@@ -743,7 +721,7 @@ index 9dadf733b1e4..88df3c457f15 100644
  static inline void dw_hdmi_top_write(struct meson_dw_hdmi *dw_hdmi,
  				     unsigned int addr, unsigned int data)
  {
-@@ -207,6 +218,35 @@ static inline void dw_hdmi_g12a_top_write(struct meson_dw_hdmi *dw_hdmi,
+@@ -209,6 +221,35 @@ static inline void dw_hdmi_g12a_top_write(struct meson_dw_hdmi *dw_hdmi,
  	writel(data, dw_hdmi->hdmitx + HDMITX_TOP_G12A_OFFSET + (addr << 2));
  }
  
@@ -779,7 +757,7 @@ index 9dadf733b1e4..88df3c457f15 100644
  /* Helper to change specific bits in PHY registers */
  static inline void dw_hdmi_top_write_bits(struct meson_dw_hdmi *dw_hdmi,
  					  unsigned int addr,
-@@ -248,6 +288,38 @@ static unsigned int dw_hdmi_g12a_dwc_read(struct meson_dw_hdmi *dw_hdmi,
+@@ -250,6 +291,38 @@ static unsigned int dw_hdmi_g12a_dwc_read(struct meson_dw_hdmi *dw_hdmi,
  	return readb(dw_hdmi->hdmitx + addr);
  }
  
@@ -818,7 +796,7 @@ index 9dadf733b1e4..88df3c457f15 100644
  static inline void dw_hdmi_dwc_write(struct meson_dw_hdmi *dw_hdmi,
  				     unsigned int addr, unsigned int data)
  {
-@@ -271,6 +343,34 @@ static inline void dw_hdmi_g12a_dwc_write(struct meson_dw_hdmi *dw_hdmi,
+@@ -273,6 +346,34 @@ static inline void dw_hdmi_g12a_dwc_write(struct meson_dw_hdmi *dw_hdmi,
  	writeb(data, dw_hdmi->hdmitx + addr);
  }
  
@@ -853,7 +831,7 @@ index 9dadf733b1e4..88df3c457f15 100644
  /* Bridge */
  
  /* Setup PHY bandwidth modes */
-@@ -344,6 +444,28 @@ static void meson_hdmi_phy_setup_mode(struct meson_dw_hdmi *dw_hdmi,
+@@ -346,6 +447,28 @@ static void meson_hdmi_phy_setup_mode(struct meson_dw_hdmi *dw_hdmi,
  			regmap_write(priv->hhi, HHI_HDMI_PHY_CNTL3, 0x2ab0ff3b);
  			regmap_write(priv->hhi, HHI_HDMI_PHY_CNTL5, 0x00000003);
  		}
@@ -882,7 +860,7 @@ index 9dadf733b1e4..88df3c457f15 100644
  	}
  }
  
-@@ -351,13 +473,23 @@ static inline void meson_dw_hdmi_phy_reset(struct meson_dw_hdmi *dw_hdmi)
+@@ -353,13 +476,23 @@ static inline void meson_dw_hdmi_phy_reset(struct meson_dw_hdmi *dw_hdmi)
  {
  	struct meson_drm *priv = dw_hdmi->priv;
  
@@ -911,7 +889,7 @@ index 9dadf733b1e4..88df3c457f15 100644
  
  	mdelay(2);
  }
-@@ -407,7 +539,10 @@ static int dw_hdmi_phy_init(struct dw_hdmi *hdmi, void *data,
+@@ -409,7 +542,10 @@ static int dw_hdmi_phy_init(struct dw_hdmi *hdmi, void *data,
  	meson_hdmi_phy_setup_mode(dw_hdmi, mode, mode_is_420);
  
  	/* Disable clock, fifo, fifo_wr */
@@ -923,7 +901,7 @@ index 9dadf733b1e4..88df3c457f15 100644
  
  	dw_hdmi_set_high_tmds_clock_ratio(hdmi, display);
  
-@@ -460,8 +595,15 @@ static void dw_hdmi_phy_disable(struct dw_hdmi *hdmi,
+@@ -462,8 +598,15 @@ static void dw_hdmi_phy_disable(struct dw_hdmi *hdmi,
  	DRM_DEBUG_DRIVER("\n");
  
  	/* Fallback to init mode */
@@ -941,7 +919,7 @@ index 9dadf733b1e4..88df3c457f15 100644
  }
  
  static enum drm_connector_status dw_hdmi_read_hpd(struct dw_hdmi *hdmi,
-@@ -583,23 +725,36 @@ static const struct meson_dw_hdmi_data meson_dw_hdmi_g12a_data = {
+@@ -585,23 +728,36 @@ static const struct meson_dw_hdmi_data meson_dw_hdmi_g12a_data = {
  	.cntl1_init = PHY_CNTL1_INIT,
  };
  
@@ -985,7 +963,7 @@ index 9dadf733b1e4..88df3c457f15 100644
  		writel_bits_relaxed(BIT(15), BIT(15),
  				    meson_dw_hdmi->hdmitx + HDMITX_TOP_CTRL_REG);
  		writel_bits_relaxed(BIT(15), BIT(15),
-@@ -619,8 +774,15 @@ static void meson_dw_hdmi_init(struct meson_dw_hdmi *meson_dw_hdmi)
+@@ -621,8 +777,15 @@ static void meson_dw_hdmi_init(struct meson_dw_hdmi *meson_dw_hdmi)
  	meson_dw_hdmi->data->top_write(meson_dw_hdmi, HDMITX_TOP_BIST_CNTL, BIT(12));
  
  	/* Setup PHY */
@@ -1003,7 +981,7 @@ index 9dadf733b1e4..88df3c457f15 100644
  
  	/* Enable HDMI-TX Interrupt */
  	meson_dw_hdmi->data->top_write(meson_dw_hdmi, HDMITX_TOP_INTR_STAT_CLR,
-@@ -730,10 +892,13 @@ static int meson_dw_hdmi_bind(struct device *dev, struct device *master,
+@@ -731,10 +894,13 @@ static int meson_dw_hdmi_bind(struct device *dev, struct device *master,
  	dw_plat_data->ycbcr_420_allowed = true;
  	dw_plat_data->disable_cec = true;
  	dw_plat_data->output_port = 1;
@@ -1018,7 +996,7 @@ index 9dadf733b1e4..88df3c457f15 100644
  		dw_plat_data->use_drm_infoframe = true;
  
  	platform_set_drvdata(pdev, meson_dw_hdmi);
-@@ -838,6 +1003,8 @@ static const struct of_device_id meson_dw_hdmi_of_table[] = {
+@@ -839,6 +1005,8 @@ static const struct of_device_id meson_dw_hdmi_of_table[] = {
  	  .data = &meson_dw_hdmi_gxl_data },
  	{ .compatible = "amlogic,meson-g12a-dw-hdmi",
  	  .data = &meson_dw_hdmi_g12a_data },
@@ -1028,7 +1006,6 @@ index 9dadf733b1e4..88df3c457f15 100644
  };
  MODULE_DEVICE_TABLE(of, meson_dw_hdmi_of_table);
 diff --git a/drivers/gpu/drm/meson/meson_dw_hdmi.h b/drivers/gpu/drm/meson/meson_dw_hdmi.h
-index cb4616daf667..c87ab088c96b 100644
 --- a/drivers/gpu/drm/meson/meson_dw_hdmi.h
 +++ b/drivers/gpu/drm/meson/meson_dw_hdmi.h
 @@ -8,6 +8,16 @@
@@ -1170,7 +1147,6 @@ index cb4616daf667..c87ab088c96b 100644
 +
  #endif /* __MESON_DW_HDMI_H */
 diff --git a/drivers/gpu/drm/meson/meson_encoder_cvbs.c b/drivers/gpu/drm/meson/meson_encoder_cvbs.c
-index 22cacb1660c4..7345d2e29464 100644
 --- a/drivers/gpu/drm/meson/meson_encoder_cvbs.c
 +++ b/drivers/gpu/drm/meson/meson_encoder_cvbs.c
 @@ -30,6 +30,10 @@
@@ -1205,7 +1181,6 @@ index 22cacb1660c4..7345d2e29464 100644
  		regmap_write(priv->hhi, HHI_VDAC_CNTL0, 0);
  		regmap_write(priv->hhi, HHI_VDAC_CNTL1, 8);
 diff --git a/drivers/gpu/drm/meson/meson_encoder_hdmi.c b/drivers/gpu/drm/meson/meson_encoder_hdmi.c
-index 2238c287a666..56e9550938df 100644
 --- a/drivers/gpu/drm/meson/meson_encoder_hdmi.c
 +++ b/drivers/gpu/drm/meson/meson_encoder_hdmi.c
 @@ -138,7 +138,7 @@ static void meson_encoder_hdmi_set_vclk(struct meson_encoder_hdmi *encoder_hdmi,
@@ -1274,7 +1249,7 @@ index 2238c287a666..56e9550938df 100644
  		return NULL;
  
  	if (meson_encoder_hdmi_fmt_depth(output_fmt) > 8) {
-@@ -530,7 +542,8 @@ int meson_encoder_hdmi_probe(struct meson_drm *priv)
+@@ -533,7 +545,8 @@ int meson_encoder_hdmi_probe(struct meson_drm *priv)
  
  	if (meson_vpu_is_compatible(priv, VPU_COMPATIBLE_GXL) ||
  	    meson_vpu_is_compatible(priv, VPU_COMPATIBLE_GXM) ||
@@ -1285,7 +1260,6 @@ index 2238c287a666..56e9550938df 100644
  
  		if (!drm_mode_create_hdmi_colorspace_property(meson_encoder_hdmi->connector,
 diff --git a/drivers/gpu/drm/meson/meson_osd_afbcd.c b/drivers/gpu/drm/meson/meson_osd_afbcd.c
-index 0cdbe899402f..a41e1e7e11ac 100644
 --- a/drivers/gpu/drm/meson/meson_osd_afbcd.c
 +++ b/drivers/gpu/drm/meson/meson_osd_afbcd.c
 @@ -287,6 +287,13 @@ static int meson_g12a_afbcd_reset(struct meson_drm *priv)
@@ -1341,7 +1315,6 @@ index 0cdbe899402f..a41e1e7e11ac 100644
 +	.supported_fmt = meson_g12a_afbcd_supported_fmt,
 +};
 diff --git a/drivers/gpu/drm/meson/meson_osd_afbcd.h b/drivers/gpu/drm/meson/meson_osd_afbcd.h
-index e77ddeb6416f..719839825fdd 100644
 --- a/drivers/gpu/drm/meson/meson_osd_afbcd.h
 +++ b/drivers/gpu/drm/meson/meson_osd_afbcd.h
 @@ -25,5 +25,6 @@ struct meson_afbcd_ops {
@@ -1352,7 +1325,6 @@ index e77ddeb6416f..719839825fdd 100644
  
  #endif /* __MESON_OSD_AFBCD_H */
 diff --git a/drivers/gpu/drm/meson/meson_overlay.c b/drivers/gpu/drm/meson/meson_overlay.c
-index db4fdf03f493..8f8dde497a83 100644
 --- a/drivers/gpu/drm/meson/meson_overlay.c
 +++ b/drivers/gpu/drm/meson/meson_overlay.c
 @@ -81,6 +81,7 @@
@@ -1419,7 +1391,6 @@ index db4fdf03f493..8f8dde497a83 100644
  		writel_relaxed(0, priv->io_base + _REG(VD2_BLEND_SRC_CTRL));
  		writel_relaxed(0, priv->io_base + _REG(VD1_IF0_GEN_REG + 0x17b0));
 diff --git a/drivers/gpu/drm/meson/meson_plane.c b/drivers/gpu/drm/meson/meson_plane.c
-index 87dbf8a2089b..efff041ce613 100644
 --- a/drivers/gpu/drm/meson/meson_plane.c
 +++ b/drivers/gpu/drm/meson/meson_plane.c
 @@ -162,7 +162,8 @@ static void meson_plane_atomic_update(struct drm_plane *plane,
@@ -1492,7 +1463,7 @@ index 87dbf8a2089b..efff041ce613 100644
  		return false;
  
  	if (modifier & ~DRM_FORMAT_MOD_ARM_AFBC(MESON_MOD_AFBC_VALID_BITS))
-@@ -540,7 +547,8 @@ int meson_plane_create(struct meson_drm *priv)
+@@ -539,7 +546,8 @@ int meson_plane_create(struct meson_drm *priv)
  
  	if (meson_vpu_is_compatible(priv, VPU_COMPATIBLE_GXM))
  		format_modifiers = format_modifiers_afbc_gxm;
@@ -1503,7 +1474,6 @@ index 87dbf8a2089b..efff041ce613 100644
  
  	ret = drm_universal_plane_init(priv->drm, plane, 0xFF,
 diff --git a/drivers/gpu/drm/meson/meson_rdma.c b/drivers/gpu/drm/meson/meson_rdma.c
-index 130382178c63..301966d67047 100644
 --- a/drivers/gpu/drm/meson/meson_rdma.c
 +++ b/drivers/gpu/drm/meson/meson_rdma.c
 @@ -68,6 +68,18 @@ void meson_rdma_setup(struct meson_drm *priv)
@@ -1550,7 +1520,6 @@ index 130382178c63..301966d67047 100644
  	priv->rdma.offset = 0;
  }
 diff --git a/drivers/gpu/drm/meson/meson_registers.h b/drivers/gpu/drm/meson/meson_registers.h
-index 8f55efe891a8..d88a10c69b36 100644
 --- a/drivers/gpu/drm/meson/meson_registers.h
 +++ b/drivers/gpu/drm/meson/meson_registers.h
 @@ -152,6 +152,7 @@
@@ -1627,7 +1596,6 @@ index 8f55efe891a8..d88a10c69b36 100644
  #define ENCP_INFO_READ 0x271d
  #define ENCT_INFO_READ 0x271e
 diff --git a/drivers/gpu/drm/meson/meson_vclk.c b/drivers/gpu/drm/meson/meson_vclk.c
-index cb9448b104b6..21cabdb99385 100644
 --- a/drivers/gpu/drm/meson/meson_vclk.c
 +++ b/drivers/gpu/drm/meson/meson_vclk.c
 @@ -87,8 +87,11 @@
@@ -2820,7 +2788,6 @@ index cb9448b104b6..21cabdb99385 100644
  
  void meson_vclk_setup(struct meson_drm *priv, unsigned int target,
 diff --git a/drivers/gpu/drm/meson/meson_venc.c b/drivers/gpu/drm/meson/meson_venc.c
-index a69a2ae30cf4..2adc72daf6fb 100644
 --- a/drivers/gpu/drm/meson/meson_venc.c
 +++ b/drivers/gpu/drm/meson/meson_venc.c
 @@ -68,6 +68,12 @@
@@ -3357,7 +3324,6 @@ index a69a2ae30cf4..2adc72daf6fb 100644
  	writel_bits_relaxed(VPU_HDMI_ENCI_DATA_TO_HDMI |
  			    VPU_HDMI_ENCP_DATA_TO_HDMI, 0,
 diff --git a/drivers/gpu/drm/meson/meson_venc.h b/drivers/gpu/drm/meson/meson_venc.h
-index 0f59adb1c6db..7cc6841f6330 100644
 --- a/drivers/gpu/drm/meson/meson_venc.h
 +++ b/drivers/gpu/drm/meson/meson_venc.h
 @@ -54,8 +54,8 @@ void meson_encl_load_gamma(struct meson_drm *priv);
@@ -3372,7 +3338,6 @@ index 0f59adb1c6db..7cc6841f6330 100644
  /* CVBS Timings and Parameters */
  extern struct meson_cvbs_enci_mode meson_cvbs_enci_pal;
 diff --git a/drivers/gpu/drm/meson/meson_viu.c b/drivers/gpu/drm/meson/meson_viu.c
-index cd399b0b7181..6be331a612aa 100644
 --- a/drivers/gpu/drm/meson/meson_viu.c
 +++ b/drivers/gpu/drm/meson/meson_viu.c
 @@ -425,7 +425,8 @@ void meson_viu_init(struct meson_drm *priv)
@@ -3426,7 +3391,6 @@ index cd399b0b7181..6be331a612aa 100644
  			  (u32)VIU_OSD_BLEND_REORDER(1, 0) |
  			  (u32)VIU_OSD_BLEND_REORDER(2, 0) |
 diff --git a/drivers/gpu/drm/meson/meson_vpp.c b/drivers/gpu/drm/meson/meson_vpp.c
-index 5df1957c8e41..92e7d26abaa8 100644
 --- a/drivers/gpu/drm/meson/meson_vpp.c
 +++ b/drivers/gpu/drm/meson/meson_vpp.c
 @@ -102,11 +102,13 @@ void meson_vpp_init(struct meson_drm *priv)
@@ -3465,6 +3429,3 @@ index 5df1957c8e41..92e7d26abaa8 100644
  	/* Disable Scalers */
  	writel_relaxed(0, priv->io_base + _REG(VPP_OSD_SC_CTRL0));
  	writel_relaxed(0, priv->io_base + _REG(VPP_OSD_VSC_CTRL0));
--- 
-2.43.0
-

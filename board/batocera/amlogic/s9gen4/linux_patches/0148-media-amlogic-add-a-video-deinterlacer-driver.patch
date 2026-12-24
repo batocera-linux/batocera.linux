@@ -24,31 +24,19 @@ tables and branch on the remaining differences.
 Assisted-by: Claude:claude-opus-5
 Signed-off-by: Christian Hewitt <christianshewitt@gmail.com>
 ---
- MAINTAINERS                                   |   8 +
- drivers/media/platform/amlogic/Kconfig        |   1 +
- drivers/media/platform/amlogic/Makefile       |   1 +
- .../media/platform/amlogic/meson-di/Kconfig   |  17 +
- .../media/platform/amlogic/meson-di/Makefile  |   4 +
- .../platform/amlogic/meson-di/meson-di-core.c | 905 ++++++++++++++++++
- .../platform/amlogic/meson-di/meson-di-hw.c   | 886 +++++++++++++++++
- .../platform/amlogic/meson-di/meson-di-regs.h | 292 ++++++
- .../platform/amlogic/meson-di/meson-di.h      | 167 ++++
- 9 files changed, 2281 insertions(+)
  create mode 100644 drivers/media/platform/amlogic/meson-di/Kconfig
  create mode 100644 drivers/media/platform/amlogic/meson-di/Makefile
  create mode 100644 drivers/media/platform/amlogic/meson-di/meson-di-core.c
  create mode 100644 drivers/media/platform/amlogic/meson-di/meson-di-hw.c
  create mode 100644 drivers/media/platform/amlogic/meson-di/meson-di-regs.h
  create mode 100644 drivers/media/platform/amlogic/meson-di/meson-di.h
-
 diff --git a/MAINTAINERS b/MAINTAINERS
-index 585bee06b0fe..81a6e4098c0d 100644
 --- a/MAINTAINERS
 +++ b/MAINTAINERS
-@@ -1371,6 +1371,14 @@ F:	Documentation/devicetree/bindings/perf/amlogic,g12-ddr-pmu.yaml
- F:	drivers/perf/amlogic/
- F:	include/soc/amlogic/
- 
+@@ -1405,6 +1405,13 @@ L:	linux-amlogic@lists.infradead.org
+ S:	Maintained
+ F:	Documentation/devicetree/bindings/dma/amlogic,a9-dma.yaml
+ F:	drivers/dma/amlogic-dma.c
 +AMLOGIC DEINTERLACER DRIVER
 +M:	Christian Hewitt <christianshewitt@gmail.com>
 +L:	linux-media@vger.kernel.org
@@ -56,12 +44,10 @@ index 585bee06b0fe..81a6e4098c0d 100644
 +S:	Maintained
 +F:	Documentation/devicetree/bindings/media/amlogic,g12a-di.yaml
 +F:	drivers/media/platform/amlogic/meson-di/
-+
+ 
  AMLOGIC ISP DRIVER
  M:	Keke Li <keke.li@amlogic.com>
- L:	linux-media@vger.kernel.org
 diff --git a/drivers/media/platform/amlogic/Kconfig b/drivers/media/platform/amlogic/Kconfig
-index 8b92aee0fc94..f9a510f087e8 100644
 --- a/drivers/media/platform/amlogic/Kconfig
 +++ b/drivers/media/platform/amlogic/Kconfig
 @@ -4,4 +4,5 @@ comment "Amlogic media platform drivers"
@@ -71,7 +57,6 @@ index 8b92aee0fc94..f9a510f087e8 100644
 +source "drivers/media/platform/amlogic/meson-di/Kconfig"
  source "drivers/media/platform/amlogic/meson-ge2d/Kconfig"
 diff --git a/drivers/media/platform/amlogic/Makefile b/drivers/media/platform/amlogic/Makefile
-index b6926f972483..8336929300f7 100644
 --- a/drivers/media/platform/amlogic/Makefile
 +++ b/drivers/media/platform/amlogic/Makefile
 @@ -2,4 +2,5 @@
@@ -82,7 +67,6 @@ index b6926f972483..8336929300f7 100644
  obj-y += meson-ge2d/
 diff --git a/drivers/media/platform/amlogic/meson-di/Kconfig b/drivers/media/platform/amlogic/meson-di/Kconfig
 new file mode 100644
-index 000000000000..8301c48572dd
 --- /dev/null
 +++ b/drivers/media/platform/amlogic/meson-di/Kconfig
 @@ -0,0 +1,17 @@
@@ -105,7 +89,6 @@ index 000000000000..8301c48572dd
 +	  be called meson-di.
 diff --git a/drivers/media/platform/amlogic/meson-di/Makefile b/drivers/media/platform/amlogic/meson-di/Makefile
 new file mode 100644
-index 000000000000..1bae2802b897
 --- /dev/null
 +++ b/drivers/media/platform/amlogic/meson-di/Makefile
 @@ -0,0 +1,4 @@
@@ -115,7 +98,6 @@ index 000000000000..1bae2802b897
 +obj-$(CONFIG_VIDEO_MESON_DI) += meson-di.o
 diff --git a/drivers/media/platform/amlogic/meson-di/meson-di-core.c b/drivers/media/platform/amlogic/meson-di/meson-di-core.c
 new file mode 100644
-index 000000000000..ccb2fc198950
 --- /dev/null
 +++ b/drivers/media/platform/amlogic/meson-di/meson-di-core.c
 @@ -0,0 +1,905 @@
@@ -1026,7 +1008,6 @@ index 000000000000..ccb2fc198950
 +MODULE_LICENSE("GPL");
 diff --git a/drivers/media/platform/amlogic/meson-di/meson-di-hw.c b/drivers/media/platform/amlogic/meson-di/meson-di-hw.c
 new file mode 100644
-index 000000000000..d210527f87a4
 --- /dev/null
 +++ b/drivers/media/platform/amlogic/meson-di/meson-di-hw.c
 @@ -0,0 +1,886 @@
@@ -1918,7 +1899,6 @@ index 000000000000..d210527f87a4
 +}
 diff --git a/drivers/media/platform/amlogic/meson-di/meson-di-regs.h b/drivers/media/platform/amlogic/meson-di/meson-di-regs.h
 new file mode 100644
-index 000000000000..679f1bb48d7c
 --- /dev/null
 +++ b/drivers/media/platform/amlogic/meson-di/meson-di-regs.h
 @@ -0,0 +1,292 @@
@@ -2216,7 +2196,6 @@ index 000000000000..679f1bb48d7c
 +#endif
 diff --git a/drivers/media/platform/amlogic/meson-di/meson-di.h b/drivers/media/platform/amlogic/meson-di/meson-di.h
 new file mode 100644
-index 000000000000..658f83bcf063
 --- /dev/null
 +++ b/drivers/media/platform/amlogic/meson-di/meson-di.h
 @@ -0,0 +1,167 @@
@@ -2387,6 +2366,3 @@ index 000000000000..658f83bcf063
 +void meson_di_hw_recover(struct meson_di *di, bool pre);
 +
 +#endif
--- 
-2.43.0
-

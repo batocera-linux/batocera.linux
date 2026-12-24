@@ -15,11 +15,7 @@ Tested-by: Diederik de Haas <diederik@cknow-tech.com>  # Rock64, RockPro64, Quar
 Signed-off-by: Jonas Karlman <jonas@kwiboo.se>
 Acked-by: Hans Verkuil <hverkuil+cisco@kernel.org>
 ---
- drivers/gpu/drm/bridge/synopsys/dw-hdmi.c | 16 +++++-----------
- 1 file changed, 5 insertions(+), 11 deletions(-)
-
 diff --git a/drivers/gpu/drm/bridge/synopsys/dw-hdmi.c b/drivers/gpu/drm/bridge/synopsys/dw-hdmi.c
-index e7ed143c951c..37ccd7dc7d49 100644
 --- a/drivers/gpu/drm/bridge/synopsys/dw-hdmi.c
 +++ b/drivers/gpu/drm/bridge/synopsys/dw-hdmi.c
 @@ -2530,6 +2530,11 @@ static void dw_hdmi_connector_destroy(struct drm_connector *connector)
@@ -34,7 +30,7 @@ index e7ed143c951c..37ccd7dc7d49 100644
  	drm_connector_cleanup(connector);
  	drm_bridge_put(&hdmi->bridge);
  }
-@@ -2907,16 +2912,6 @@ static int dw_hdmi_bridge_attach(struct drm_bridge *bridge,
+@@ -2905,16 +2910,6 @@ static int dw_hdmi_bridge_attach(struct drm_bridge *bridge,
  	return dw_hdmi_connector_create(hdmi);
  }
  
@@ -51,14 +47,11 @@ index e7ed143c951c..37ccd7dc7d49 100644
  static enum drm_mode_status
  dw_hdmi_bridge_mode_valid(struct drm_bridge *bridge,
  			  const struct drm_display_info *info,
-@@ -2994,7 +2989,6 @@ static const struct drm_bridge_funcs dw_hdmi_bridge_funcs = {
+@@ -2992,7 +2987,6 @@ static const struct drm_bridge_funcs dw_hdmi_bridge_funcs = {
  	.atomic_destroy_state = drm_atomic_helper_bridge_destroy_state,
- 	.atomic_reset = drm_atomic_helper_bridge_reset,
+ 	.atomic_create_state = drm_atomic_helper_bridge_create_state,
  	.attach = dw_hdmi_bridge_attach,
 -	.detach = dw_hdmi_bridge_detach,
  	.atomic_check = dw_hdmi_bridge_atomic_check,
  	.atomic_get_output_bus_fmts = dw_hdmi_bridge_atomic_get_output_bus_fmts,
  	.atomic_get_input_bus_fmts = dw_hdmi_bridge_atomic_get_input_bus_fmts,
--- 
-2.43.0
-

@@ -20,11 +20,7 @@ timings.
 Assisted-by: Claude:claude-opus-5-5
 Signed-off-by: Christian Hewitt <christianshewitt@gmail.com>
 ---
- drivers/mmc/host/meson-gx-mmc.c | 108 +++++++++++++++++++++++++++++++-
- 1 file changed, 107 insertions(+), 1 deletion(-)
-
 diff --git a/drivers/mmc/host/meson-gx-mmc.c b/drivers/mmc/host/meson-gx-mmc.c
-index a39906079d29..9adf8fbde8e2 100644
 --- a/drivers/mmc/host/meson-gx-mmc.c
 +++ b/drivers/mmc/host/meson-gx-mmc.c
 @@ -64,6 +64,9 @@
@@ -37,15 +33,15 @@ index a39906079d29..9adf8fbde8e2 100644
  #define SD_EMMC_START 0x40
  #define   START_DESC_INIT BIT(0)
  #define   START_DESC_BUSY BIT(1)
-@@ -139,6 +142,7 @@ struct meson_mmc_data {
- 	unsigned int always_on;
+@@ -141,6 +144,7 @@ struct meson_mmc_data {
  	unsigned int adjust;
  	unsigned int irq_sdio_sleep;
+ 	bool has_pipeline_clk;
 +	bool intf3_tuning;
  };
  
  struct sd_emmc_desc {
-@@ -559,6 +563,96 @@ static int meson_mmc_resampling_tuning(struct mmc_host *mmc, u32 opcode)
+@@ -575,6 +579,96 @@ static int meson_mmc_resampling_tuning(struct mmc_host *mmc, u32 opcode)
  	return -EIO;
  }
  
@@ -142,7 +138,7 @@ index a39906079d29..9adf8fbde8e2 100644
  static int meson_mmc_prepare_ios_clock(struct meson_host *host,
  				       struct mmc_ios *ios)
  {
-@@ -587,6 +681,8 @@ static void meson_mmc_check_resampling(struct meson_host *host,
+@@ -603,6 +697,8 @@ static void meson_mmc_check_resampling(struct meson_host *host,
  	case MMC_TIMING_SD_HS:
  	case MMC_TIMING_MMC_DDR52:
  		meson_mmc_disable_resampling(host);
@@ -151,7 +147,7 @@ index a39906079d29..9adf8fbde8e2 100644
  		break;
  	}
  }
-@@ -1129,7 +1225,7 @@ static const struct mmc_host_ops meson_mmc_ops = {
+@@ -1145,7 +1241,7 @@ static const struct mmc_host_ops meson_mmc_ops = {
  	.get_cd         = mmc_gpio_get_cd,
  	.pre_req	= meson_mmc_pre_req,
  	.post_req	= meson_mmc_post_req,
@@ -160,8 +156,8 @@ index a39906079d29..9adf8fbde8e2 100644
  	.card_busy	= meson_mmc_card_busy,
  	.start_signal_voltage_switch = meson_mmc_voltage_switch,
  	.enable_sdio_irq = meson_mmc_enable_sdio_irq,
-@@ -1323,12 +1419,22 @@ static const struct meson_mmc_data meson_axg_data = {
- 	.irq_sdio_sleep	= CLK_V3_IRQ_SDIO_SLEEP,
+@@ -1365,6 +1461,15 @@ static const struct meson_mmc_data meson_t7_data = {
+ 	.has_pipeline_clk = true,
  };
  
 +static const struct meson_mmc_data meson_s4_data = {
@@ -176,13 +172,11 @@ index a39906079d29..9adf8fbde8e2 100644
  static const struct of_device_id meson_mmc_of_match[] = {
  	{ .compatible = "amlogic,meson-gx-mmc",		.data = &meson_gx_data },
  	{ .compatible = "amlogic,meson-gxbb-mmc", 	.data = &meson_gx_data },
- 	{ .compatible = "amlogic,meson-gxl-mmc",	.data = &meson_gx_data },
+@@ -1372,6 +1477,7 @@ static const struct of_device_id meson_mmc_of_match[] = {
  	{ .compatible = "amlogic,meson-gxm-mmc",	.data = &meson_gx_data },
  	{ .compatible = "amlogic,meson-axg-mmc",	.data = &meson_axg_data },
+ 	{ .compatible = "amlogic,t7-mmc",		.data = &meson_t7_data },
 +	{ .compatible = "amlogic,s4-mmc",		.data = &meson_s4_data },
  	{}
  };
  MODULE_DEVICE_TABLE(of, meson_mmc_of_match);
--- 
-2.43.0
-

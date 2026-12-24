@@ -30,11 +30,7 @@ immediately at probe or resume when a sink is connected.
 Tested-by: Diederik de Haas <diederik@cknow-tech.com>  # Rock64, RockPro64, Quartz64-B
 Signed-off-by: Jonas Karlman <jonas@kwiboo.se>
 ---
- drivers/gpu/drm/bridge/synopsys/dw-hdmi.c | 147 ++++------------------
- 1 file changed, 22 insertions(+), 125 deletions(-)
-
 diff --git a/drivers/gpu/drm/bridge/synopsys/dw-hdmi.c b/drivers/gpu/drm/bridge/synopsys/dw-hdmi.c
-index 49d6a3630546..5f9b25e2959e 100644
 --- a/drivers/gpu/drm/bridge/synopsys/dw-hdmi.c
 +++ b/drivers/gpu/drm/bridge/synopsys/dw-hdmi.c
 @@ -159,11 +159,7 @@ struct dw_hdmi {
@@ -146,7 +142,7 @@ index 49d6a3630546..5f9b25e2959e 100644
  	mutex_unlock(&hdmi->mutex);
  
  	dw_hdmi_connector_status_update(hdmi, connector, connector->status);
-@@ -2930,10 +2885,8 @@ static void dw_hdmi_bridge_atomic_disable(struct drm_bridge *bridge,
+@@ -2928,10 +2883,8 @@ static void dw_hdmi_bridge_atomic_disable(struct drm_bridge *bridge,
  	struct dw_hdmi *hdmi = bridge->driver_private;
  
  	mutex_lock(&hdmi->mutex);
@@ -157,7 +153,7 @@ index 49d6a3630546..5f9b25e2959e 100644
  	handle_plugged_change(hdmi, false);
  	mutex_unlock(&hdmi->mutex);
  }
-@@ -2952,10 +2905,8 @@ static void dw_hdmi_bridge_atomic_enable(struct drm_bridge *bridge,
+@@ -2950,10 +2903,8 @@ static void dw_hdmi_bridge_atomic_enable(struct drm_bridge *bridge,
  	mode = &drm_atomic_get_new_crtc_state(state, crtc)->adjusted_mode;
  
  	mutex_lock(&hdmi->mutex);
@@ -168,7 +164,7 @@ index 49d6a3630546..5f9b25e2959e 100644
  	handle_plugged_change(hdmi, true);
  	mutex_unlock(&hdmi->mutex);
  }
-@@ -3058,78 +3009,29 @@ static irqreturn_t dw_hdmi_hardirq(int irq, void *dev_id)
+@@ -3056,78 +3007,29 @@ static irqreturn_t dw_hdmi_hardirq(int irq, void *dev_id)
  
  void dw_hdmi_setup_rx_sense(struct dw_hdmi *hdmi, bool hpd, bool rx_sense)
  {
@@ -259,7 +255,7 @@ index 49d6a3630546..5f9b25e2959e 100644
  		dev_dbg(hdmi->dev, "EVENT=%s\n",
  			status == connector_status_connected ?
  			"plugin" : "plugout");
-@@ -3139,8 +3041,7 @@ static irqreturn_t dw_hdmi_irq(int irq, void *dev_id)
+@@ -3137,8 +3039,7 @@ static irqreturn_t dw_hdmi_irq(int irq, void *dev_id)
  	}
  
  	hdmi_writeb(hdmi, intr_stat, HDMI_IH_PHY_STAT0);
@@ -269,17 +265,17 @@ index 49d6a3630546..5f9b25e2959e 100644
  
  	return IRQ_HANDLED;
  }
-@@ -3341,9 +3242,6 @@ struct dw_hdmi *dw_hdmi_probe(struct platform_device *pdev,
+@@ -3339,9 +3240,6 @@ struct dw_hdmi *dw_hdmi_probe(struct platform_device *pdev,
  	hdmi->dev = dev;
  	hdmi->sample_rate = 48000;
  	hdmi->channels = 2;
 -	hdmi->disabled = true;
 -	hdmi->rxsense = true;
--	hdmi->phy_mask = (u8)~(HDMI_PHY_HPD | HDMI_PHY_RX_SENSE);
+-	hdmi->phy_mask = ~(HDMI_PHY_HPD | HDMI_PHY_RX_SENSE) & 0xff;
  	hdmi->mc_clkdis = 0x7f;
  	hdmi->last_connector_result = connector_status_disconnected;
  
-@@ -3597,8 +3495,7 @@ void dw_hdmi_remove(struct dw_hdmi *hdmi)
+@@ -3596,8 +3494,7 @@ void dw_hdmi_remove(struct dw_hdmi *hdmi)
  	/* Free, mute and clear phy interrupts */
  	devm_free_irq(hdmi->dev, irq, hdmi);
  	hdmi_writeb(hdmi, ~0, HDMI_IH_MUTE_PHY_STAT0);
@@ -289,6 +285,3 @@ index 49d6a3630546..5f9b25e2959e 100644
  
  	/* Cancel any pending hot plug work */
  	cancel_delayed_work_sync(&hdmi->hpd_work);
--- 
-2.43.0
-

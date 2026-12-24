@@ -15,26 +15,21 @@ Fixes: 6ae9ca9ce986 ("ASoC: meson: aiu: add i2s and spdif support")
 Assisted-by: Claude:claude-opus-5
 Signed-off-by: Christian Hewitt <christianshewitt@gmail.com>
 ---
- sound/soc/meson/aiu-fifo-spdif.c | 7 +------
- 1 file changed, 1 insertion(+), 6 deletions(-)
-
 diff --git a/sound/soc/meson/aiu-fifo-spdif.c b/sound/soc/meson/aiu-fifo-spdif.c
-index fe8483d31472..900ffd98ced9 100644
 --- a/sound/soc/meson/aiu-fifo-spdif.c
 +++ b/sound/soc/meson/aiu-fifo-spdif.c
-@@ -60,11 +60,6 @@ static int fifo_spdif_trigger(struct snd_pcm_substream *substream, int cmd,
- 			      struct snd_soc_dai *dai)
- {
+@@ -62,10 +62,6 @@ static int fifo_spdif_trigger(struct snd_pcm_substream *substream, int cmd,
  	struct snd_soc_component *component = dai->component;
--	int ret;
--
+ 	int ret;
+ 
 -	ret = aiu_fifo_trigger(substream, cmd, dai);
 -	if (ret)
 -		return ret;
- 
+-
  	switch (cmd) {
  	case SNDRV_PCM_TRIGGER_START:
-@@ -85,7 +80,7 @@ static int fifo_spdif_trigger(struct snd_pcm_substream *substream, int cmd,
+ 	case SNDRV_PCM_TRIGGER_RESUME:
+@@ -91,7 +87,7 @@ static int fifo_spdif_trigger(struct snd_pcm_substream *substream, int cmd,
  		return -EINVAL;
  	}
  
@@ -43,6 +38,3 @@ index fe8483d31472..900ffd98ced9 100644
  }
  
  static int fifo_spdif_prepare(struct snd_pcm_substream *substream,
--- 
-2.43.0
-
