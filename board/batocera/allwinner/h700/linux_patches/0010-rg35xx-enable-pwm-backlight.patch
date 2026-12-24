@@ -14,11 +14,7 @@ The parent clock, the shared pair prescaler and the per-channel divider are
 picked by the driver from the requested waveform, so the
 allwinner,pwm-paired-channel-clock-* properties are gone.
 ---
- .../sun50i-h700-anbernic-rg35xx-2024.dts       | 16 ++++++++++++----
- 1 file changed, 13 insertions(+), 3 deletions(-)
-
 diff --git a/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-2024.dts b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-2024.dts
-index 5d2b13aa7..3397cad0c 100644
 --- a/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-2024.dts
 +++ b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-2024.dts
 @@ -22,9 +22,10 @@ aliases {
@@ -35,7 +31,7 @@ index 5d2b13aa7..3397cad0c 100644
  	};
  
  	battery: battery {
-@@ -304,6 +305,11 @@ &pio {
+@@ -331,6 +332,11 @@ &pio {
  	vcc-pg-supply = <&reg_aldo4>;
  	vcc-ph-supply = <&reg_cldo3>;
  	vcc-pi-supply = <&reg_cldo3>;
@@ -47,14 +43,11 @@ index 5d2b13aa7..3397cad0c 100644
  };
  
  &r_i2c {
-@@ -458,3 +464,7 @@ &usbotg {
- &usbphy {
- 	status = "okay";
+@@ -493,3 +499,7 @@ &tcon_lcd0 {
+ &tcon_lcd0_out_lcd {
+ 	remote-endpoint = <&panel_in_rgb>;
  };
 +
 +&pwm {
 +	status = "okay";
 +};
--- 
-2.47.1
-

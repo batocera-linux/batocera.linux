@@ -4,16 +4,11 @@ Date: Tue, 17 Dec 2024 13:40:16 +0100
 Subject: [PATCH] rg35xx-2024 use rocknix joypad driver
 
 ---
- .../sun50i-h700-anbernic-rg35xx-2024.dts      | 228 +++++++++++-------
- .../sun50i-h700-anbernic-rg35xx-h.dts         |  95 --------
- 2 files changed, 144 insertions(+), 179 deletions(-)
-
 diff --git a/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-2024.dts b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-2024.dts
-index a8f36c4f1..1c2637d21 100644
 --- a/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-2024.dts
 +++ b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-2024.dts
-@@ -47,111 +47,156 @@ chosen {
- 		stdout-path = "serial0:115200n8";
+@@ -52,111 +52,156 @@ hdmi_con_in: endpoint {
+ 		};
  	};
  
 -	gpio_keys_gamepad: gpio-keys-gamepad {
@@ -253,7 +248,7 @@ index a8f36c4f1..1c2637d21 100644
  		};
  	};
  
-@@ -351,6 +396,21 @@ lcd_backlight_pin: pwm0-pin {
+@@ -369,6 +414,21 @@ lcd_backlight_pin: pwm0-pin {
  		pins = "PD28";
  		function = "pwm0";
  	};
@@ -276,7 +271,6 @@ index a8f36c4f1..1c2637d21 100644
  
  &r_i2c {
 diff --git a/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-h.dts b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-h.dts
-index bef4d1074..83bdbeef6 100644
 --- a/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-h.dts
 +++ b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-h.dts
 @@ -10,68 +10,6 @@ / {
@@ -348,7 +342,7 @@ index bef4d1074..83bdbeef6 100644
  	reg_vcc3v8_usb: regulator-vcc3v8-usb {
  		compatible = "regulator-fixed";
  		enable-active-high;
-@@ -92,32 +30,6 @@ reg_vcc5v0_usb: regulator-vcc5v0-usb {
+@@ -111,32 +49,6 @@ reg_usb1_vbus: regulator-usb1-vbus {
  	};
  };
  
@@ -381,7 +375,7 @@ index bef4d1074..83bdbeef6 100644
  &ehci1 {
  	status = "okay";
  };
-@@ -126,13 +38,6 @@ &ohci1 {
+@@ -145,13 +57,6 @@ &ohci1 {
  	status = "okay";
  };
  
@@ -395,6 +389,3 @@ index bef4d1074..83bdbeef6 100644
  &usbphy {
  	usb1_vbus-supply = <&reg_vcc5v0_usb>;
  };
--- 
-2.47.1
-
