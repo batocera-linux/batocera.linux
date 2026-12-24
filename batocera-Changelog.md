@@ -321,7 +321,7 @@
 - Xenia Edge to 20261219.0
 - Ymir to v0.4.3
 ### System
-- Allwinner H700 device kernel updated to 7.3.5
+- Allwinner H700 device kernel updated to 7.4
 - ALSA library to 1.2.16.1 and utilities to 1.2.16
 - Amlogic A311D2 kernel updated to 7.3.7
 - Armbian firmware to Dec 12, 2026 build
@@ -362,7 +362,7 @@
 - Sound Open Firmware to 2026.09.2
 - Steam Deck DSP to 1.04-1
 - Touchegg to 2.0.18
-- U-Boot updated to 2026.10 on Allwinner H3, H5, H6, H616 and T527 and Rockchip RK3288 and RK3399 devices
+- U-Boot updated to 2026.10 on Allwinner H3, H5, H6, H616, H700 and T527 and Rockchip RK3288 and RK3399 devices
 - VKD3D Proton to 3.2
 - Vulkan stack to 1.4.370
 - WINE Proton to proton-11.0-3

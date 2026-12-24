@@ -12,58 +12,8 @@ Add prefix for Hotdisplay Technology Co.Ltd
 
 Signed-off-by: Hironori KIKUCHI <kikuchan98@gmail.com>
 ---
- Documentation/devicetree/bindings/vendor-prefixes.yaml | 2 ++
- 1 file changed, 2 insertions(+)
-
-diff --git a/Documentation/devicetree/bindings/vendor-prefixes.yaml b/Documentation/devicetree/bindings/vendor-prefixes.yaml
-index 5079ca6ce1d..44108bd6ae2 100644
---- a/Documentation/devicetree/bindings/vendor-prefixes.yaml
-+++ b/Documentation/devicetree/bindings/vendor-prefixes.yaml
-@@ -650,6 +650,8 @@ patternProperties:
-     description: Shenzhen Hope Microelectronics Co., Ltd.
-   "^hoperun,.*":
-     description: Jiangsu HopeRun Software Co., Ltd.
-+  "^hothmi,.*":
-+    description: Hotdisplay Technology Co.Ltd
-   "^hp,.*":
-     description: Hewlett Packard Inc.
-   "^hpe,.*":
--- 
-2.48.1
-
-From git@z Thu Jan  1 00:00:00 1970
-Subject: [PATCH v2 2/3] dt-bindings: display: panel: Add some generic
- MIPI-DSI/DPI panels
-From: Hironori KIKUCHI <kikuchan98@gmail.com>
-Date: Wed, 26 Feb 2025 20:25:49 +0900
-Message-Id: <20250226112552.52494-3-kikuchan98@gmail.com>
-MIME-Version: 1.0
-Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-
-This is a binding for generic MIPI-DSI/DPI panels that require
-initialization with a simple command sequence before use.
-
-The initialization of the panel requires a firmware binary which can be
-made with the Panel Firmware Generator[1] on the web.
-
-Add 4 new panels, as they are available on the same page[1] as a preset
-(excluding already included ones).
-
-Note that the "xx" in the panel name is taken from a product's name,
-not a wildcard.
-
-[1]: https://kikuchan.github.io/panel-firmware-generator/
-
-Signed-off-by: Hironori KIKUCHI <kikuchan98@gmail.com>
----
- .../bindings/display/panel/panel-mipi.yaml    | 121 ++++++++++++++++++
- 1 file changed, 121 insertions(+)
- create mode 100644 Documentation/devicetree/bindings/display/panel/panel-mipi.yaml
-
 diff --git a/Documentation/devicetree/bindings/display/panel/panel-mipi.yaml b/Documentation/devicetree/bindings/display/panel/panel-mipi.yaml
 new file mode 100644
-index 00000000000..d70cf0063fa
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/display/panel/panel-mipi.yaml
 @@ -0,0 +1,121 @@
@@ -188,47 +138,24 @@ index 00000000000..d70cf0063fa
 +            backlight = <&backlight>;
 +        };
 +    };
--- 
-2.48.1
-
-From git@z Thu Jan  1 00:00:00 1970
-Subject: [PATCH v2 3/3] drm: panel: Add a driver for Generic
- MIPI-DSI/DPI(+SPI) panels
-From: Hironori KIKUCHI <kikuchan98@gmail.com>
-Date: Wed, 26 Feb 2025 20:25:50 +0900
-Message-Id: <20250226112552.52494-4-kikuchan98@gmail.com>
-MIME-Version: 1.0
-Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-
-Although the MIPI specifications define how to communicate with a panel
-to display an image, some panels still require a panel-specific
-initialization sequence to be sent.
-
-This is a driver for such generic MIPI-DSI/DPI panels that require
-initialization with a simple command sequence before use.
-
-Its fundamental approach is similar to `panel-mipi-dbi` driver,
-which sends an initialization sequence stored in a firmware file.
-
-Moreover, this driver allows display modes, timings, and panel
-configuration parameters to be stored in the same file.
-
-Signed-off-by: Hironori KIKUCHI <kikuchan98@gmail.com>
----
- drivers/gpu/drm/panel/Kconfig      |   10 +
- drivers/gpu/drm/panel/Makefile     |    1 +
- drivers/gpu/drm/panel/panel-mipi.c | 1181 ++++++++++++++++++++++++++++
- 3 files changed, 1192 insertions(+)
- create mode 100644 drivers/gpu/drm/panel/panel-mipi.c
-
+diff --git a/Documentation/devicetree/bindings/vendor-prefixes.yaml b/Documentation/devicetree/bindings/vendor-prefixes.yaml
+--- a/Documentation/devicetree/bindings/vendor-prefixes.yaml
++++ b/Documentation/devicetree/bindings/vendor-prefixes.yaml
+@@ -767,6 +767,8 @@ patternProperties:
+     description: Shenzhen Hope Microelectronics Co., Ltd.
+   "^hoperun,.*":
+     description: Jiangsu HopeRun Software Co., Ltd.
++  "^hothmi,.*":
++    description: Hotdisplay Technology Co.Ltd
+   "^hp,.*":
+     description: Hewlett Packard Inc.
+   "^hpe,.*":
 diff --git a/drivers/gpu/drm/panel/Kconfig b/drivers/gpu/drm/panel/Kconfig
-index d7469c565d1..46eea1974a0 100644
 --- a/drivers/gpu/drm/panel/Kconfig
 +++ b/drivers/gpu/drm/panel/Kconfig
-@@ -408,6 +408,16 @@ config DRM_PANEL_MANTIX_MLAF057WE51
- 	  has a resolution of 720x1440 pixels, a built in backlight and touch
- 	  controller.
+@@ -597,6 +597,16 @@ config DRM_PANEL_MOTOROLA_MOT
+ 	  unknown. The panel has a 540x960 resolution and uses 24 bit RGB per
+ 	  pixel.
  
 +config DRM_PANEL_MIPI
 +	tristate "Generic MIPI-DSI/DPI(+SPI) panel"
@@ -244,10 +171,9 @@ index d7469c565d1..46eea1974a0 100644
  	tristate "NEC NL8048HL11 RGB panel"
  	depends on GPIOLIB && OF && SPI
 diff --git a/drivers/gpu/drm/panel/Makefile b/drivers/gpu/drm/panel/Makefile
-index 7dcf72646ca..22276255a7b 100644
 --- a/drivers/gpu/drm/panel/Makefile
 +++ b/drivers/gpu/drm/panel/Makefile
-@@ -40,6 +40,7 @@ obj-$(CONFIG_DRM_PANEL_LG_LB035Q02) += panel-lg-lb035q02.o
+@@ -56,6 +56,7 @@ obj-$(CONFIG_DRM_PANEL_LG_LG4573) += panel-lg-lg4573.o
  obj-$(CONFIG_DRM_PANEL_LG_SW43408) += panel-lg-sw43408.o
  obj-$(CONFIG_DRM_PANEL_LXD_M9189A) += panel-lxd-m9189a.o
  obj-$(CONFIG_DRM_PANEL_MAGNACHIP_D53E6EA8966) += panel-magnachip-d53e6ea8966.o
@@ -257,7 +183,6 @@ index 7dcf72646ca..22276255a7b 100644
  obj-$(CONFIG_DRM_PANEL_NEWVISION_NV3051D) += panel-newvision-nv3051d.o
 diff --git a/drivers/gpu/drm/panel/panel-mipi.c b/drivers/gpu/drm/panel/panel-mipi.c
 new file mode 100644
-index 00000000000..a4da1fd2e1e
 --- /dev/null
 +++ b/drivers/gpu/drm/panel/panel-mipi.c
 @@ -0,0 +1,1179 @@
@@ -1440,6 +1365,3 @@ index 00000000000..a4da1fd2e1e
 +MODULE_DESCRIPTION("Generic MIPI-DSI/DPI(+SPI) Panel Driver");
 +MODULE_AUTHOR("Hironori KIKUCHI <kikuchan98@gmail.com>");
 +MODULE_LICENSE("GPL");
--- 
-2.48.1
-

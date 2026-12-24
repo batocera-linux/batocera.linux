@@ -9,24 +9,17 @@ enabled, detect USB-only power-on with valid VBUS and present battery, and
 shut down back to the off-state charging mode while preserving button
 power-on events.
 ---
- arch/arm/mach-sunxi/Kconfig |  5 ++++-
- board/sunxi/board.c         | 19 +++++++++++++++++++
- include/axp717.h            | 19 +++++++++++++++++++
- include/axp_pmic.h          |  1 +
- 4 files changed, 43 insertions(+), 1 deletion(-)
  create mode 100644 include/axp717.h
-
 diff --git a/arch/arm/mach-sunxi/Kconfig b/arch/arm/mach-sunxi/Kconfig
-index e979ee4a..f7576546 100644
 --- a/arch/arm/mach-sunxi/Kconfig
 +++ b/arch/arm/mach-sunxi/Kconfig
-@@ -954,12 +954,15 @@ config AXP_GPIO
+@@ -967,12 +967,15 @@ config AXP_GPIO
  
  config AXP_DISABLE_BOOT_ON_POWERON
  	bool "Disable device boot on power plug-in"
 -	depends on AXP209_POWER || AXP221_POWER || AXP809_POWER || AXP818_POWER
 +	depends on AXP209_POWER || AXP221_POWER || AXP809_POWER || AXP818_POWER || AXP717_POWER
- 	---help---
+ 	help
  	  Say Y here to prevent the device from booting up because of a plug-in
  	  event. When set, the device will boot into the SPL briefly to
  	  determine why it was powered on, and if it was determined because of
@@ -38,10 +31,9 @@ index e979ee4a..f7576546 100644
  config VIDEO_SUNXI
  	bool "Enable graphical uboot console on HDMI, LCD or VGA"
 diff --git a/board/sunxi/board.c b/board/sunxi/board.c
-index 2929bc17..2669de68 100644
 --- a/board/sunxi/board.c
 +++ b/board/sunxi/board.c
-@@ -573,6 +573,24 @@ void sunxi_board_init(void)
+@@ -590,6 +590,24 @@ void sunxi_board_init(void)
  	power_failed = axp_init();
  
  	if (IS_ENABLED(CONFIG_AXP_DISABLE_BOOT_ON_POWERON) && !power_failed) {
@@ -66,7 +58,7 @@ index 2929bc17..2669de68 100644
  		u8 boot_reason;
  
  		pmic_bus_read(AXP_POWER_STATUS, &boot_reason);
-@@ -580,6 +598,7 @@ void sunxi_board_init(void)
+@@ -597,6 +615,7 @@ void sunxi_board_init(void)
  			printf("Power on by plug-in, shutting down.\n");
  			pmic_bus_write(0x32, BIT(7));
  		}
@@ -76,7 +68,6 @@ index 2929bc17..2669de68 100644
  #ifdef CONFIG_AXP_DCDC1_VOLT
 diff --git a/include/axp717.h b/include/axp717.h
 new file mode 100644
-index 00000000..d43f79a8
 --- /dev/null
 +++ b/include/axp717.h
 @@ -0,0 +1,19 @@
@@ -100,7 +91,6 @@ index 00000000..d43f79a8
 +
 +#endif
 diff --git a/include/axp_pmic.h b/include/axp_pmic.h
-index 1806a727..71c0ce82 100644
 --- a/include/axp_pmic.h
 +++ b/include/axp_pmic.h
 @@ -13,6 +13,7 @@
@@ -111,4 +101,3 @@ index 1806a727..71c0ce82 100644
  #include <axp809.h>
  #include <axp818.h>
  
--- 
