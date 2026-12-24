@@ -15,14 +15,10 @@ enable the other ports on those SoCs.
 
 Signed-off-by: Andre Przywara <andre.przywara@arm.com>
 ---
- drivers/phy/allwinner/phy-sun4i-usb.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
-
 diff --git a/drivers/phy/allwinner/phy-sun4i-usb.c b/drivers/phy/allwinner/phy-sun4i-usb.c
-index 111111111111..222222222222 100644
 --- a/drivers/phy/allwinner/phy-sun4i-usb.c
 +++ b/drivers/phy/allwinner/phy-sun4i-usb.c
-@@ -822,7 +822,7 @@ static int sun4i_usb_phy_probe(struct platform_device *pdev)
+@@ -787,7 +787,7 @@ static int sun4i_usb_phy_probe(struct platform_device *pdev)
  			continue;
  
  		snprintf(name, sizeof(name), "usb%d_reset", i);
@@ -31,6 +27,3 @@ index 111111111111..222222222222 100644
  		if (IS_ERR(phy->reset)) {
  			if (PTR_ERR(phy->reset) == -ENOENT)
  				break;
--- 
-Armbian
-

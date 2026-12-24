@@ -15,14 +15,10 @@ Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
 Link: https://patch.msgid.link/20261116-h616-pll-output-gate-v2-2-a418026ffae6@gmail.com
 Signed-off-by: Chen-Yu Tsai <wens@kernel.org>
 ---
- drivers/clk/sunxi-ng/ccu-sun50i-h616.c | 9 ++++++---
- 1 file changed, 6 insertions(+), 3 deletions(-)
-
 diff --git a/drivers/clk/sunxi-ng/ccu-sun50i-h616.c b/drivers/clk/sunxi-ng/ccu-sun50i-h616.c
-index 4037c5f022a87c..8f53605eaafa6b 100644
 --- a/drivers/clk/sunxi-ng/ccu-sun50i-h616.c
 +++ b/drivers/clk/sunxi-ng/ccu-sun50i-h616.c
-@@ -1254,13 +1254,16 @@ static int sun50i_h616_ccu_probe(struct platform_device *pdev)
+@@ -1252,13 +1252,16 @@ static int sun50i_h616_ccu_probe(struct platform_device *pdev)
  	ccu_mux_notifier_register(pll_cpux_clk.common.hw.clk,
  				  &sun50i_h616_cpu_nb);
  

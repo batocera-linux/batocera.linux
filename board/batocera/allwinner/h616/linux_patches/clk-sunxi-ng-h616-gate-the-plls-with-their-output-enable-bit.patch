@@ -16,11 +16,7 @@ Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
 Link: https://patch.msgid.link/20261116-h616-pll-output-gate-v2-1-a418026ffae6@gmail.com
 Signed-off-by: Chen-Yu Tsai <wens@kernel.org>
 ---
- drivers/clk/sunxi-ng/ccu-sun50i-h616.c | 28 +++++++++++++-------------
- 1 file changed, 14 insertions(+), 14 deletions(-)
-
 diff --git a/drivers/clk/sunxi-ng/ccu-sun50i-h616.c b/drivers/clk/sunxi-ng/ccu-sun50i-h616.c
-index c5e5b3f7884604..4037c5f022a87c 100644
 --- a/drivers/clk/sunxi-ng/ccu-sun50i-h616.c
 +++ b/drivers/clk/sunxi-ng/ccu-sun50i-h616.c
 @@ -36,7 +36,7 @@
@@ -131,7 +127,7 @@ index c5e5b3f7884604..4037c5f022a87c 100644
  	.lock		= BIT(28),
  	.n		= _SUNXI_CCU_MULT_MIN(8, 8, 12),
  	.m		= _SUNXI_CCU_DIV(16, 6),
-@@ -1183,10 +1183,10 @@ static int sun50i_h616_ccu_probe(struct platform_device *pdev)
+@@ -1181,10 +1181,10 @@ static int sun50i_h616_ccu_probe(struct platform_device *pdev)
  	if (IS_ERR(reg))
  		return PTR_ERR(reg);
  

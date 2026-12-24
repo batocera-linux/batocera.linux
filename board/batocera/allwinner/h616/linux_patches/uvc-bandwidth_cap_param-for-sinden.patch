@@ -1,5 +1,4 @@
 diff --git a/drivers/media/usb/uvc/uvc_driver.c b/drivers/media/usb/uvc/uvc_driver.c
-index e289cc71b..fc9f66e8d 100644
 --- a/drivers/media/usb/uvc/uvc_driver.c
 +++ b/drivers/media/usb/uvc/uvc_driver.c
 @@ -37,6 +37,7 @@ static unsigned int uvc_quirks_param = -1;
@@ -20,7 +19,6 @@ index e289cc71b..fc9f66e8d 100644
  /* ------------------------------------------------------------------------
   * Driver initialization and cleanup
 diff --git a/drivers/media/usb/uvc/uvc_video.c b/drivers/media/usb/uvc/uvc_video.c
-index fc3536a43..af1d8218e 100644
 --- a/drivers/media/usb/uvc/uvc_video.c
 +++ b/drivers/media/usb/uvc/uvc_video.c
 @@ -271,6 +271,11 @@ static void uvc_fixup_video_ctrl(struct uvc_streaming *stream,
@@ -36,7 +34,6 @@ index fc3536a43..af1d8218e 100644
  
  static size_t uvc_video_ctrl_size(struct uvc_streaming *stream)
 diff --git a/drivers/media/usb/uvc/uvcvideo.h b/drivers/media/usb/uvc/uvcvideo.h
-index b6bcee4a2..54a1d25a4 100644
 --- a/drivers/media/usb/uvc/uvcvideo.h
 +++ b/drivers/media/usb/uvc/uvcvideo.h
 @@ -668,6 +668,7 @@ extern unsigned int uvc_dbg_param;

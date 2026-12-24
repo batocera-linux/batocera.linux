@@ -4,11 +4,7 @@ Date: Wed, 13 Dec 2023 19:15:45 +0000
 Subject: arm64: dts: h616: add wifi support for orange pi zero 2 and zero3
 
 ---
- arch/arm64/boot/dts/allwinner/sun50i-h616-orangepi-zero.dtsi | 38 ++++++++++
- 1 file changed, 38 insertions(+)
-
 diff --git a/arch/arm64/boot/dts/allwinner/sun50i-h616-orangepi-zero.dtsi b/arch/arm64/boot/dts/allwinner/sun50i-h616-orangepi-zero.dtsi
-index 111111111111..222222222222 100644
 --- a/arch/arm64/boot/dts/allwinner/sun50i-h616-orangepi-zero.dtsi
 +++ b/arch/arm64/boot/dts/allwinner/sun50i-h616-orangepi-zero.dtsi
 @@ -70,6 +70,34 @@ reg_usb1_vbus: regulator-usb1-vbus {
@@ -63,6 +59,3 @@ index 111111111111..222222222222 100644
  &ohci1 {
  	status = "okay";
  };
--- 
-Armbian
-
