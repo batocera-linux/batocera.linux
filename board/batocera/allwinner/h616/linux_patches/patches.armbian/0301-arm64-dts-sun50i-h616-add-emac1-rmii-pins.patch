@@ -8,14 +8,10 @@ Add EMAC1 controller and RMII pin definitions for H616 SoC.
 Signed-off-by: Jernej Skrabec <jernej.skrabec@gmail.com>
 Signed-off-by: Werner <werner@armbian.com>
 ---
- arch/arm64/boot/dts/allwinner/sun50i-h616.dtsi | 26 ++++++++++
- 1 file changed, 26 insertions(+)
-
 diff --git a/arch/arm64/boot/dts/allwinner/sun50i-h616.dtsi b/arch/arm64/boot/dts/allwinner/sun50i-h616.dtsi
-index 111111111111..222222222222 100644
 --- a/arch/arm64/boot/dts/allwinner/sun50i-h616.dtsi
 +++ b/arch/arm64/boot/dts/allwinner/sun50i-h616.dtsi
-@@ -363,6 +363,13 @@ ext_rgmii_pins: rgmii-pins {
+@@ -394,6 +394,13 @@ ext_rgmii_pins: rgmii-pins {
  				drive-strength = <40>;
  			};
  
@@ -29,7 +25,7 @@ index 111111111111..222222222222 100644
  			i2c0_pins: i2c0-pins {
  				pins = "PI5", "PI6";
  				function = "i2c0";
-@@ -797,6 +804,25 @@ mdio0: mdio {
+@@ -828,6 +835,25 @@ mdio0: mdio {
  			};
  		};
  
@@ -55,6 +51,3 @@ index 111111111111..222222222222 100644
  		gpadc: adc@5070000 {
  			compatible = "allwinner,sun50i-h616-gpadc",
  				     "allwinner,sun20i-d1-gpadc";
--- 
-Armbian
-

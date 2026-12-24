@@ -14,14 +14,10 @@ needed.
 
 Signed-off-by: Andre Przywara <andre.przywara@arm.com>
 ---
- drivers/net/ethernet/stmicro/stmmac/dwmac-sun8i.c | 12 ++++++++--
- 1 file changed, 10 insertions(+), 2 deletions(-)
-
 diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac-sun8i.c b/drivers/net/ethernet/stmicro/stmmac/dwmac-sun8i.c
-index 111111111111..222222222222 100644
 --- a/drivers/net/ethernet/stmicro/stmmac/dwmac-sun8i.c
 +++ b/drivers/net/ethernet/stmicro/stmmac/dwmac-sun8i.c
-@@ -1116,10 +1116,12 @@ static int sun8i_dwmac_probe(struct platform_device *pdev)
+@@ -1137,10 +1137,12 @@ static int sun8i_dwmac_probe(struct platform_device *pdev)
  	struct stmmac_resources stmmac_res;
  	struct sunxi_priv_data *gmac;
  	struct device *dev = &pdev->dev;
@@ -34,7 +30,7 @@ index 111111111111..222222222222 100644
  
  	ret = stmmac_get_platform_resources(pdev, &stmmac_res);
  	if (ret)
-@@ -1174,8 +1176,12 @@ static int sun8i_dwmac_probe(struct platform_device *pdev)
+@@ -1195,8 +1197,12 @@ static int sun8i_dwmac_probe(struct platform_device *pdev)
  		return ret;
  	}
  
@@ -49,15 +45,12 @@ index 111111111111..222222222222 100644
  	if (IS_ERR(gmac->regmap_field)) {
  		ret = PTR_ERR(gmac->regmap_field);
  		dev_err(dev, "Unable to map syscon register: %d\n", ret);
-@@ -1289,6 +1295,8 @@ static const struct of_device_id sun8i_dwmac_match[] = {
- 		.data = &emac_variant_a64 },
- 	{ .compatible = "allwinner,sun50i-h6-emac",
+@@ -1308,6 +1314,8 @@ static const struct of_device_id sun8i_dwmac_match[] = {
  		.data = &emac_variant_h6 },
+ 	{ .compatible = "allwinner,sun50i-h616-emac1",
+ 		.data = &emac_variant_h616_emac1 },
 +	{ .compatible = "allwinner,sun50i-h616-emac",
 +		.data = &emac_variant_h6 },
  	{ }
  };
  MODULE_DEVICE_TABLE(of, sun8i_dwmac_match);
--- 
-Armbian
-

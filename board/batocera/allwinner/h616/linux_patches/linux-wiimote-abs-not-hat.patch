@@ -1,8 +1,7 @@
 diff --git a/drivers/hid/hid-wiimote-modules.c b/drivers/hid/hid-wiimote-modules.c
-index 4390eee..76ed60b 100644
 --- a/drivers/hid/hid-wiimote-modules.c
 +++ b/drivers/hid/hid-wiimote-modules.c
-@@ -1228,12 +1228,16 @@ static int wiimod_classic_probe(const struct wiimod_ops *ops,
+@@ -1244,12 +1244,16 @@ static int wiimod_classic_probe(const struct wiimod_ops *ops,
  			wdata->extension.input->keybit);
  
  	set_bit(EV_ABS, wdata->extension.input->evbit);
@@ -21,7 +20,7 @@ index 4390eee..76ed60b 100644
  	input_set_abs_params(wdata->extension.input,
  			     ABS_HAT1X, -30, 30, 1, 1);
  	input_set_abs_params(wdata->extension.input,
-@@ -1242,10 +1246,6 @@ static int wiimod_classic_probe(const struct wiimod_ops *ops,
+@@ -1258,10 +1262,6 @@ static int wiimod_classic_probe(const struct wiimod_ops *ops,
  			     ABS_HAT2X, -30, 30, 1, 1);
  	input_set_abs_params(wdata->extension.input,
  			     ABS_HAT2Y, -30, 30, 1, 1);

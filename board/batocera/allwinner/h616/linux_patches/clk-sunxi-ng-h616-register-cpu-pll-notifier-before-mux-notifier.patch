@@ -26,14 +26,10 @@ Signed-off-by: Ilya Titov <ilya.titov@wirenboard.com>
 Link: https://patch.msgid.link/20261109090914.46872-1-ilya.titov@wirenboard.com
 Signed-off-by: Chen-Yu Tsai <wens@kernel.org>
 ---
- drivers/clk/sunxi-ng/ccu-sun50i-h616.c | 9 ++++++---
- 1 file changed, 6 insertions(+), 3 deletions(-)
-
 diff --git a/drivers/clk/sunxi-ng/ccu-sun50i-h616.c b/drivers/clk/sunxi-ng/ccu-sun50i-h616.c
-index 955c614830faed..00b7811f3a842a 100644
 --- a/drivers/clk/sunxi-ng/ccu-sun50i-h616.c
 +++ b/drivers/clk/sunxi-ng/ccu-sun50i-h616.c
-@@ -1235,13 +1235,16 @@ static int sun50i_h616_ccu_probe(struct platform_device *pdev)
+@@ -1242,13 +1242,16 @@ static int sun50i_h616_ccu_probe(struct platform_device *pdev)
  	if (ret)
  		return ret;
  
