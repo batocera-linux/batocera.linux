@@ -1,0 +1,129 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Charles <charles05@canonical.com>
+Date: Wed, 18 Nov 2026 23:36:52 +0000
+Subject: [PATCH] bluez5: midi: chain up finalize in GDBusProxy subclasses
+
+The MIDI enum characteristic, enum manager and server manager proxies
+override finalize without chaining up, so g_dbus_proxy_finalize() never
+runs. The proxy's private data leaks, and the weak pointer GDBusProxy
+registers on its GDBusObjectProxy is never removed. When the object
+proxy is later disposed, GObject writes NULL into the freed proxy.
+
+This happens each time BlueZ removes the adapter, and shows up as heap
+corruption aborts or segfaults in WirePlumber in a few percent of
+bluetoothd restarts. ASan reports a heap-use-after-free write in
+g_nullify_pointer() on the first restart.
+
+Move the cleanup into _clear() helpers, which the dbus-monitor remove
+hooks keep calling, and make finalize call them and chain up.
+
+Upstream: https://gitlab.freedesktop.org/pipewire/pipewire/-/commit/0269cc9f8b98cb60b0bfb6c8bc296b5d7eccf6f9
+---
+ spa/plugins/bluez5/midi-enum.c   | 22 ++++++++++++++++++----
+ spa/plugins/bluez5/midi-server.c | 11 +++++++++--
+ 2 files changed, 27 insertions(+), 6 deletions(-)
+
+diff --git a/spa/plugins/bluez5/midi-enum.c b/spa/plugins/bluez5/midi-enum.c
+index 662228032..dafc99e87 100644
+--- a/spa/plugins/bluez5/midi-enum.c
++++ b/spa/plugins/bluez5/midi-enum.c
+@@ -524,7 +524,7 @@ static void midi_enum_characteristic_proxy_init(MidiEnumCharacteristicProxy *chr
+ {
+ }
+ 
+-static void midi_enum_characteristic_proxy_finalize(GObject *object)
++static void midi_enum_characteristic_proxy_clear(GObject *object)
+ {
+ 	MidiEnumCharacteristicProxy *chr = MIDI_ENUM_CHARACTERISTIC_PROXY(object);
+ 
+@@ -543,6 +543,13 @@ static void midi_enum_characteristic_proxy_finalize(GObject *object)
+ 	chr->description = NULL;
+ }
+ 
++static void midi_enum_characteristic_proxy_finalize(GObject *object)
++{
++	midi_enum_characteristic_proxy_clear(object);
++
++	G_OBJECT_CLASS(midi_enum_characteristic_proxy_parent_class)->finalize(object);
++}
++
+ static void midi_enum_characteristic_proxy_class_init(MidiEnumCharacteristicProxyClass *klass)
+ {
+ 	GObjectClass *object_class = (GObjectClass *) klass;
+@@ -554,7 +561,7 @@ static void midi_enum_manager_proxy_init(MidiEnumManagerProxy *manager)
+ {
+ }
+ 
+-static void midi_enum_manager_proxy_finalize(GObject *object)
++static void midi_enum_manager_proxy_clear(GObject *object)
+ {
+ 	MidiEnumManagerProxy *manager = MIDI_ENUM_MANAGER_PROXY(object);
+ 
+@@ -562,6 +569,13 @@ static void midi_enum_manager_proxy_finalize(GObject *object)
+ 	g_clear_object(&manager->register_call);
+ }
+ 
++static void midi_enum_manager_proxy_finalize(GObject *object)
++{
++	midi_enum_manager_proxy_clear(object);
++
++	G_OBJECT_CLASS(midi_enum_manager_proxy_parent_class)->finalize(object);
++}
++
+ static void midi_enum_manager_proxy_class_init(MidiEnumManagerProxyClass *klass)
+ {
+ 	GObjectClass *object_class = (GObjectClass *) klass;
+@@ -578,7 +592,7 @@ static void manager_update(struct dbus_monitor *monitor, GDBusInterface *iface)
+ 
+ static void manager_clear(struct dbus_monitor *monitor, GDBusInterface *iface)
+ {
+-	midi_enum_manager_proxy_finalize(G_OBJECT(iface));
++	midi_enum_manager_proxy_clear(G_OBJECT(iface));
+ }
+ 
+ static void device_update(struct dbus_monitor *monitor, GDBusInterface *iface)
+@@ -618,7 +632,7 @@ static void chr_update(struct dbus_monitor *monitor, GDBusInterface *iface)
+ 
+ static void chr_clear(struct dbus_monitor *monitor, GDBusInterface *iface)
+ {
+-	midi_enum_characteristic_proxy_finalize(G_OBJECT(iface));
++	midi_enum_characteristic_proxy_clear(G_OBJECT(iface));
+ }
+ 
+ static void monitor_start(struct impl *impl)
+diff --git a/spa/plugins/bluez5/midi-server.c b/spa/plugins/bluez5/midi-server.c
+index 8c03c670f..1333f4558 100644
+--- a/spa/plugins/bluez5/midi-server.c
++++ b/spa/plugins/bluez5/midi-server.c
+@@ -401,7 +401,7 @@ static void midi_server_manager_proxy_init(MidiServerManagerProxy *manager)
+ {
+ }
+ 
+-static void midi_server_manager_proxy_finalize(GObject *object)
++static void midi_server_manager_proxy_clear(GObject *object)
+ {
+ 	MidiServerManagerProxy *manager = MIDI_SERVER_MANAGER_PROXY(object);
+ 
+@@ -409,6 +409,13 @@ static void midi_server_manager_proxy_finalize(GObject *object)
+ 	g_clear_object(&manager->register_call);
+ }
+ 
++static void midi_server_manager_proxy_finalize(GObject *object)
++{
++	midi_server_manager_proxy_clear(object);
++
++	G_OBJECT_CLASS(midi_server_manager_proxy_parent_class)->finalize(object);
++}
++
+ static void midi_server_manager_proxy_class_init(MidiServerManagerProxyClass *klass)
+ {
+ 	GObjectClass *object_class = (GObjectClass *) klass;
+@@ -425,7 +432,7 @@ static void manager_update(struct dbus_monitor *monitor, GDBusInterface *iface)
+ 
+ static void manager_clear(struct dbus_monitor *monitor, GDBusInterface *iface)
+ {
+-	midi_server_manager_proxy_finalize(G_OBJECT(iface));
++	midi_server_manager_proxy_clear(G_OBJECT(iface));
+ }
+ 
+ static void on_name_owner_change(struct dbus_monitor *monitor)
