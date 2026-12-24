@@ -5,7 +5,7 @@
 ################################################################################
 
 UBOOT_RK356X_VERSION = 2026.10
-UBOOT_RK356X_SITE = https://ftp.denx.de/pub/u-boot
+UBOOT_RK356X_SITE = https://git.u-boot-project.org/u-boot/u-boot/-/releases/v$(UBOOT_RK356X_VERSION)/downloads
 UBOOT_RK356X_SOURCE = u-boot-$(UBOOT_RK356X_VERSION).tar.bz2
 UBOOT_RK356X_DL_SUBDIR = uboot
 UBOOT_RK356X_LICENSE = GPL-2.0+

@@ -5,7 +5,7 @@
 ################################################################################
 
 UBOOT_MULTIBOARD_VERSION = 2026.10
-UBOOT_MULTIBOARD_SITE = https://ftp.denx.de/pub/u-boot
+UBOOT_MULTIBOARD_SITE = https://git.u-boot-project.org/u-boot/u-boot/-/releases/v$(UBOOT_MULTIBOARD_VERSION)/downloads
 UBOOT_MULTIBOARD_SOURCE = u-boot-$(UBOOT_MULTIBOARD_VERSION).tar.bz2
 UBOOT_MULTIBOARD_DL_SUBDIR = uboot
 UBOOT_MULTIBOARD_LICENSE = GPL-2.0+
