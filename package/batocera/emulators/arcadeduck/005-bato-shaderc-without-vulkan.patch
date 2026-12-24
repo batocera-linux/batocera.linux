@@ -1,0 +1,26 @@
+The OpenGL renderer also compiles its shaders through shaderc and
+SPIRV-Cross, so detect them, and the stock shaderc API, when only
+OpenGL is enabled.
+
+--- a/CMakeModules/ArcadeDuckDependencies.cmake
++++ b/CMakeModules/ArcadeDuckDependencies.cmake
+@@ -51,7 +51,7 @@
+   find_package(Wayland REQUIRED Egl)
+ endif()
+ 
+-if(ENABLE_VULKAN)
++if(ENABLE_VULKAN OR ENABLE_OPENGL)
+   # Prefer the CMake package from the shaderc fork, fall back to FindShaderc for a stock install.
+   find_package(Shaderc CONFIG QUIET)
+   if(NOT Shaderc_FOUND)
+--- a/src/util/CMakeLists.txt
++++ b/src/util/CMakeLists.txt
+@@ -167,7 +167,7 @@
+   target_link_libraries(util PUBLIC vulkan-headers)
+ endif()
+ 
+-if(ENABLE_VULKAN OR APPLE)
++if(ENABLE_VULKAN OR ENABLE_OPENGL OR APPLE)
+   # shaderc is loaded dynamically to reduce module loads on startup.
+   get_target_property(SHADERC_INCLUDE_DIR Shaderc::shaderc_shared INTERFACE_INCLUDE_DIRECTORIES)
+   target_include_directories(util PUBLIC ${SHADERC_INCLUDE_DIR})
