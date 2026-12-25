@@ -1,0 +1,26 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Subject: [PATCH] regulator: qcom-labibb: set rdev before requesting the OCP irq
+
+regulator_register() applies regulator-over-current-protection through
+set_over_current_protection() before probe stores the returned rdev. The
+LAB OCP interrupt is level triggered on VREG_OK low, so it is already
+asserted while LAB is off and the threaded handler dereferences the NULL
+vreg->rdev. The irq thread dies while still marked active, and the next
+system suspend waits forever in synchronize_irq() from suspend_device_irqs().
+
+Store the rdev passed to qcom_labibb_set_ocp() before requesting the irq.
+
+---
+diff --git a/drivers/regulator/qcom-labibb-regulator.c b/drivers/regulator/qcom-labibb-regulator.c
+--- a/drivers/regulator/qcom-labibb-regulator.c
++++ b/drivers/regulator/qcom-labibb-regulator.c
+@@ -369,6 +369,9 @@ static int qcom_labibb_set_ocp(struct regulator_dev *rdev, int lim,
+ 	if (ret)
+ 		return ret;
+ 
++	/* called from regulator_register(), before probe has stored the rdev */
++	vreg->rdev = rdev;
++
+ 	return devm_request_threaded_irq(vreg->dev, vreg->ocp_irq, NULL,
+ 					 qcom_labibb_ocp_isr, irq_flags,
+ 					 ocp_irq_name, vreg);

@@ -7,11 +7,13 @@ up as a reboot. Do what the downstream driver does and switch PS_HOLD to
 shutdown in the power off prepare stage.
 
 ---
+diff --git a/drivers/power/reset/qcom-pon.c b/drivers/power/reset/qcom-pon.c
+index 112d1bc..a93a182 100644
 --- a/drivers/power/reset/qcom-pon.c
 +++ b/drivers/power/reset/qcom-pon.c
-@@ -12,6 +12,11 @@
- #include <linux/reboot-mode.h>
+@@ -13,6 +13,11 @@
  #include <linux/regmap.h>
+ #include <linux/spmi.h>
  
 +#define PON_PS_HOLD_RST_CTL		0x5a
 +#define PON_PS_HOLD_RST_CTL2		0x5b
@@ -21,7 +23,7 @@ shutdown in the power off prepare stage.
  #define PON_SOFT_RB_SPARE		0x8f
  
  #define GEN1_REASON_SHIFT		2
-@@ -44,6 +49,43 @@
+@@ -44,6 +49,43 @@ static int qcom_pon_reboot_mode_write(struct reboot_mode_driver *reboot,
  	return ret;
  }
  
@@ -35,7 +37,7 @@ shutdown in the power off prepare stage.
 +	int ret;
 +
 +	ret = regmap_update_bits(pon->regmap,
-+				 pon->baseaddr + PON_PS_HOLD_RST_CTL2,
++				 PON_PS_HOLD_RST_CTL2,
 +				 PON_PS_HOLD_RST_EN, 0);
 +	if (ret < 0)
 +		goto err;
@@ -44,14 +46,14 @@ shutdown in the power off prepare stage.
 +	usleep_range(500, 1000);
 +
 +	ret = regmap_update_bits(pon->regmap,
-+				 pon->baseaddr + PON_PS_HOLD_RST_CTL,
++				 PON_PS_HOLD_RST_CTL,
 +				 PON_PS_HOLD_TYPE_MASK,
 +				 PON_PS_HOLD_TYPE_SHUTDOWN);
 +	if (ret < 0)
 +		goto err;
 +
 +	ret = regmap_update_bits(pon->regmap,
-+				 pon->baseaddr + PON_PS_HOLD_RST_CTL2,
++				 PON_PS_HOLD_RST_CTL2,
 +				 PON_PS_HOLD_RST_EN, PON_PS_HOLD_RST_EN);
 +	if (ret < 0)
 +		goto err;
@@ -64,8 +66,8 @@ shutdown in the power off prepare stage.
 +
  static int qcom_pon_probe(struct platform_device *pdev)
  {
- 	struct qcom_pon *pon;
-@@ -80,6 +122,13 @@
+ 	struct regmap_config qcom_pon_regmap_config = {
+@@ -94,6 +136,13 @@ static int qcom_pon_probe(struct platform_device *pdev)
  		}
  	}
  
