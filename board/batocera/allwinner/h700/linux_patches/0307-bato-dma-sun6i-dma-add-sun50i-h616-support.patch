@@ -7,7 +7,7 @@ Subject: dma: sun6i-dma: add sun50i-h616 support
 diff --git a/drivers/dma/sun6i-dma.c b/drivers/dma/sun6i-dma.c
 --- a/drivers/dma/sun6i-dma.c
 +++ b/drivers/dma/sun6i-dma.c
-@@ -1347,6 +1347,28 @@ static struct sun6i_dma_config sun60i_a733_dma_cfg = {
+@@ -1347,6 +1347,29 @@ static struct sun6i_dma_config sun60i_a733_dma_cfg = {
  	.num_channels_per_reg = DMA_IRQ_CHAN_NR_A733,
  };
  
@@ -31,12 +31,13 @@ diff --git a/drivers/dma/sun6i-dma.c b/drivers/dma/sun6i-dma.c
 +                             BIT(DMA_SLAVE_BUSWIDTH_4_BYTES) |
 +                             BIT(DMA_SLAVE_BUSWIDTH_8_BYTES),
 +        .has_mbus_clk = true,
++	SUN6I_DMA_IRQ_A31_COMMON_CFG
 +};
 +
  /*
   * The V3s have only 8 physical channels, a maximum DRQ port id of 23,
   * and a total of 24 usable source and destination endpoints.
-@@ -1382,6 +1404,7 @@ static const struct of_device_id sun6i_dma_match[] = {
+@@ -1382,6 +1405,7 @@ static const struct of_device_id sun6i_dma_match[] = {
  	{ .compatible = "allwinner,sun50i-a100-dma", .data = &sun50i_a100_dma_cfg },
  	{ .compatible = "allwinner,sun50i-h6-dma", .data = &sun50i_h6_dma_cfg },
  	{ .compatible = "allwinner,sun60i-a733-dma", .data = &sun60i_a733_dma_cfg },

@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Daniel Martin <dmanlfc@gmail.com>
+Date: Fri, 25 Dec 2026 14:00:00 +1000
+Subject: [PATCH] drm/sun4i: rgb: set the panel orientation before registering
+
+panel-mipi added the orientation property from .get_modes, after the
+connector was registered, which warns in drm_mode_object_add() since
+linux 7.4. Take it from the panel when the connector is created and drop
+the late call, as the panel-mipi TODO asks.
+---
+diff --git a/drivers/gpu/drm/panel/panel-mipi.c b/drivers/gpu/drm/panel/panel-mipi.c
+index 98603c7..19ed2e5 100644
+--- a/drivers/gpu/drm/panel/panel-mipi.c
++++ b/drivers/gpu/drm/panel/panel-mipi.c
+@@ -664,12 +664,6 @@ static int panel_mipi_get_modes(struct drm_panel *panel,
+ 	drm_display_info_set_bus_formats(&connector->display_info,
+ 					 &mipi->bus_format, 1);
+ 
+-	/*
+-	 * TODO: Remove once all drm drivers call
+-	 * drm_connector_set_orientation_from_panel()
+-	 */
+-	drm_connector_set_panel_orientation(connector, mipi->orientation);
+-
+ 	return count;
+ }
+ 
+diff --git a/drivers/gpu/drm/sun4i/sun4i_rgb.c b/drivers/gpu/drm/sun4i/sun4i_rgb.c
+index 771afd4..98ef8a3 100644
+--- a/drivers/gpu/drm/sun4i/sun4i_rgb.c
++++ b/drivers/gpu/drm/sun4i/sun4i_rgb.c
+@@ -247,6 +247,8 @@ int sun4i_rgb_init(struct drm_device *drm, struct sun4i_tcon *tcon)
+ 
+ 		drm_connector_attach_encoder(&rgb->connector,
+ 						  &rgb->encoder);
++		drm_connector_set_orientation_from_panel(&rgb->connector,
++							 rgb->panel);
+ 	}
+ 
+ 	if (rgb->bridge) {
