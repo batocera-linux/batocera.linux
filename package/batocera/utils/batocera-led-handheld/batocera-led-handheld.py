@@ -168,6 +168,7 @@ def led_check(led):
     if (DEBUG):
         print(ledconfig)
     last_state = None
+    last_brightness = batoled.batoconf("led.brightness")
     while True:
         try:
             if batoled.batoconf("led.enabled") == "0":
@@ -184,6 +185,10 @@ def led_check(led):
                 bt = tp.readline().strip()
                 ch = st.readline().strip()
                 mode = batoled.batoconf("led.mode") or "static"
+                brightness = batoled.batoconf("led.brightness")
+                if brightness != last_brightness:
+                    last_brightness = brightness
+                    last_state = None
                 if mode == "battery":
                     block = battery_action(int(bt), ch, battery_config())
                 else:
