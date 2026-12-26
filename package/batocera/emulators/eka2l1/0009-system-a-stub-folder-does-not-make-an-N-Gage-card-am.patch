@@ -1,0 +1,116 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: soaresden <soaresden@gmail.com>
+Date: Sat, 26 Dec 2026 10:56:29 +0100
+Subject: [PATCH 9/9] system: a stub folder does not make an N-Gage card
+ ambiguous
+
+A card is refused when System\Apps holds two folders that are not the
+<code> and <code>_1 builds of one title. Some dumps have a second folder
+that is not a game: Tony Hawk's Pro Skater carries TONY, whose .app is a
+416 byte stub with the UID of TONYHAWK, and NCAA Football 2004 a folder
+with no application at all. --runng and the card installer then said there
+was no game.
+
+When the folders are not such a pair, ignore those whose application does
+not load, and refuse the card only if more than one is left.
+---
+ src/emu/system/src/epoc.cpp | 51 ++++++++++++++++++++++++-------------
+ 1 file changed, 33 insertions(+), 18 deletions(-)
+
+diff --git a/src/emu/system/src/epoc.cpp b/src/emu/system/src/epoc.cpp
+index d5c841b2b..f07bfec3a 100644
+--- a/src/emu/system/src/epoc.cpp
++++ b/src/emu/system/src/epoc.cpp
+@@ -46,6 +46,7 @@
+ #include <services/applist/applist.h>
+ 
+ #include <array>
++#include <algorithm>
+ #include <atomic>
+ #include <fstream>
+ #include <string>
+@@ -1113,8 +1114,7 @@ namespace eka2l1 {
+         std::unique_ptr<common::dir_iterator> apps_folder_ite = common::make_directory_iterator(system_apps_folder_path, "");
+         apps_folder_ite->detail = true;
+ 
+-        std::string specific_app;
+-        std::string specific_app_2;
++        std::vector<std::string> app_folders;
+ 
+         if (apps_folder_ite->is_valid()) {
+             common::dir_entry app_folder_entry;
+@@ -1125,36 +1125,47 @@ namespace eka2l1 {
+                         (common::compare_ignore_case(app_folder_entry.name.c_str(), "Browser") == 0)) {
+                         continue;
+                     }
+-                    if (!specific_app.empty()) {
+-                        if (specific_app_2.empty()) {
+-                            specific_app_2 = app_folder_entry.name;
+-                        } else {
+-                            return ngage_game_card_more_than_one_data_folder;
+-                        }
+-                    } else {
+-                        specific_app = app_folder_entry.name;
+-                    }
++                    app_folders.push_back(app_folder_entry.name);
+                 }
+             }
+ 
+-            if (specific_app.empty()) {
++            if (app_folders.empty()) {
+                 return ngage_game_card_no_game_data_folder;
+             }
+         } else {
+             return ngage_game_card_no_game_data_folder;
+         }
+ 
+-        // Two folders are only ever the `<code>` and `<code>_1` builds of one title.
+-        std::string base_app = specific_app;
++        const auto is_alternate_build = [](const std::string &name) { return std_string_ends_with(name, "_1"); };
++        const bool is_build_pair = (app_folders.size() == 2) && (is_alternate_build(app_folders[0]) != is_alternate_build(app_folders[1]));
+ 
+-        if (!specific_app_2.empty()) {
+-            const bool app1_ends_with1 = std_string_ends_with(specific_app, "_1");
+-            const bool app2_ends_with1 = std_string_ends_with(specific_app_2, "_1");
++        std::string ignored_app;
++
++        if ((app_folders.size() > 1) && !is_build_pair) {
++            // A folder with no application that loads is not a second game: some dumps carry a stub next to the game
++            // (Tony Hawk's Pro Skater has TONY and TONYHAWK, sharing an app UID) or a folder with only data.
++            const auto first_ignored = std::stable_partition(app_folders.begin(), app_folders.end(),
++                [&](const std::string &name) { return ngage_app_image_loadable(system_apps_folder_path, name); });
+ 
+-            if (app1_ends_with1 == app2_ends_with1) {
++            if (std::distance(app_folders.begin(), first_ignored) != 1) {
+                 return ngage_game_card_more_than_one_data_folder;
+             }
+ 
++            if (app_folders.size() == 2) {
++                ignored_app = app_folders[1];
++            }
++
++            app_folders.resize(1);
++        }
++
++        std::string specific_app = app_folders[0];
++        std::string specific_app_2 = is_build_pair ? app_folders[1] : "";
++
++        // Two folders are only ever the `<code>` and `<code>_1` builds of one title.
++        std::string base_app = specific_app;
++
++        if (!specific_app_2.empty()) {
++            const bool app1_ends_with1 = is_alternate_build(specific_app);
+             const std::string alternate_app = app1_ends_with1 ? specific_app : specific_app_2;
+             base_app = app1_ends_with1 ? specific_app_2 : specific_app;
+ 
+@@ -1170,6 +1181,10 @@ namespace eka2l1 {
+             }
+         }
+ 
++        if (!ignored_app.empty()) {
++            specific_app_2 = ignored_app;
++        }
++
+         const std::string app_folder = eka2l1::add_path(system_apps_folder_path, specific_app + eka2l1::get_separator());
+         std::string aif_file = eka2l1::add_path(app_folder, specific_app + ".aif");
+         if (!common::exists(aif_file)) {
