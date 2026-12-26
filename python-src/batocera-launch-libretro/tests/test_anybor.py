@@ -60,3 +60,25 @@ def test_anybor_crt_orientation(
 
     assert options.key_value_config['anybor_crt_tv'] == f'"{crt}"'
     assert options.key_value_config['anybor_os_screen_orientation'] == f'"{orientation}"'
+
+
+@pytest.mark.parametrize(
+    ('settings', 'system_type', 'lives'),
+    [
+        ({}, 'Default', 'Game-Defined'),
+        ({'anybor_system_type': 'Arcade Machine', 'anybor_lives': 'Infinite'}, 'Arcade Machine', 'Infinite'),
+    ],
+)
+def test_anybor_dip_switches(
+    tmp_path: Path, mocker: MockerFixture, settings: dict[str, str], system_type: str, lives: str
+) -> None:
+    config = Config(settings)
+    core = AnyBOR(mocker.Mock(spec=Libretro, config=config))
+    options = LibretroConfig(tmp_path / 'retroarch-core-options.cfg', config)
+    # A value left by an earlier launch must not survive returning to AUTO
+    options.set('anybor_system_type', 'Arcade Machine')
+
+    core.set_core_options(options)
+
+    assert options.key_value_config['anybor_system_type'] == f'"{system_type}"'
+    assert options.key_value_config['anybor_lives'] == f'"{lives}"'

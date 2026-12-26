@@ -36,6 +36,23 @@ _ANYBOR_REMAP_VALUES: Final = {
 }
 
 
+# DIP switches offered in EmulationStation, with the core's defaults
+_ANYBOR_DIP_DEFAULTS: Final = {
+    'anybor_system_type': 'Default',
+    'anybor_coins_per_credit': '1',
+    'anybor_coin_slots': 'Game-Defined',
+    'anybor_allow_inserting_coins': 'Off',
+    'anybor_unlock_all_secrets': 'Off',
+    'anybor_lives': 'Game-Defined',
+    'anybor_credits': 'Game-Defined',
+    'anybor_health': 'Game-Defined',
+    'anybor_energy': 'Game-Defined',
+    'anybor_implacable_march': 'Game-Defined',
+    'anybor_multihit_glitch': 'Game-Defined',
+    'anybor_touch_of_death': 'Game-Defined',
+}
+
+
 @cached_dataclass
 class AnyBOR(RACore):
     @property
@@ -53,6 +70,8 @@ class AnyBOR(RACore):
         core_options.set('anybor_crt_tv', 'On' if crt else 'Off')
         portrait = crt and self.config.get_str('display.rotate') in ('1', '3')
         core_options.set('anybor_os_screen_orientation', 'Vertical' if portrait else 'Horizontal')
+        for option, default in _ANYBOR_DIP_DEFAULTS.items():
+            core_options.set_from_config(option, default=default)
 
     def set_config(self, custom_config: LibretroConfig, /) -> None:
         for pad in self.controllers[:4]:
