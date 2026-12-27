@@ -1,3 +1,122 @@
+custom_features:
+  anybor_system_type:
+    group: DIP SWITCHES
+    prompt: SYSTEM TYPE
+    description: Play as a console game or as a coin-operated arcade machine.
+    choices:
+      Game console: 'Default'
+      Arcade machine: 'Arcade Machine'
+  anybor_coins_per_credit:
+    group: DIP SWITCHES
+    prompt: COINS PER CREDIT
+    description: Price of a credit in arcade machine mode.
+    choices:
+      Free play: '0'
+      '1 coin 4 credits': '1/4'
+      '1 coin 2 credits': '1/2'
+      '1 coin 1 credit': '1'
+      '2 coins 1 credit': '2'
+      '3 coins 1 credit': '3'
+      '4 coins 1 credit': '4'
+      '5 coins 1 credit': '5'
+      '6 coins 1 credit': '6'
+      '7 coins 1 credit': '7'
+      '8 coins 1 credit': '8'
+      '9 coins 1 credit': '9'
+  anybor_coin_slots:
+    group: DIP SWITCHES
+    prompt: COIN SLOTS
+    description: Share one credit pool or give each player a coin slot.
+    choices:
+      Game defined: 'Game-Defined'
+      Shared: 'Shared'
+      Individual: 'Individual'
+  anybor_allow_inserting_coins:
+    group: DIP SWITCHES
+    prompt: INSERT COINS IN CONSOLE MODE
+    description: Let inserted coins add credits during a level.
+    choices:
+      'Off': 'Off'
+      'On': 'On'
+  anybor_unlock_all_secrets:
+    group: DIP SWITCHES
+    prompt: UNLOCK ALL SECRETS
+    description: Unlock secret modes and characters. Console mode only.
+    choices:
+      'Off': 'Off'
+      'On': 'On'
+  anybor_lives:
+    group: DIP SWITCHES
+    prompt: LIVES
+    description: Lives each player starts with.
+    choices:
+      Game defined: 'Game-Defined'
+      '1': '1'
+      '2': '2'
+      '3': '3'
+      '4': '4'
+      '5': '5'
+      '6': '6'
+      '7': '7'
+      '8': '8'
+      '9': '9'
+      Infinite: 'Infinite'
+  anybor_credits:
+    group: DIP SWITCHES
+    prompt: CREDITS
+    description: Continues given by each game mode. Console mode only.
+    choices:
+      Game defined: 'Game-Defined'
+      '1': '1'
+      '2': '2'
+      '3': '3'
+      '4': '4'
+      '5': '5'
+      '6': '6'
+      '7': '7'
+      '8': '8'
+      '9': '9'
+      Infinite (free play): 'Infinite'
+  anybor_health:
+    group: DIP SWITCHES
+    prompt: HEALTH
+    description: Infinite health cheat.
+    choices:
+      Game defined: 'Game-Defined'
+      Normal: 'Normal'
+      Infinite: 'Infinite'
+  anybor_energy:
+    group: DIP SWITCHES
+    prompt: ENERGY
+    description: Infinite energy cheat, if the game engine supports it.
+    choices:
+      Game defined: 'Game-Defined'
+      Normal: 'Normal'
+      Infinite: 'Infinite'
+  anybor_implacable_march:
+    group: DIP SWITCHES
+    prompt: IMPLACABLE MARCH
+    description: Scroll forward before enemies are cleared, if supported.
+    choices:
+      Game defined: 'Game-Defined'
+      Enabled: 'Enabled'
+      Disabled: 'Disabled'
+  anybor_multihit_glitch:
+    group: DIP SWITCHES
+    prompt: MULTIHIT GLITCH
+    description: Attacks hit the same target repeatedly, if supported.
+    choices:
+      Game defined: 'Game-Defined'
+      Enabled: 'Enabled'
+      Disabled: 'Disabled'
+  anybor_touch_of_death:
+    group: DIP SWITCHES
+    prompt: TOUCH OF DEATH
+    description: Player attacks kill in one hit, if supported.
+    choices:
+      Game defined: 'Game-Defined'
+      Enabled: 'Enabled'
+      Disabled: 'Disabled'
 file_extensions:
   - pak
   - zip
