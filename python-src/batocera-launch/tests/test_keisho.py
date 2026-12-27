@@ -22,18 +22,31 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import pytest
+
 from batocera_common.paths import CONFIGS, SAVES, SCREENSHOTS
-from batocera_launch.emulators.keisho import _merge_ini, migrate_batocera_conf_text, migrate_files
+from batocera_launch.emulators.keisho import _merge_ini, _setting_args, migrate_batocera_conf_text, migrate_files
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from pyfakefs.fake_filesystem import FakeFilesystem
 
+    from batocera_launch import SystemConfig
+
 
 def _write(path: Path, text: str = '', /) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
+
+
+def test_unset_game_settings_pass_nothing(launch_config: SystemConfig) -> None:
+    assert _setting_args(launch_config) == []
+
+
+@pytest.mark.launch_config_user_settings({'keisho_rounds': '3', 'keisho_race_length': 'grand prix'})
+def test_game_settings_follow_the_es_options(launch_config: SystemConfig) -> None:
+    assert _setting_args(launch_config) == ['--setting', 'rounds=3', '--setting', 'laps=grand prix']
 
 
 def test_conf_renames_the_emulators_and_the_sm2_options() -> None:
