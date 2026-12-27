@@ -1,0 +1,46 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:32 +1000
+Subject: [PATCH] pwm: sky1: program the cached state back at resume
+
+Suspend and resume only switch the clocks and the pin states. Nothing
+writes TCTL, PWMH or PWMPRD back, and the FCH block may lose them in
+deep suspend (the Sky1 GPT driver programs its TCTL again at resume for
+that reason). A consumer can't repair it: pwm_apply_might_sleep()
+returns early when the request equals the cached state, so re-applying
+the last state writes nothing to the hardware. The sysfs interface and
+consumers that switch the PWM off for suspend are not affected, because
+their resume request differs from the cached state. On my board the only
+consumer is the firmware's pwm-backlight node, which does that, so this
+is latent here.
+
+At resume, apply the cached state of a requested PWM. The clocks are on
+at that point: probe enables them and suspend only drops them for an
+enabled PWM, which resume has just enabled again.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/pwm/pwm-sky1.c | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/drivers/pwm/pwm-sky1.c b/drivers/pwm/pwm-sky1.c
+index a67c0f95dce2..152be9801ec3 100644
+--- a/drivers/pwm/pwm-sky1.c
++++ b/drivers/pwm/pwm-sky1.c
+@@ -164,6 +164,16 @@ static int __maybe_unused sky1_pwm_resume(struct device *dev)
+ 
+ 	pinctrl_pm_select_default_state(dev);
+ 
++	/*
++	 * The FCH block may lose its registers in deep suspend, and the PWM
++	 * core skips a request equal to the cached state, so a consumer that
++	 * re-applies its last state writes nothing. Program the cached state
++	 * back. The clocks are on here either way: probe leaves them enabled
++	 * and suspend only drops them for an enabled PWM.
++	 */
++	if (test_bit(PWMF_REQUESTED, &pwm->flags))
++		return pwm_sky1_apply(chip, pwm, &pwm->state);
++
+ 	return 0;
+ }
+ 

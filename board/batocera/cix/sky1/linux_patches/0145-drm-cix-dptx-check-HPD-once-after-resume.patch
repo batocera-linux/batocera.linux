@@ -1,0 +1,63 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:23 +1000
+Subject: [PATCH] drm/cix: dptx: check HPD once after resume
+
+trilin_dp_pm_prepare() marks the connector status unknown but leaves
+dp->plugin set, and HPD changes while the controller is off give no
+interrupt at resume. A monitor (or the DP-to-HDMI bridge in front of
+it) that drops HPD during a suspend therefore stays "connected" in KMS
+after resume. On my board the DP-5 connector read "connected" with HPD
+0 and every AUX read failing with -71; the next modeset ran into it and
+logged
+
+  trilin-dptx-cix CIXH502F:04: [drm:trilin_dp_enable][warn][host not ready]
+
+Queue the HPD work once from trilin_dp_pm_complete(), as the boot path
+already does, so a plug change during sleep is detected and reported
+with a hotplug event. When nothing changed it sends nothing. Wait one
+second before that check: the PS185 DP-to-HDMI bridge raises HPD about
+80 ms after it leaves power down, and an earlier check would report a
+short unplug.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/gpu/drm/cix/dptx/trilin_dptx.c | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+
+diff --git a/drivers/gpu/drm/cix/dptx/trilin_dptx.c b/drivers/gpu/drm/cix/dptx/trilin_dptx.c
+index 810ad4fc6cfa..2427a26c859d 100644
+--- a/drivers/gpu/drm/cix/dptx/trilin_dptx.c
++++ b/drivers/gpu/drm/cix/dptx/trilin_dptx.c
+@@ -3129,6 +3129,8 @@ int trilin_dp_pm_prepare(struct trilin_dp *dp)
+ 	return 0;
+ }
+ 
++#define DP_RESUME_HPD_CHECK_MS 1000
++
+ int trilin_dp_pm_complete(struct trilin_dp *dp)
+ {
+ 	struct trilin_dpsub *dpsub = dp->dpsub;
+@@ -3144,6 +3146,22 @@ int trilin_dp_pm_complete(struct trilin_dp *dp)
+ 	trilin_dp_mst_resume(dp);
+ 	dp->state &= ~DP_STATE_SUSPENDED;
+ 
++	/*
++	 * A monitor unplugged or switched off while we slept gives no HPD
++	 * interrupt at resume, and pm_prepare() left the connector looking
++	 * plugged in, so KMS keeps a "connected" connector with HPD low
++	 * and modesets into it fail with "[host not ready]". Run the HPD
++	 * work once, as probe does, so a change during sleep is detected
++	 * and reported. Nothing is sent if the state did not change.
++	 *
++	 * Wait a second first: a DP-to-HDMI bridge just taken out of power
++	 * down raises HPD only some 100 ms later, and checking before that
++	 * would report a short unplug. An HPD interrupt in that window
++	 * finds this work pending and is handled by the same run.
++	 */
++	queue_delayed_work(system_freezable_wq, &dp->hpd_event_work,
++			   msecs_to_jiffies(DP_RESUME_HPD_CHECK_MS));
++
+ 	/*
+ 	 * Re-enable polling after IRQ and MST are back; redundant if resume
+ 	 * already called drm_kms_helper_poll_enable() (idempotent).

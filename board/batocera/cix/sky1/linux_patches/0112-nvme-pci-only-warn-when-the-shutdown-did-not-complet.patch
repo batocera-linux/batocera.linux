@@ -1,0 +1,55 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:06 +1000
+Subject: [PATCH] nvme-pci: only warn when the shutdown did not complete
+
+The line that says how the shutdown at reboot or power-off ended was
+printed at warning level on every shutdown of every NVMe controller on
+every system, and it read CSTS without the checks the driver makes
+everywhere else before it touches the registers.
+
+Print the normal case, "shutdown complete in N ms", at info level and
+keep the warning for a shutdown that did not complete. Do not read
+CSTS when the device was not enabled or is no longer present, which is
+what nvme_pci_ctrl_is_dead() checks; the enabled state is sampled
+before the shutdown, because nvme_dev_disable() ends with
+pci_disable_device().
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/nvme/host/pci.c | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/nvme/host/pci.c b/drivers/nvme/host/pci.c
+index 1e6ea05ea1e3..057a924505a1 100644
+--- a/drivers/nvme/host/pci.c
++++ b/drivers/nvme/host/pci.c
+@@ -4144,20 +4144,27 @@ static void nvme_reset_done(struct pci_dev *pdev)
+ static void nvme_shutdown(struct pci_dev *pdev)
+ {
+ 	struct nvme_dev *dev = pci_get_drvdata(pdev);
++	/* nvme_dev_disable() disables the device, so look before it runs */
++	bool enabled = pci_is_enabled(pdev);
+ 	ktime_t t0 = ktime_get();
+ 	u32 csts;
+ 
+ 	nvme_disable_prepare_reset(dev, true);
+ 
++	/* no registers to read on a device that is disabled or gone */
++	if (!enabled || !pci_device_is_present(pdev))
++		return;
++
+ 	/*
+ 	 * Say how the shutdown ended: it is silent on success, so a reboot
+ 	 * log cannot otherwise tell a completed shutdown from one that never
+ 	 * ran (Sky1 boards count an unsafe shutdown on every warm reboot).
++	 * Only a shutdown that did not complete is worth a warning.
+ 	 */
+ 	csts = readl(dev->bar + NVME_REG_CSTS);
+ 	if (csts != ~0U &&
+ 	    (csts & NVME_CSTS_SHST_MASK) == NVME_CSTS_SHST_CMPLT)
+-		dev_warn(dev->ctrl.device, "shutdown complete in %lld ms\n",
++		dev_info(dev->ctrl.device, "shutdown complete in %lld ms\n",
+ 			 ktime_ms_delta(ktime_get(), t0));
+ 	else
+ 		dev_warn(dev->ctrl.device,

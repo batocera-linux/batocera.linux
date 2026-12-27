@@ -1,0 +1,681 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:22:28 +1000
+Subject: [PATCH] cix: adapt Sky1 drivers to 7.x kernel APIs
+
+Build fixes for kernel 7.x API changes in Sky1 drivers that merged cleanly
+but no longer compile:
+- armchina-npu: pm_runtime_put() returns void
+- xhci-plat (Sky1 ACPI LPM detection): HCS_U1/U2_LATENCY are now masks
+- linlon VPU: strncpy() replaced by strscpy()
+- CIX display drivers: struct drm_atomic_state renamed to drm_atomic_commit,
+  DRM_COLOR_FORMAT_* bit masks replaced by BIT(DRM_OUTPUT_COLOR_FORMAT_*).
+  This is partial: linlon-dp and trilin still need the new private-object
+  (atomic_create_state) and panel allocation APIs, so DRM_CIX is disabled
+  on this track (kernel.conf KCONFIG_EXTRA).
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/gpu/drm/cix/cix_virtual.c             |  6 ++--
+ drivers/gpu/drm/cix/dptx/trilin_dptx.c        |  8 ++---
+ drivers/gpu/drm/cix/dptx/trilin_dptx.h        |  2 +-
+ drivers/gpu/drm/cix/dptx/trilin_drm.c         | 34 +++++++++----------
+ drivers/gpu/drm/cix/dptx/trilin_drm_mst.c     | 12 +++----
+ .../gpu/drm/cix/linlon-dp/hw/dp_component.c   | 14 ++++----
+ drivers/gpu/drm/cix/linlon-dp/linlondp_crtc.c | 10 +++---
+ drivers/gpu/drm/cix/linlon-dp/linlondp_kms.c  | 10 +++---
+ .../gpu/drm/cix/linlon-dp/linlondp_pipeline.h | 14 ++++----
+ .../cix/linlon-dp/linlondp_pipeline_state.c   | 30 ++++++++--------
+ .../gpu/drm/cix/linlon-dp/linlondp_plane.c    |  4 +--
+ .../media/platform/cix/if/v4l2/mvx_ext_v4l2.c |  3 +-
+ drivers/misc/armchina-npu/sky1/sky1.c         | 11 ++----
+ drivers/usb/host/xhci-plat.c                  |  3 +-
+ 14 files changed, 78 insertions(+), 83 deletions(-)
+
+diff --git a/drivers/gpu/drm/cix/cix_virtual.c b/drivers/gpu/drm/cix/cix_virtual.c
+index 1f0197e6ee80..94e5d8bc4e2f 100644
+--- a/drivers/gpu/drm/cix/cix_virtual.c
++++ b/drivers/gpu/drm/cix/cix_virtual.c
+@@ -240,9 +240,9 @@ cix_virtual_bind(struct device *comp, struct device *master,
+ 	}
+ 
+ 	/*  Set supported color formats */
+-	connector->display_info.color_formats = DRM_COLOR_FORMAT_RGB444   |
+-						DRM_COLOR_FORMAT_YCBCR422 |
+-						DRM_COLOR_FORMAT_YCBCR420;
++	connector->display_info.color_formats = BIT(DRM_OUTPUT_COLOR_FORMAT_RGB444)   |
++						BIT(DRM_OUTPUT_COLOR_FORMAT_YCBCR422) |
++						BIT(DRM_OUTPUT_COLOR_FORMAT_YCBCR420);
+ 
+ 	return 0;
+ }
+diff --git a/drivers/gpu/drm/cix/dptx/trilin_dptx.c b/drivers/gpu/drm/cix/dptx/trilin_dptx.c
+index 9a728dc1c2ea..80b4e0ab809d 100644
+--- a/drivers/gpu/drm/cix/dptx/trilin_dptx.c
++++ b/drivers/gpu/drm/cix/dptx/trilin_dptx.c
+@@ -2845,8 +2845,8 @@ int trilin_dp_pm_resume_early(struct trilin_dp *dp)
+ 	struct drm_connector *connector = &dp->connector.base;
+ 	struct drm_device *dev = connector->dev;
+ 	struct drm_modeset_acquire_ctx ctx;
+-	struct drm_atomic_state *old_state = dev->mode_config.suspend_state;
+-	struct drm_atomic_state *new_state = NULL;
++	struct drm_atomic_commit *old_state = dev->mode_config.suspend_state;
++	struct drm_atomic_commit *new_state = NULL;
+ 	struct drm_connector_state *conn_state;
+ 	struct drm_connector *conn;
+ 	int ret, i;
+@@ -2883,13 +2883,13 @@ int trilin_dp_pm_resume_early(struct trilin_dp *dp)
+ 		drm_mode_prune_invalid(dev, &conn->modes, false);
+ 	}
+ 
+-	drm_atomic_state_put(old_state);
++	drm_atomic_commit_put(old_state);
+ 	dev->mode_config.suspend_state = new_state;
+ 	new_state = NULL;
+ 
+ state_put:
+ 	if (new_state)
+-		drm_atomic_state_put(new_state);
++		drm_atomic_commit_put(new_state);
+ unlock:
+ 	DRM_MODESET_LOCK_ALL_END(dev, ctx, ret);
+ 	return ret;
+diff --git a/drivers/gpu/drm/cix/dptx/trilin_dptx.h b/drivers/gpu/drm/cix/dptx/trilin_dptx.h
+index 87987eedf3fb..3e3ca7868068 100644
+--- a/drivers/gpu/drm/cix/dptx/trilin_dptx.h
++++ b/drivers/gpu/drm/cix/dptx/trilin_dptx.h
+@@ -296,7 +296,7 @@ struct trilin_connector {
+ 	struct trilin_dp *dp;
+ 	struct trilin_dp_panel *dp_panel;
+ 	enum trilin_output_type type;
+-	struct drm_atomic_state *state;
++	struct drm_atomic_commit *state;
+ 
+ 	struct trilin_dp_config config;
+ 	struct hdmi_drm_infoframe drm_infoframe;
+diff --git a/drivers/gpu/drm/cix/dptx/trilin_drm.c b/drivers/gpu/drm/cix/dptx/trilin_drm.c
+index 80aaa2ff8b78..ef7848731baa 100644
+--- a/drivers/gpu/drm/cix/dptx/trilin_drm.c
++++ b/drivers/gpu/drm/cix/dptx/trilin_drm.c
+@@ -143,7 +143,7 @@ trilin_dp_connector_detect(struct drm_connector *connector, bool force)
+ }
+ 
+ static int trilin_dp_connector_atomic_check(struct drm_connector *conn,
+-					    struct drm_atomic_state *state)
++					    struct drm_atomic_commit *state)
+ {
+ 	struct drm_connector_state *new_con_state =
+ 		drm_atomic_get_new_connector_state(state, conn);
+@@ -532,7 +532,7 @@ static const struct drm_connector_helper_funcs
+  */
+ static
+ struct drm_crtc *get_crtc_from_encoder(struct drm_encoder *encoder,
+-					  struct drm_atomic_state *state)
++					  struct drm_atomic_commit *state)
+ {
+ 	struct drm_connector *connector;
+ 	struct drm_connector_state *conn_state;
+@@ -549,7 +549,7 @@ struct drm_crtc *get_crtc_from_encoder(struct drm_encoder *encoder,
+ }
+ 
+ static bool trilin_dp_handle_psr_disable(struct drm_encoder *encoder,
+-				struct drm_atomic_state *state)
++				struct drm_atomic_commit *state)
+ {
+ 	struct drm_crtc *crtc;
+ 	struct drm_crtc_state *old_crtc_state;
+@@ -620,7 +620,7 @@ static bool is_same_mode_compare(struct trilin_dp *dp,
+ }
+ 
+ static void trilin_dp_encoder_enable(struct drm_encoder *encoder,
+-				struct drm_atomic_state *state)
++				struct drm_atomic_commit *state)
+ {
+ 	struct trilin_dp *dp = encoder_to_dp(encoder);
+ 	struct trilin_dp_panel *dp_panel = &dp->dp_panel;
+@@ -669,7 +669,7 @@ static void trilin_dp_encoder_enable(struct drm_encoder *encoder,
+ }
+ 
+ static void trilin_dp_encoder_disable(struct drm_encoder *encoder,
+-				struct drm_atomic_state *state)
++				struct drm_atomic_commit *state)
+ {
+ 	int rc;
+ 	struct trilin_dp *dp = encoder_to_dp(encoder);
+@@ -745,14 +745,14 @@ static u8 trilin_dp_cal_bpp(u8 bpc, int format)
+ 	u8 bpp = bpc * 3;
+ 
+ 	switch (format) {
+-	case DRM_COLOR_FORMAT_RGB444:
+-	case DRM_COLOR_FORMAT_YCBCR444:
++	case BIT(DRM_OUTPUT_COLOR_FORMAT_RGB444):
++	case BIT(DRM_OUTPUT_COLOR_FORMAT_YCBCR444):
+ 		bpp = bpc * 3;
+ 		break;
+-	case DRM_COLOR_FORMAT_YCBCR422:
++	case BIT(DRM_OUTPUT_COLOR_FORMAT_YCBCR422):
+ 		bpp = bpc * 2;
+ 		break;
+-	case DRM_COLOR_FORMAT_YCBCR420:
++	case BIT(DRM_OUTPUT_COLOR_FORMAT_YCBCR420):
+ 		bpp = bpc * 3 / 2;
+ 		break;
+ 	default:
+@@ -862,7 +862,7 @@ static bool compute_available_clock_rate(struct trilin_dp *dp,
+ 		struct drm_connector_state *connector_state, u8 suggest_bpc,
+ 		int clock, int color_format, int *rt_bpc, int *rt_bpp)
+ {
+-	int min_bpc = (color_format == DRM_COLOR_FORMAT_RGB444) ? 6 : 8;
++	int min_bpc = (color_format == BIT(DRM_OUTPUT_COLOR_FORMAT_RGB444)) ? 6 : 8;
+ 	int bpc = max(suggest_bpc, min_bpc);
+ 	int bpp;
+ 	u8 max_lanes = dp->link_config.max_lanes;
+@@ -933,13 +933,13 @@ int trilin_dp_encoder_compute_config(struct drm_encoder *encoder,
+ 	u8 max_lanes = dp->link_config.max_lanes;
+ 	int link_rate = dp->link_config.max_rate;
+ 
+-	if (!(info_formats & DRM_COLOR_FORMAT_RGB444)) {
+-		info_formats |= DRM_COLOR_FORMAT_RGB444;
++	if (!(info_formats & BIT(DRM_OUTPUT_COLOR_FORMAT_RGB444))) {
++		info_formats |= BIT(DRM_OUTPUT_COLOR_FORMAT_RGB444);
+ 		DP_WARN("info_format=%0x, force support RGB444", info->color_formats);
+ 	}
+ 
+ 	const int COMMON_COLORS_FORMATS[] = {
+-		DRM_COLOR_FORMAT_RGB444, DRM_COLOR_FORMAT_YCBCR422, DRM_COLOR_FORMAT_YCBCR420};
++		BIT(DRM_OUTPUT_COLOR_FORMAT_RGB444), BIT(DRM_OUTPUT_COLOR_FORMAT_YCBCR422), BIT(DRM_OUTPUT_COLOR_FORMAT_YCBCR420)};
+ 
+ 	for (i = 0; i < ARRAY_SIZE(COMMON_COLORS_FORMATS); i++) {
+ 		color_format = COMMON_COLORS_FORMATS[i];
+@@ -948,7 +948,7 @@ int trilin_dp_encoder_compute_config(struct drm_encoder *encoder,
+ 			success = compute_available_clock_rate(dp, connector_state, suggest_bpc,
+ 				adjusted_mode->clock, color_format, &bpc, &bpp);
+ 			if (success) {
+-				if (color_format != DRM_COLOR_FORMAT_RGB444)
++				if (color_format != BIT(DRM_OUTPUT_COLOR_FORMAT_RGB444))
+ 					DP_INFO("Use YUV Format=0x%0x", color_format);
+ 				break;
+ 			}
+@@ -962,13 +962,13 @@ int trilin_dp_encoder_compute_config(struct drm_encoder *encoder,
+ 	}
+ 
+ 	switch (color_format) {
+-	case DRM_COLOR_FORMAT_YCBCR444:
++	case BIT(DRM_OUTPUT_COLOR_FORMAT_YCBCR444):
+ 		format = TRILIN_DPSUB_FORMAT_YCBCR444;
+ 		break;
+-	case DRM_COLOR_FORMAT_YCBCR422:
++	case BIT(DRM_OUTPUT_COLOR_FORMAT_YCBCR422):
+ 		format = TRILIN_DPSUB_FORMAT_YCBCR422;
+ 		break;
+-	case DRM_COLOR_FORMAT_YCBCR420:
++	case BIT(DRM_OUTPUT_COLOR_FORMAT_YCBCR420):
+ 		format = TRILIN_DPSUB_FORMAT_YCBCR420;
+ 		break;
+ 	default:
+diff --git a/drivers/gpu/drm/cix/dptx/trilin_drm_mst.c b/drivers/gpu/drm/cix/dptx/trilin_drm_mst.c
+index 0d4caac03a09..159ac8b27c9c 100644
+--- a/drivers/gpu/drm/cix/dptx/trilin_drm_mst.c
++++ b/drivers/gpu/drm/cix/dptx/trilin_drm_mst.c
+@@ -445,7 +445,7 @@ static enum drm_mode_status trilin_dp_mst_mode_valid(struct drm_connector *conne
+ 
+ static struct drm_encoder *
+ trilin_mst_atomic_best_encoder(struct drm_connector *connector,
+-			       struct drm_atomic_state *state)
++			       struct drm_atomic_commit *state)
+ {
+ 	struct drm_connector_state *connector_state =
+ 		drm_atomic_get_new_connector_state(state, connector);
+@@ -499,7 +499,7 @@ trilin_mst_atomic_best_encoder(struct drm_connector *connector,
+ }
+ 
+ static int trilin_dp_mst_conn_atomic_check(struct drm_connector *connector,
+-					   struct drm_atomic_state *state)
++					   struct drm_atomic_commit *state)
+ {
+ 	struct trilin_connector *conn = connector_to_trilin(connector);
+ 	struct trilin_dp *dp = conn->dp;
+@@ -650,7 +650,7 @@ _dp_mst_encoders_pre_enable_part2(struct trilin_encoder *mst_encoder)
+ 	struct drm_dp_mst_topology_mgr *mgr = dp->mst_mgr;
+ 	struct trilin_connector *conn = mst_encoder->connector;
+ 	struct drm_dp_mst_port *port = conn->port;
+-	struct drm_atomic_state *state = conn->state;
++	struct drm_atomic_commit *state = conn->state;
+ 
+ 	DP_MST_DEBUG("enter %p\n", state);
+ 
+@@ -670,14 +670,14 @@ static void _dp_mst_encoders_pre_disable(struct trilin_encoder *mst_encoder)
+ 	struct trilin_connector *conn = mst_encoder->connector;
+ 	struct trilin_dp_mst_private *mst = &dp->mst.private_info;
+ 	struct drm_dp_mst_topology_mgr *mgr = dp->mst_mgr;
+-	struct drm_atomic_state *state = conn->state;
++	struct drm_atomic_commit *state = conn->state;
+ 	struct drm_dp_mst_topology_state *old_mst_state, *new_mst_state,
+ 		*mst_state;
+ 	struct drm_dp_mst_atomic_payload *old_payload, *new_payload;
+ 
+ 	DP_MST_DEBUG("enter\n");
+ 	if (state == NULL) {
+-		DP_MST_INFO("drm_atomic_state is null???? (%p)\n", state);
++		DP_MST_INFO("drm_atomic_commit is null???? (%p)\n", state);
+ 		return;
+ 	}
+ 
+@@ -801,7 +801,7 @@ static int trilin_mst_encoder_atomic_check(struct drm_encoder *encoder,
+ {
+ 	struct trilin_encoder *mst_encoder = encoder_to_trilin(encoder);
+ 	struct trilin_dp *dp = mst_encoder->dp;
+-	struct drm_atomic_state *state = conn_state->state;
++	struct drm_atomic_commit *state = conn_state->state;
+ 	struct drm_connector *connector = conn_state->connector;
+ 	struct trilin_connector *conn = connector_to_trilin(connector);
+ 	struct drm_display_mode *adjusted_mode = &crtc_state->adjusted_mode;
+diff --git a/drivers/gpu/drm/cix/linlon-dp/hw/dp_component.c b/drivers/gpu/drm/cix/linlon-dp/hw/dp_component.c
+index a12c45449950..8900153e2186 100644
+--- a/drivers/gpu/drm/cix/linlon-dp/hw/dp_component.c
++++ b/drivers/gpu/drm/cix/linlon-dp/hw/dp_component.c
+@@ -1179,11 +1179,11 @@ static void dp_improc_update(struct linlondp_component *c,
+ 		IPS_CTRL_CHD420 | IPS_CTRL_DITH;
+ 
+ 	/* config color format */
+-	if (st->color_format == DRM_COLOR_FORMAT_YCBCR420)
++	if (st->color_format == BIT(DRM_OUTPUT_COLOR_FORMAT_YCBCR420))
+ 		ctrl |= IPS_CTRL_YUV | IPS_CTRL_CHD422 | IPS_CTRL_CHD420;
+-	else if (st->color_format == DRM_COLOR_FORMAT_YCBCR422)
++	else if (st->color_format == BIT(DRM_OUTPUT_COLOR_FORMAT_YCBCR422))
+ 		ctrl |= IPS_CTRL_YUV | IPS_CTRL_CHD422;
+-	else if (st->color_format == DRM_COLOR_FORMAT_YCBCR444)
++	else if (st->color_format == BIT(DRM_OUTPUT_COLOR_FORMAT_YCBCR444))
+ 		ctrl |= IPS_CTRL_YUV;
+ 
+ 	/* config dither */
+@@ -1265,12 +1265,12 @@ static int dp_improc_init(struct dp_dev *dp, struct block_header *blk,
+ 
+ 	improc = to_improc(c);
+ 	improc->supported_color_depths = BIT(8) | BIT(10);
+-	improc->supported_color_formats = DRM_COLOR_FORMAT_RGB444 |
+-					  DRM_COLOR_FORMAT_YCBCR444 |
+-					  DRM_COLOR_FORMAT_YCBCR422;
++	improc->supported_color_formats = BIT(DRM_OUTPUT_COLOR_FORMAT_RGB444) |
++					  BIT(DRM_OUTPUT_COLOR_FORMAT_YCBCR444) |
++					  BIT(DRM_OUTPUT_COLOR_FORMAT_YCBCR422);
+ 	value = linlondp_read32(reg, BLK_INFO);
+ 	if (value & IPS_INFO_CHD420)
+-		improc->supported_color_formats |= DRM_COLOR_FORMAT_YCBCR420;
++		improc->supported_color_formats |= BIT(DRM_OUTPUT_COLOR_FORMAT_YCBCR420);
+ 
+ 	improc->supports_csc = true;
+ 	improc->supports_gamma = true;
+diff --git a/drivers/gpu/drm/cix/linlon-dp/linlondp_crtc.c b/drivers/gpu/drm/cix/linlon-dp/linlondp_crtc.c
+index 873c4d0e4960..075098fd307b 100644
+--- a/drivers/gpu/drm/cix/linlon-dp/linlondp_crtc.c
++++ b/drivers/gpu/drm/cix/linlon-dp/linlondp_crtc.c
+@@ -47,7 +47,7 @@ void linlondp_crtc_get_color_config(struct drm_crtc_state *crtc_st,
+ 
+ 	/* connector doesn't config any color_format, use RGB444 as default */
+ 	if (!conn_color_formats)
+-		conn_color_formats = DRM_COLOR_FORMAT_RGB444;
++		conn_color_formats = BIT(DRM_OUTPUT_COLOR_FORMAT_RGB444);
+ 
+ 	*color_depths = GENMASK(min_bpc, 0);
+ 	*color_formats = conn_color_formats;
+@@ -85,7 +85,7 @@ linlondp_crtc_update_clock_ratio(struct linlondp_crtc_state *kcrtc_st)
+  * Zero for success or -errno
+  */
+ static int linlondp_crtc_atomic_check(struct drm_crtc *crtc,
+-				      struct drm_atomic_state *state)
++				      struct drm_atomic_commit *state)
+ {
+ 	struct drm_crtc_state *crtc_state =
+ 		drm_atomic_get_new_crtc_state(state, crtc);
+@@ -359,7 +359,7 @@ static void linlondp_crtc_do_flush(struct drm_crtc *crtc,
+ }
+ 
+ static void linlondp_crtc_atomic_enable(struct drm_crtc *crtc,
+-					struct drm_atomic_state *state)
++					struct drm_atomic_commit *state)
+ {
+ 	int err, repeat = 0;
+ 	struct drm_crtc_state *old = drm_atomic_get_old_crtc_state(state, crtc);
+@@ -495,7 +495,7 @@ void linlondp_crtc_flush_and_wait_for_flip_done(
+ }
+ 
+ static void linlondp_crtc_atomic_disable(struct drm_crtc *crtc,
+-					 struct drm_atomic_state *state)
++					 struct drm_atomic_commit *state)
+ {
+ 	struct drm_crtc_state *old = drm_atomic_get_old_crtc_state(state, crtc);
+ 	struct drm_crtc_state *new_state = drm_atomic_get_new_crtc_state(state, crtc);
+@@ -576,7 +576,7 @@ static void linlondp_crtc_atomic_disable(struct drm_crtc *crtc,
+ }
+ 
+ static void linlondp_crtc_atomic_flush(struct drm_crtc *crtc,
+-				       struct drm_atomic_state *state)
++				       struct drm_atomic_commit *state)
+ {
+ 	struct drm_crtc_state *crtc_state =
+ 		drm_atomic_get_new_crtc_state(state, crtc);
+diff --git a/drivers/gpu/drm/cix/linlon-dp/linlondp_kms.c b/drivers/gpu/drm/cix/linlon-dp/linlondp_kms.c
+index 09f5e4ed9240..2ec9df6861e7 100644
+--- a/drivers/gpu/drm/cix/linlon-dp/linlondp_kms.c
++++ b/drivers/gpu/drm/cix/linlon-dp/linlondp_kms.c
+@@ -75,7 +75,7 @@ static struct drm_driver linlondp_kms_driver = {
+ 	.minor = 0,
+ };
+ 
+-static void linlondp_kms_atomic_commit_hw_done(struct drm_atomic_state *state)
++static void linlondp_kms_atomic_commit_hw_done(struct drm_atomic_commit *state)
+ {
+ 	struct drm_device *dev = state->dev;
+ 	struct linlondp_kms_dev *kms = to_kdev(dev);
+@@ -102,7 +102,7 @@ static void linlondp_kms_atomic_commit_hw_done(struct drm_atomic_state *state)
+ 	drm_atomic_helper_commit_hw_done(state);
+ }
+ 
+-static void linlondp_kms_commit_tail(struct drm_atomic_state *old_state)
++static void linlondp_kms_commit_tail(struct drm_atomic_commit *old_state)
+ {
+ 	struct drm_device *dev = old_state->dev;
+ 	bool fence_cookie = dma_fence_begin_signalling();
+@@ -171,7 +171,7 @@ static int linlondp_plane_state_list_add(struct drm_plane_state *plane_st,
+ static int linlondp_crtc_normalize_zpos(struct drm_crtc *crtc,
+ 					struct drm_crtc_state *crtc_st)
+ {
+-	struct drm_atomic_state *state = crtc_st->state;
++	struct drm_atomic_commit *state = crtc_st->state;
+ 	struct linlondp_crtc *kcrtc = to_kcrtc(crtc);
+ 	struct linlondp_crtc_state *kcrtc_st = to_kcrtc_st(crtc_st);
+ 	struct linlondp_plane_state *kplane_st;
+@@ -258,7 +258,7 @@ static bool linlondp_vrr_match_mode(const struct drm_display_mode *mode1,
+ }
+ 
+ static int linlondp_kms_check(struct drm_device *dev,
+-			      struct drm_atomic_state *state)
++			      struct drm_atomic_commit *state)
+ {
+ 	struct drm_crtc *crtc;
+ 	struct drm_crtc_state *old_crtc_st, *new_crtc_st;
+@@ -274,7 +274,7 @@ static int linlondp_kms_check(struct drm_device *dev,
+ 
+ 	/* Linlondp need to re-calculate resource assumption in every commit
+ 	 * so need to add all affected_planes (even unchanged) to
+-	 * drm_atomic_state.
++	 * drm_atomic_commit.
+ 	 */
+ 
+ 	for_each_oldnew_crtc_in_state(state, crtc, old_crtc_st, new_crtc_st, i) {
+diff --git a/drivers/gpu/drm/cix/linlon-dp/linlondp_pipeline.h b/drivers/gpu/drm/cix/linlon-dp/linlondp_pipeline.h
+index ba58188c0214..009776684dc4 100644
+--- a/drivers/gpu/drm/cix/linlon-dp/linlondp_pipeline.h
++++ b/drivers/gpu/drm/cix/linlon-dp/linlondp_pipeline.h
+@@ -153,7 +153,7 @@ struct linlondp_component_output {
+  * @linlondp_scaler_state
+  */
+ struct linlondp_component_state {
+-	/** @obj: tracking component_state by drm_atomic_state */
++	/** @obj: tracking component_state by drm_atomic_commit */
+ 	struct drm_private_state obj;
+ 	/** @component: backpointer to the component */
+ 	struct linlondp_component *component;
+@@ -382,7 +382,7 @@ struct linlondp_pipeline_funcs {
+  * Represent a complete display pipeline and hold all functional components.
+  */
+ struct linlondp_pipeline {
+-	/** @obj: link pipeline as private obj of drm_atomic_state */
++	/** @obj: link pipeline as private obj of drm_atomic_commit */
+ 	struct drm_private_obj obj;
+ 	/** @mdev: the parent linlondp_dev */
+ 	struct linlondp_dev *mdev;
+@@ -458,10 +458,10 @@ struct linlondp_pipeline {
+  *
+  * NOTE:
+  * Unlike the pipeline, pipeline_state doesn’t gather any component_state
+- * into it. It because all component will be managed by drm_atomic_state.
++ * into it. It because all component will be managed by drm_atomic_commit.
+  */
+ struct linlondp_pipeline_state {
+-	/** @obj: tracking pipeline_state by drm_atomic_state */
++	/** @obj: tracking pipeline_state by drm_atomic_commit */
+ 	struct drm_private_state obj;
+ 	/** @pipe: backpointer to the pipeline */
+ 	struct linlondp_pipeline *pipe;
+@@ -584,11 +584,11 @@ int linlondp_release_unclaimed_resources(struct linlondp_pipeline *pipe,
+ 
+ struct linlondp_pipeline_state *
+ linlondp_pipeline_get_old_state(struct linlondp_pipeline *pipe,
+-				struct drm_atomic_state *state);
++				struct drm_atomic_commit *state);
+ bool linlondp_pipeline_disable(struct linlondp_pipeline *pipe,
+-			       struct drm_atomic_state *old_state);
++			       struct drm_atomic_commit *old_state);
+ void linlondp_pipeline_update(struct linlondp_pipeline *pipe,
+-			      struct drm_atomic_state *old_state);
++			      struct drm_atomic_commit *old_state);
+ 
+ void linlondp_complete_data_flow_cfg(struct linlondp_layer *layer,
+ 				     struct linlondp_data_flow_cfg *dflow,
+diff --git a/drivers/gpu/drm/cix/linlon-dp/linlondp_pipeline_state.c b/drivers/gpu/drm/cix/linlon-dp/linlondp_pipeline_state.c
+index e0e3547116d6..76783e8190f1 100644
+--- a/drivers/gpu/drm/cix/linlon-dp/linlondp_pipeline_state.c
++++ b/drivers/gpu/drm/cix/linlon-dp/linlondp_pipeline_state.c
+@@ -22,7 +22,7 @@ static inline bool is_switching_user(void *old, void *new)
+ 
+ static struct linlondp_pipeline_state *
+ linlondp_pipeline_get_state(struct linlondp_pipeline *pipe,
+-			    struct drm_atomic_state *state)
++			    struct drm_atomic_commit *state)
+ {
+ 	struct drm_private_state *priv_st;
+ 
+@@ -35,7 +35,7 @@ linlondp_pipeline_get_state(struct linlondp_pipeline *pipe,
+ 
+ struct linlondp_pipeline_state *
+ linlondp_pipeline_get_old_state(struct linlondp_pipeline *pipe,
+-				struct drm_atomic_state *state)
++				struct drm_atomic_commit *state)
+ {
+ 	struct drm_private_state *priv_st;
+ 
+@@ -47,7 +47,7 @@ linlondp_pipeline_get_old_state(struct linlondp_pipeline *pipe,
+ 
+ static struct linlondp_pipeline_state *
+ linlondp_pipeline_get_new_state(struct linlondp_pipeline *pipe,
+-				struct drm_atomic_state *state)
++				struct drm_atomic_commit *state)
+ {
+ 	struct drm_private_state *priv_st;
+ 
+@@ -60,7 +60,7 @@ linlondp_pipeline_get_new_state(struct linlondp_pipeline *pipe,
+ /* Assign pipeline for crtc */
+ static struct linlondp_pipeline_state *
+ linlondp_pipeline_get_state_and_set_crtc(struct linlondp_pipeline *pipe,
+-					 struct drm_atomic_state *state,
++					 struct drm_atomic_commit *state,
+ 					 struct drm_crtc *crtc)
+ {
+ 	struct linlondp_pipeline_state *st;
+@@ -97,7 +97,7 @@ linlondp_pipeline_get_state_and_set_crtc(struct linlondp_pipeline *pipe,
+ 
+ static struct linlondp_component_state *
+ linlondp_component_get_state(struct linlondp_component *c,
+-			     struct drm_atomic_state *state)
++			     struct drm_atomic_commit *state)
+ {
+ 	struct drm_private_state *priv_st;
+ 
+@@ -112,7 +112,7 @@ linlondp_component_get_state(struct linlondp_component *c,
+ 
+ static struct linlondp_component_state *
+ linlondp_component_get_old_state(struct linlondp_component *c,
+-				 struct drm_atomic_state *state)
++				 struct drm_atomic_commit *state)
+ {
+ 	struct drm_private_state *priv_st;
+ 
+@@ -149,7 +149,7 @@ linlondp_component_get_old_state(struct linlondp_component *c,
+  */
+ static struct linlondp_component_state *
+ linlondp_component_get_state_and_set_user(struct linlondp_component *c,
+-					  struct drm_atomic_state *state,
++					  struct drm_atomic_commit *state,
+ 					  void *user, struct drm_crtc *crtc)
+ {
+ 	struct linlondp_pipeline_state *pipe_st;
+@@ -250,7 +250,7 @@ linlondp_component_validate_private(struct linlondp_component *c,
+ /* Get current available scaler from the component->supported_outputs */
+ static struct linlondp_scaler *
+ linlondp_component_get_avail_scaler(struct linlondp_component *c,
+-				    struct drm_atomic_state *state)
++				    struct drm_atomic_commit *state)
+ {
+ 	struct linlondp_pipeline_state *pipe_st;
+ 	u32 avail_scalers;
+@@ -531,7 +531,7 @@ static int linlondp_scaler_validate(void *user,
+ 				    struct linlondp_crtc_state *kcrtc_st,
+ 				    struct linlondp_data_flow_cfg *dflow)
+ {
+-	struct drm_atomic_state *drm_st = kcrtc_st->base.state;
++	struct drm_atomic_commit *drm_st = kcrtc_st->base.state;
+ 	struct linlondp_component_state *c_st;
+ 	struct linlondp_scaler_state *st;
+ 	struct linlondp_scaler *scaler;
+@@ -701,7 +701,7 @@ static int linlondp_compiz_set_input(struct linlondp_compiz *compiz,
+ 				     struct linlondp_crtc_state *kcrtc_st,
+ 				     struct linlondp_data_flow_cfg *dflow)
+ {
+-	struct drm_atomic_state *drm_st = kcrtc_st->base.state;
++	struct drm_atomic_commit *drm_st = kcrtc_st->base.state;
+ 	struct drm_crtc *crtc = kcrtc_st->base.crtc;
+ 	struct linlondp_component_state *c_st, *old_st;
+ 	struct linlondp_compiz_input_cfg *cin;
+@@ -853,7 +853,7 @@ static int linlondp_improc_validate(struct linlondp_improc *improc,
+ 			st->color_format = kcrtc_st->output_format;
+ 		}
+ 
+-		if ((st->color_format == DRM_COLOR_FORMAT_YCBCR420) &&
++		if ((st->color_format == BIT(DRM_OUTPUT_COLOR_FORMAT_YCBCR420)) &&
+ 		    (improc->base.pipeline->pixel_per_cycle != 1)) {
+ 			drm_dbg_atomic(crtc->dev, 
+ 				"420 with non-1ppc out is not supported\n");
+@@ -1605,7 +1605,7 @@ static void
+ linlondp_pipeline_unbound_components(struct linlondp_pipeline *pipe,
+ 				     struct linlondp_pipeline_state *new)
+ {
+-	struct drm_atomic_state *drm_st = new->obj.state;
++	struct drm_atomic_commit *drm_st = new->obj.state;
+ 	struct linlondp_pipeline_state *old = priv_to_pipe_st(pipe->obj.state);
+ 	struct linlondp_component_state *c_st;
+ 	struct linlondp_component *c;
+@@ -1629,7 +1629,7 @@ linlondp_pipeline_unbound_components(struct linlondp_pipeline *pipe,
+ int linlondp_release_unclaimed_resources(struct linlondp_pipeline *pipe,
+ 					 struct linlondp_crtc_state *kcrtc_st)
+ {
+-	struct drm_atomic_state *drm_st = kcrtc_st->base.state;
++	struct drm_atomic_commit *drm_st = kcrtc_st->base.state;
+ 	struct linlondp_pipeline_state *st;
+ 
+ 	/* ignore the pipeline which is not affected */
+@@ -1661,7 +1661,7 @@ int linlondp_release_unclaimed_resources(struct linlondp_pipeline *pipe,
+  * false: disable is complete.
+  */
+ bool linlondp_pipeline_disable(struct linlondp_pipeline *pipe,
+-			       struct drm_atomic_state *old_state)
++			       struct drm_atomic_commit *old_state)
+ {
+ 	struct linlondp_pipeline_state *old;
+ 	struct linlondp_component *c;
+@@ -1707,7 +1707,7 @@ bool linlondp_pipeline_disable(struct linlondp_pipeline *pipe,
+ }
+ 
+ void linlondp_pipeline_update(struct linlondp_pipeline *pipe,
+-			      struct drm_atomic_state *old_state)
++			      struct drm_atomic_commit *old_state)
+ {
+ 	struct linlondp_pipeline_state *new = priv_to_pipe_st(pipe->obj.state);
+ 	struct linlondp_pipeline_state *old;
+diff --git a/drivers/gpu/drm/cix/linlon-dp/linlondp_plane.c b/drivers/gpu/drm/cix/linlon-dp/linlondp_plane.c
+index 35c1b4335aa8..0bf7ff0ad2be 100644
+--- a/drivers/gpu/drm/cix/linlon-dp/linlondp_plane.c
++++ b/drivers/gpu/drm/cix/linlon-dp/linlondp_plane.c
+@@ -145,7 +145,7 @@ static int linlondp_plane_init_data_flow(struct drm_plane_state *st,
+  * Zero for success or -errno
+  */
+ static int linlondp_plane_atomic_check(struct drm_plane *plane,
+-				       struct drm_atomic_state *state)
++				       struct drm_atomic_commit *state)
+ {
+ 	struct drm_plane_state *new_plane_state =
+ 		drm_atomic_get_new_plane_state(state, plane);
+@@ -195,7 +195,7 @@ static int linlondp_plane_atomic_check(struct drm_plane *plane,
+  * linlondp handles all the HW update in crtc->atomic_flush
+  */
+ static void linlondp_plane_atomic_update(struct drm_plane *plane,
+-					 struct drm_atomic_state *state)
++					 struct drm_atomic_commit *state)
+ {
+ }
+ 
+diff --git a/drivers/media/platform/cix/if/v4l2/mvx_ext_v4l2.c b/drivers/media/platform/cix/if/v4l2/mvx_ext_v4l2.c
+index 26ece1126955..b12206f8d603 100755
+--- a/drivers/media/platform/cix/if/v4l2/mvx_ext_v4l2.c
++++ b/drivers/media/platform/cix/if/v4l2/mvx_ext_v4l2.c
+@@ -36,6 +36,7 @@
+ #include <linux/debugfs.h>
+ #include <linux/device.h>
+ #include <linux/err.h>
++#include <linux/string.h>
+ #include <linux/slab.h>
+ #include <linux/videodev2.h>
+ #include <media/v4l2-ctrls.h>
+@@ -120,7 +121,7 @@ int mvx_ext_if_register_device(struct mvx_ext_if *ext,
+                 V4L2_CAP_VIDEO_M2M_MPLANE |
+                 V4L2_CAP_EXT_PIX_FORMAT |
+                 V4L2_CAP_STREAMING;
+-    strncpy(ext->vdev.name, name, sizeof(ext->vdev.name));
++    strscpy(ext->vdev.name, name, sizeof(ext->vdev.name));
+ 
+     video_set_drvdata(&ext->vdev, ext);
+ 
+diff --git a/drivers/misc/armchina-npu/sky1/sky1.c b/drivers/misc/armchina-npu/sky1/sky1.c
+index 80daab087e99..782cecb51ab8 100644
+--- a/drivers/misc/armchina-npu/sky1/sky1.c
++++ b/drivers/misc/armchina-npu/sky1/sky1.c
+@@ -282,9 +282,8 @@ int sky1_npu_pm_runtime_put(struct device *dev)
+ #ifdef CONFIG_PM
+ 	int ret = 0;
+ 
+-	ret = pm_runtime_put(dev);
+-	if (ret < 0)
+-		dev_err(dev, "PM runtime put failed! ret=%d", ret);
++	/* pm_runtime_put() returns void since 7.x */
++	pm_runtime_put(dev);
+ 
+ 	return ret;
+ #else /* !CONFIG_PM  */
+@@ -487,11 +486,7 @@ static int sky1_npu_runtime_suspend(struct device *dev)
+ 
+ 	if (has_acpi_companion(dev)) {
+ 		for (int i = 0; i < CIX_NPU_PD_NUM; i++) {
+-			ret = pm_runtime_put(cix_aipu_priv->pd_core[i]);
+-			if (ret < 0) {
+-				dev_err(cix_aipu_priv->pd_core[i], "NPU core PM runtime put failed! ret=%d", ret);
+-				return ret;
+-			}
++			pm_runtime_put(cix_aipu_priv->pd_core[i]);
+ 		}
+ 	}
+ 
+diff --git a/drivers/usb/host/xhci-plat.c b/drivers/usb/host/xhci-plat.c
+index c6708b3352e5..ada35cc92cbc 100644
+--- a/drivers/usb/host/xhci-plat.c
++++ b/drivers/usb/host/xhci-plat.c
+@@ -100,8 +100,7 @@ static void xhci_plat_quirks(struct device *dev, struct xhci_hcd *xhci)
+ 	 */
+ 	if (!(xhci->quirks & XHCI_LPM_SUPPORT) &&
+ 	    is_acpi_device_node(dev_fwnode(dev)) &&
+-	    (HCS_U1_LATENCY(xhci->hcs_params3) |
+-	     HCS_U2_LATENCY(xhci->hcs_params3)))
++	    (xhci->hcs_params3 & (HCS_U1_LATENCY | HCS_U2_LATENCY)))
+ 		xhci->quirks |= XHCI_LPM_SUPPORT;
+ }
+ 

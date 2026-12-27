@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:07 +1000
+Subject: [PATCH] arm64: Kconfig: restore ARCH_DEFAULT_KEXEC_IMAGE_VERIFY_SIG,
+ drop the second ARCH_CIX
+
+A Sky1 hunk for arch/arm64/Kconfig landed on the wrong lines: it
+removed "config ARCH_DEFAULT_KEXEC_IMAGE_VERIFY_SIG" and added a second
+"config ARCH_CIX" with "def_bool y" between the kexec symbols.
+
+Without ARCH_DEFAULT_KEXEC_IMAGE_VERIFY_SIG, KEXEC_IMAGE_VERIFY_SIG no
+longer defaults to y when KEXEC_SIG is enabled, so a kernel built with
+kexec signature checking silently lost the image signature check. The
+duplicate ARCH_CIX forced the platform on for every arm64 build and
+gave the symbol two prompts; the real definition is in
+arch/arm64/Kconfig.platforms.
+
+Put the file back to what the release has. ARCH_CIX is now an ordinary
+platform option again and has to be set in the configuration, as the
+project's configuration already does.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ arch/arm64/Kconfig | 5 ++---
+ 1 file changed, 2 insertions(+), 3 deletions(-)
+
+diff --git a/arch/arm64/Kconfig b/arch/arm64/Kconfig
+index 5269b4d6dba6..dc4292f29a7f 100644
+--- a/arch/arm64/Kconfig
++++ b/arch/arm64/Kconfig
+@@ -1785,11 +1785,10 @@ config ARCH_SUPPORTS_KEXEC_SIG
+ config ARCH_SUPPORTS_KEXEC_IMAGE_VERIFY_SIG
+ 	def_bool y
+ 
+-config ARCH_SUPPORTS_KEXEC_HANDOVER
++config ARCH_DEFAULT_KEXEC_IMAGE_VERIFY_SIG
+ 	def_bool y
+ 
+-config ARCH_CIX
+-	bool "Cix Technology Group SoC Support"
++config ARCH_SUPPORTS_KEXEC_HANDOVER
+ 	def_bool y
+ 
+ config ARCH_SUPPORTS_CRASH_DUMP

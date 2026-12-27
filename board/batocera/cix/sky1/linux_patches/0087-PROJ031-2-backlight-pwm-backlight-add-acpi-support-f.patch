@@ -1,0 +1,106 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jianfeng Liu <Jianfeng.Liu@cixtech.com>
+Date: Sun, 27 Dec 2026 17:22:52 +1000
+Subject: [PATCH] PROJ031-2: backlight: pwm-backlight: add acpi support for cix
+
+ACPI brightness hotkeys for the PWM backlight on CIX boards (eDP panels):
+handle ACPI_VIDEO_NOTIFY_INC/DEC_BRIGHTNESS and report the brightness.
+
+From cixtech/cix-linux-main patches-7.3/0067-PROJ031-2-backlight-pwm-backlight-add-acpi-support-f.patch
+(commit 3d5f823). Hand-ported: the Sky1 tree already has the ACPI match and fwnode properties, so this adds only get_brightness and the ACPI brightness hotkey notify handler, with the clamp at max_brightness instead of 254 and the handler removed again on unbind.
+
+Signed-off-by: Jianfeng Liu <Jianfeng.Liu@cixtech.com>
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/video/backlight/pwm_bl.c | 48 ++++++++++++++++++++++++++++++++
+ 1 file changed, 48 insertions(+)
+
+diff --git a/drivers/video/backlight/pwm_bl.c b/drivers/video/backlight/pwm_bl.c
+index 365dbd47b6d8..4d13598b57e8 100644
+--- a/drivers/video/backlight/pwm_bl.c
++++ b/drivers/video/backlight/pwm_bl.c
+@@ -6,6 +6,7 @@
+  */
+ 
+ #include <linux/acpi.h>
++#include <acpi/video.h>
+ #include <linux/delay.h>
+ #include <linux/gpio/consumer.h>
+ #include <linux/module.h>
+@@ -129,8 +130,14 @@ static int pwm_backlight_update_status(struct backlight_device *bl)
+ 	return 0;
+ }
+ 
++static int pwm_backlight_get_brightness(struct backlight_device *bl)
++{
++	return bl->props.brightness;
++}
++
+ static const struct backlight_ops pwm_backlight_ops = {
+ 	.update_status	= pwm_backlight_update_status,
++	.get_brightness	= pwm_backlight_get_brightness,
+ };
+ 
+ #ifdef CONFIG_OF
+@@ -446,6 +453,35 @@ static int pwm_backlight_initial_power_state(const struct pwm_bl_data *pb)
+ 	return active ? BACKLIGHT_POWER_ON : BACKLIGHT_POWER_OFF;
+ }
+ 
++#ifdef CONFIG_ACPI
++/* ACPI video brightness hotkeys (Notify 0x86 / 0x87 on the backlight device) */
++static void pwm_backlight_acpi_notify(acpi_handle handle, u32 event, void *data)
++{
++	struct platform_device *pdev = data;
++	struct backlight_device *bl = platform_get_drvdata(pdev);
++	int brightness;
++
++	if (!bl)
++		return;
++
++	brightness = backlight_get_brightness(bl);
++	switch (event) {
++	case ACPI_VIDEO_NOTIFY_INC_BRIGHTNESS:
++		brightness += 25;
++		break;
++	case ACPI_VIDEO_NOTIFY_DEC_BRIGHTNESS:
++		brightness -= 25;
++		break;
++	default:
++		acpi_handle_debug(handle, "Unsupported event [0x%x]\n", event);
++		return;
++	}
++
++	bl->props.brightness = clamp(brightness, 0, bl->props.max_brightness);
++	backlight_force_update(bl, BACKLIGHT_UPDATE_HOTKEY);
++}
++#endif
++
+ static int pwm_backlight_probe(struct platform_device *pdev)
+ {
+ 	struct platform_pwm_backlight_data *data = dev_get_platdata(&pdev->dev);
+@@ -613,6 +649,13 @@ static int pwm_backlight_probe(struct platform_device *pdev)
+ 	backlight_update_status(bl);
+ 
+ 	platform_set_drvdata(pdev, bl);
++
++#ifdef CONFIG_ACPI
++	if (has_acpi_companion(&pdev->dev) &&
++	    ACPI_FAILURE(acpi_install_notify_handler(ACPI_HANDLE(&pdev->dev), ACPI_DEVICE_NOTIFY,
++						     pwm_backlight_acpi_notify, pdev)))
++		dev_err(&pdev->dev, "Error installing notify handler\n");
++#endif
+ 	return 0;
+ 
+ err_alloc:
+@@ -627,6 +670,11 @@ static void pwm_backlight_remove(struct platform_device *pdev)
+ 	struct pwm_bl_data *pb = bl_get_data(bl);
+ 	struct pwm_state state;
+ 
++#ifdef CONFIG_ACPI
++	if (has_acpi_companion(&pdev->dev))
++		acpi_remove_notify_handler(ACPI_HANDLE(&pdev->dev), ACPI_DEVICE_NOTIFY,
++					   pwm_backlight_acpi_notify);
++#endif
+ 	backlight_device_unregister(bl);
+ 	pwm_backlight_power_off(pb);
+ 	pwm_get_state(pb->pwm, &state);

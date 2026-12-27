@@ -1,0 +1,84 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:23 +1000
+Subject: [PATCH] PCI: sky1: don't print the mapped register addresses
+
+Every boot logs three lines per controller like
+
+  sky1-pcie sky1-pcie.3.auto: ioremap reg, paddr:[mem 0x0a0c0000-0x0a0cffff], vaddr:ffff800081890000
+
+%px prints the kernel virtual address of each mapping, unhashed, at
+info level, so any user who can read the kernel log learns where the
+vmalloc/ioremap area sits. My config leaves dmesg_restrict off, so that
+is every local user. The physical range is already in the ACPI tables
+and the address is of no use to anyone reading the log.
+
+Log only the resource, at debug level, and use %p in the two debug
+lines that print register addresses (the two strap/status base lines
+go: the resource line says the same).
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/pci/controller/cadence/pci-sky1.c | 14 ++++----------
+ 1 file changed, 4 insertions(+), 10 deletions(-)
+
+diff --git a/drivers/pci/controller/cadence/pci-sky1.c b/drivers/pci/controller/cadence/pci-sky1.c
+index f438f03304ee..beb425c47450 100644
+--- a/drivers/pci/controller/cadence/pci-sky1.c
++++ b/drivers/pci/controller/cadence/pci-sky1.c
+@@ -1254,7 +1254,7 @@ static int sky1_pcie_set_pwr_en(struct sky1_pcie *pcie, bool en)
+ 		return -EINVAL;
+ 	}
+ 
+-	dev_dbg(dev, "Set STRAP_REG(0x%px) as :0x%x\n", strap_addr, readl(strap_addr));
++	dev_dbg(dev, "Set STRAP_REG(%p) as :0x%x\n", strap_addr, readl(strap_addr));
+ 
+ 	return ret;
+ }
+@@ -1474,8 +1474,6 @@ static void sky1_pcie_trace_early(struct platform_device *pdev,
+ 
+ static void sky1_pcie_init_bases(struct sky1_pcie *pcie)
+ {
+-	struct device *dev = pcie->dev;
+-
+ 	switch (pcie->desc->id) {
+ 	case PCIE_ID_x1_1:
+ 		pcie->strap_base = pcie->rcsu_base + APP_OFFSET_STRAP_REG +
+@@ -1502,8 +1500,6 @@ static void sky1_pcie_init_bases(struct sky1_pcie *pcie)
+ 		pcie->status_base = pcie->rcsu_base + APP_OFFSET_STATUS_REG;
+ 		break;
+ 	}
+-	dev_dbg(dev, "pcie->strap_base vaddr is: 0x%px\n", pcie->strap_base);
+-	dev_dbg(dev, "pcie->status_base vaddr is: 0x%px\n", pcie->status_base);
+ }
+ 
+ static int sky1_pcie_parse_mem(struct sky1_pcie *pcie)
+@@ -1538,7 +1534,7 @@ static int sky1_pcie_parse_mem(struct sky1_pcie *pcie)
+ 		return -ENOMEM;
+ 	}
+ 	pcie->reg_base = base;
+-	dev_info(dev, "ioremap %s, paddr:%pR, vaddr:%px\n", "reg", res, base);
++	dev_dbg(dev, "mapped %s %pR\n", "reg", res);
+ 
+ 	/*rcsu*/
+ 	if (is_acpi)
+@@ -1554,8 +1550,7 @@ static int sky1_pcie_parse_mem(struct sky1_pcie *pcie)
+ 		dev_err(dev, "ioremap failed for resource %pR\n", res);
+ 		ret = -ENOMEM;
+ 	}
+-	dev_info(dev, "ioremap %s, paddr:%pR, vaddr:%px\n", "rcsu", res,
+-		 pcie->rcsu_base);
++	dev_dbg(dev, "mapped %s %pR\n", "rcsu", res);
+ 
+ 	/*cfg*/
+ 	if (is_acpi)
+@@ -1583,8 +1578,7 @@ static int sky1_pcie_parse_mem(struct sky1_pcie *pcie)
+ 		dev_err(dev, "ioremap failed for resource %pR\n", res);
+ 		ret = -ENOMEM;
+ 	}
+-	dev_info(dev, "ioremap %s, paddr:%pR, vaddr:%px\n", "msg", res,
+-		 pcie->msg_base);
++	dev_dbg(dev, "mapped %s %pR\n", "msg", res);
+ 
+ 	return ret;
+ }

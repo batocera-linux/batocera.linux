@@ -1,0 +1,84 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:11 +1000
+Subject: [PATCH] drm/cix: dptx: make the HPD-bounce recovery end in a modeset
+
+When an HPD event arrives while the connector is already connected, the
+driver reads the DPCD link status and, if the link looks unhealthy,
+forces a disconnect/connect cycle. Two things are wrong with that.
+
+One failed DPCD read is enough for the unhealthy verdict. A sink that is
+busy right after the HPD pulse loses a working link that way. Read up to
+three times, 20 ms apart, before giving up on it.
+
+The forced disconnect turns the DP core and the streams off, and the
+detect that follows reports the connector as connected again. For the
+DRM core the status went from connected to connected, so
+drm_helper_hpd_irq_event() sends no uevent and nothing asks for a
+modeset: the link stays down while KMS believes the CRTC is active, and
+the screen stays black until something else triggers a full modeset.
+
+After such a recovery set the connector's link-status property to BAD
+and send the connector hotplug event. That is the KMS way of telling
+userspace that the link needs a modeset; the atomic helpers turn the
+commit that resets link-status into a full modeset, which trains the
+link again through the normal enable path.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/gpu/drm/cix/dptx/trilin_dptx.c | 31 +++++++++++++++++++++++---
+ 1 file changed, 28 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/gpu/drm/cix/dptx/trilin_dptx.c b/drivers/gpu/drm/cix/dptx/trilin_dptx.c
+index 1271d0a4284a..f596c2226b8c 100644
+--- a/drivers/gpu/drm/cix/dptx/trilin_dptx.c
++++ b/drivers/gpu/drm/cix/dptx/trilin_dptx.c
+@@ -2683,13 +2683,24 @@ static bool trilin_dp_is_sink_count_zero(struct trilin_dp *dp)
+ static bool trilin_dp_link_is_healthy(struct trilin_dp *dp)
+ {
+ 	u8 status[DP_LINK_STATUS_SIZE + 2];
+-	int ret;
++	int ret, tries;
+ 
+ 	if (!(dp->state & DP_STATE_READY))
+ 		return true;
+ 
+-	ret = drm_dp_dpcd_read(&dp->aux, DP_SINK_COUNT, status,
+-			       DP_LINK_STATUS_SIZE + 2);
++	/*
++	 * A sink can miss a read right after an HPD pulse without the link
++	 * being down, and an unhealthy verdict costs a full teardown: only
++	 * give up when it stays silent over a few reads.
++	 */
++	for (tries = 0; tries < 3; tries++) {
++		if (tries)
++			msleep(20);
++		ret = drm_dp_dpcd_read(&dp->aux, DP_SINK_COUNT, status,
++				       DP_LINK_STATUS_SIZE + 2);
++		if (ret >= 0)
++			break;
++	}
+ 	if (ret < 0)
+ 		return false;
+ 
+@@ -2912,6 +2923,20 @@ static void trilin_dp_hpd_event_work_func(struct work_struct *work)
+ 			dp->plugin = false;
+ 			drm_helper_probe_detect(&dp->connector.base, NULL, false);
+ 			connected = (dp->status == connector_status_connected);
++			/*
++			 * The core is off now, but the connector went from
++			 * connected to connected, so the hotplug check below
++			 * sees no change and KMS still has the CRTC active.
++			 * Flag the link as bad and send the event ourselves,
++			 * so userspace does the modeset that retrains it.
++			 */
++			if (connected && dp->drm) {
++				drm_connector_set_link_status_property(
++					&dp->connector.base,
++					DRM_MODE_LINK_STATUS_BAD);
++				drm_kms_helper_connector_hotplug_event(
++					&dp->connector.base);
++			}
+ 		} else {
+ 			return;
+ 		}

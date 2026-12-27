@@ -1,0 +1,452 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:22:58 +1000
+Subject: [PATCH] PCI: sky1: hand the firmware's NVMe off at the ACPI scan,
+ while its link is up
+
+The link poll on the board shows the firmware hands over the NVMe port
+(sky1-pcie.2) with its link in L0, and it stays there from the ACPI scan
+(0.16 s) until about 4 ms after the cix-pcie-phy devices bind (5.16 s),
+when it drops to RECOVERY, before sky1_pcie_probe() runs. The hand-off at
+the start of sky1_pcie_really_probe() is therefore always too late, and
+the drive keeps counting an unsafe shutdown at every sky1 boot.
+
+Run the same hand-off from the ACPI scan as well: at subsys_initcall_sync,
+for every CIXH2020 controller the scan handler created, take the
+resources straight from its _CRS (controller registers, RCSU, ECAM window,
+bus range, address windows with their offsets) and the status word from
+"sky1,pcie-ctrl-id" (as sky1_pcie_init_bases() does), and, if that
+port's LTSSM is in L0/L0s/L1 and an enabled NVMe controller sits on its
+secondary bus, request a normal shutdown (CC.SHN) and wait for it. The
+gate and the checks are those of the probe-time hand-off, now shared as
+sky1_nvme_handoff_core(), logged as "nvme hand-off (scan)".
+"sky1_pcie_nvme_handoff=0" turns it off. The probe-time hand-off at the
+start of sky1_pcie_really_probe() is removed: the NVMe link is always down
+by then, and on the board it once took a synchronous external abort
+reading a NIC controller's registers (sky1-pcie.4, 5.7 s into a boot whose
+probes ran late). PERST# is still asserted there, as before.
+
+The windows for the BAR are the _CRS memory address-space descriptors
+(DWordMemory/QWordMemory) with their translation offsets, collected by a
+preproc callback whatever their producer/consumer bit: a first version
+used only entries marked IORESOURCE_WINDOW and skipped the NVMe on the
+board with "BAR 0x60000000 outside the bridge windows". Every _CRS entry
+and window is logged at warning level.
+
+On the board the firmware leaves the NVMe's BAR0 at 0x60000000, the start
+of the RC's aperture, in the 1 MB _CRS range the driver uses as "msg"
+space, below the I/O window (0x60100000) and the 32-bit memory window
+(0x60200000-0x6fffffff); its outbound mapping is the one the firmware's
+NVMe driver used. The scan hand-off accepts a BAR in that range,
+untranslated, as a last resort, and checks the NVMe
+version register (1.x or 2.x) before writing anything.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ .../pci/controller/cadence/pci-sky1-acpi.c    |  10 +
+ .../pci/controller/cadence/pci-sky1-acpi.h    |   2 +
+ drivers/pci/controller/cadence/pci-sky1.c     | 231 ++++++++++++++----
+ 3 files changed, 189 insertions(+), 54 deletions(-)
+
+diff --git a/drivers/pci/controller/cadence/pci-sky1-acpi.c b/drivers/pci/controller/cadence/pci-sky1-acpi.c
+index 8d89fc5668d7..7e00d2313a9a 100644
+--- a/drivers/pci/controller/cadence/pci-sky1-acpi.c
++++ b/drivers/pci/controller/cadence/pci-sky1-acpi.c
+@@ -90,6 +90,9 @@ static void sky1_poll_log(struct sky1_link_poll *lp, const char *what,
+ 		 v[0], v[1], v[2], v[3]);
+ }
+ 
++static struct acpi_device *sky1_handoffs[SKY1_POLL_MAX];
++static int sky1_nhandoffs;
++
+ static void sky1_poll_record(struct acpi_device *adev,
+ 			     const struct resource *res, int count)
+ {
+@@ -98,6 +101,8 @@ static void sky1_poll_record(struct acpi_device *adev,
+ 	int i, mem = 0;
+ 	unsigned long flags;
+ 
++	if (sky1_nhandoffs < SKY1_POLL_MAX)
++		sky1_handoffs[sky1_nhandoffs++] = adev;
+ 	if (!sky1_poll_on || sky1_npolls >= SKY1_POLL_MAX)
+ 		return;
+ 	/* _CRS Memory32Fixed order: controller, RCSU, ECAM, message */
+@@ -196,6 +201,11 @@ EXPORT_SYMBOL_GPL(sky1_pcie_link_poll_stop);
+ 
+ static int __init sky1_pcie_link_poll_start(void)
+ {
++	int i;
++
++	/* shut the firmware's NVMe down while its link is still up */
++	for (i = 0; i < sky1_nhandoffs; i++)
++		sky1_pcie_early_nvme_handoff(sky1_handoffs[i]);
+ 	if (!sky1_poll_on || !sky1_npolls)
+ 		return 0;
+ 	sky1_poll_task = kthread_run(sky1_poll_thread, NULL, "sky1-link-poll");
+diff --git a/drivers/pci/controller/cadence/pci-sky1-acpi.h b/drivers/pci/controller/cadence/pci-sky1-acpi.h
+index a461e815da06..09c641be1d82 100644
+--- a/drivers/pci/controller/cadence/pci-sky1-acpi.h
++++ b/drivers/pci/controller/cadence/pci-sky1-acpi.h
+@@ -17,8 +17,10 @@ struct sky1_pcie_acpi_pdata {
+ 
+ #ifdef CONFIG_ACPI
+ void sky1_pcie_link_poll_stop(struct acpi_device *adev);
++void sky1_pcie_early_nvme_handoff(struct acpi_device *adev);
+ #else
+ static inline void sky1_pcie_link_poll_stop(struct acpi_device *adev) { }
++static inline void sky1_pcie_early_nvme_handoff(struct acpi_device *adev) { }
+ #endif
+ 
+ #endif /* _PCIE_SKY1_ACPI_H */
+diff --git a/drivers/pci/controller/cadence/pci-sky1.c b/drivers/pci/controller/cadence/pci-sky1.c
+index e79a94f0323b..e2676da1a2a5 100644
+--- a/drivers/pci/controller/cadence/pci-sky1.c
++++ b/drivers/pci/controller/cadence/pci-sky1.c
+@@ -1777,7 +1777,7 @@ static int sky1_pcie_parse_reset_gpio(struct sky1_pcie *pcie)
+ 	/*
+ 	 * Under ACPI the firmware has trained the link and used the endpoint
+ 	 * (it boots from the NVMe), so take PERST# as it is: asserting it here
+-	 * would reset a running drive before sky1_pcie_nvme_handoff() can shut
++	 * would reset a running drive before sky1_pcie_early_nvme_handoff() can shut
+ 	 * it down.  sky1_pcie_reset_ep_assert() sets the direction when it
+ 	 * asserts PERST#.
+ 	 */
+@@ -2869,7 +2869,6 @@ static int sky1_cdns_pcie_host_setup(struct cdns_pcie_rc *rc)
+ 	return sky1_pci_host_probe(bridge);
+ }
+ 
+-static void sky1_pcie_nvme_handoff(struct sky1_pcie *pcie);
+ 
+ static int sky1_pcie_really_probe(void *p)
+ {
+@@ -2880,10 +2879,8 @@ static int sky1_pcie_really_probe(void *p)
+ 	int ret;
+ 
+ 	sky1_pcie_trace(pcie, "really_probe entry");
+-	if (ACPI_COMPANION(dev)) {
+-		sky1_pcie_nvme_handoff(pcie);
++	if (ACPI_COMPANION(dev))
+ 		sky1_pcie_reset_ep_assert(pcie);
+-	}
+ 	sky1_pcie_clear_macro_pwr_en(pcie);
+ 	sky1_pcie_x211_enum_lock(pcie, true);
+ 	ret = sky1_pcie_reset(pcie);
+@@ -2958,6 +2955,7 @@ static int __init sky1_pcie_nvme_handoff_setup(char *str)
+ }
+ __setup("sky1_pcie_nvme_handoff=", sky1_pcie_nvme_handoff_setup);
+ 
++#define SKY1_NVME_REG_VS		0x08
+ #define SKY1_NVME_REG_CC		0x14
+ #define SKY1_NVME_REG_CSTS		0x1c
+ #define SKY1_NVME_CC_ENABLE		BIT(0)
+@@ -2970,71 +2968,63 @@ __setup("sky1_pcie_nvme_handoff=", sky1_pcie_nvme_handoff_setup);
+ #define SKY1_LTSSM_L0			16	/* "L0" in sky1_ltssm_sts_name() */
+ #define SKY1_LTSSM_L1_IDLE		24	/* "L1_IDLE"; 16-24 = L0, L0s, L1 */
+ 
+-static void sky1_pcie_nvme_handoff(struct sky1_pcie *pcie)
+-{
+-	struct device *dev = pcie->dev;
+-	struct pci_host_bridge *bridge;
+-	struct resource_entry *win, *bus;
+-	struct resource *busr;
++/*
++ * Shut down an NVMe controller the firmware left running behind a root port
++ * whose link is up.  @status is the port's RCSU status word, @reg its
++ * controller registers (root port config space), @cfg_res its ECAM window,
++ * @busr its bus range and @windows the host bridge windows (CPU = bus +
++ * offset).  Used from the ACPI scan only, while the firmware's link is still
++ * up.  A second, probe-time pass at the start of sky1_pcie_really_probe()
++ * was dropped: by then the NVMe link is down anyway, and on the NIC ports it
++ * once took a synchronous external abort reading the controller registers.
++ */
++static void sky1_nvme_handoff_core(struct device *dev, void __iomem *reg,
++				   void __iomem *status,
++				   struct gpio_desc *reset,
++				   struct resource *cfg_res,
++				   struct resource *busr,
++				   struct list_head *windows,
++				   bool only_windows,
++				   struct resource *fw_range, const char *when)
++{
++	struct resource_entry *win;
+ 	void __iomem *cfg, *bar;
+ 	u64 bus_addr, cpu_addr = 0;
+-	u32 lo, hi, cc, csts, ltssm, raw, link, id, class;
++	u32 lo, hi, cc, csts, ltssm, raw, link, id, class, vs;
+ 	u16 cmd;
+-	int perst;
+ 	u8 sec;
+ 	ktime_t t0;
+ 	int ret;
+ 
+-	if (!sky1_pcie_nvme_handoff_on || !ACPI_COMPANION(dev) ||
+-	    !pcie->reg_base || !pcie->cfg_res || !pcie->status_base ||
+-	    !pcie->cdns_pcie_rc)
+-		return;
+-	bridge = pci_host_bridge_from_priv(pcie->cdns_pcie_rc);
+-	bus = resource_list_first_type(&bridge->windows, IORESOURCE_BUS);
+-	if (!bus)
+-		return;
+-	busr = bus->res;
+-
+-	/*
+-	 * Touch nothing behind the controller unless the firmware left it
+-	 * running: a controller the firmware did not bring up is still in
+-	 * reset, and any access to its registers, its ECAM window or a BAR
+-	 * behind it is an SError.  The gate never goes through the
+-	 * controller: the LTSSM in L0, L0s or L1 (the RCSU status register,
+-	 * which the probe reads and writes before it resets the controller
+-	 * anyway).  A link that is up implies PERST# is released; the PERST#
+-	 * GPIO value is only logged.  Every decision is logged at warning
+-	 * level for the board test.
+-	 */
+-	raw = readl(pcie->status_base + STATUS_REG(0));
++	raw = readl(status);
+ 	ltssm = (raw >> PCIE_LTSSM_STATUS_SHIFT) & 0x3f;
+-	perst = pcie->reset ? gpiod_get_value_cansleep(pcie->reset) : -1;
+-	dev_warn(dev, "nvme hand-off: PERST# gpio %s %d, RCSU status 0x%08x, LTSSM %u (%s)\n",
+-		 pcie->reset ? "value" : "none", perst, raw, ltssm,
++	dev_warn(dev, "nvme hand-off (%s): PERST# gpio %s %d, RCSU status 0x%08x, LTSSM %u (%s)\n",
++		 when, reset ? "value" : "none",
++		 reset ? gpiod_get_value_cansleep(reset) : -1, raw, ltssm,
+ 		 sky1_ltssm_sts_name(ltssm));
+ 	if (ltssm < SKY1_LTSSM_L0 || ltssm > SKY1_LTSSM_L1_IDLE) {
+-		dev_warn(dev, "nvme hand-off: skipped, link not up\n");
++		dev_warn(dev, "nvme hand-off (%s): skipped, link not up\n", when);
+ 		return;
+ 	}
+ 	/* the controller is up: its own link status must agree */
+-	link = readl(pcie->reg_base + IP_REG_I_DBG_STS_0);
++	link = readl(reg + IP_REG_I_DBG_STS_0);
+ 	if (!(link & LINK_COMPLETE)) {
+-		dev_warn(dev, "nvme hand-off: skipped, controller link status 0x%08x\n",
++		dev_warn(dev, "nvme hand-off (%s): skipped, controller link status 0x%08x\n", when,
+ 			 link);
+ 		return;
+ 	}
+ 
+ 	/* the root port's config space is in the controller registers */
+-	sec = readb(pcie->reg_base + PCI_SECONDARY_BUS);
++	sec = readb(reg + PCI_SECONDARY_BUS);
+ 	if (sec <= busr->start || sec > busr->end ||
+-	    pcie->cfg_res->start + (((u64)(sec - busr->start) + 1) << 20) - 1 >
+-	    pcie->cfg_res->end) {
+-		dev_warn(dev, "nvme hand-off: skipped, secondary bus %u outside %pR / %pR\n",
+-			 sec, busr, pcie->cfg_res);
++	    cfg_res->start + (((u64)(sec - busr->start) + 1) << 20) - 1 >
++	    cfg_res->end) {
++		dev_warn(dev, "nvme hand-off (%s): skipped, secondary bus %u outside %pR / %pR\n", when,
++			 sec, busr, cfg_res);
+ 		return;
+ 	}
+ 
+-	cfg = ioremap(pcie->cfg_res->start + ((u64)(sec - busr->start) << 20),
++	cfg = ioremap(cfg_res->start + ((u64)(sec - busr->start) << 20),
+ 		      SZ_4K);
+ 	if (!cfg)
+ 		return;
+@@ -3043,7 +3033,7 @@ static void sky1_pcie_nvme_handoff(struct sky1_pcie *pcie)
+ 	cmd = readw(cfg + PCI_COMMAND);
+ 	if (id == ~0U || class != PCI_CLASS_STORAGE_EXPRESS ||
+ 	    !(cmd & PCI_COMMAND_MEMORY)) {
+-		dev_warn(dev, "nvme hand-off: skipped, bus %u device %08x class %06x command %04x\n",
++		dev_warn(dev, "nvme hand-off (%s): skipped, bus %u device %08x class %06x command %04x\n", when,
+ 			 sec, id, class, cmd);
+ 		goto out_cfg;
+ 	}
+@@ -3056,17 +3046,32 @@ static void sky1_pcie_nvme_handoff(struct sky1_pcie *pcie)
+ 	bus_addr = ((u64)hi << 32) | (lo & PCI_BASE_ADDRESS_MEM_MASK);
+ 
+ 	/* the BAR as the firmware set it, through the host bridge windows */
+-	resource_list_for_each_entry(win, &bridge->windows) {
++	resource_list_for_each_entry(win, windows) {
+ 		u64 a = bus_addr + win->offset;
+ 
+ 		if (resource_type(win->res) == IORESOURCE_MEM &&
++		    (!only_windows || (win->res->flags & IORESOURCE_WINDOW)) &&
+ 		    a >= win->res->start && a + SZ_4K - 1 <= win->res->end) {
+ 			cpu_addr = a;
+ 			break;
+ 		}
+ 	}
++	/*
++	 * On the Orange Pi 6 the firmware leaves the NVMe's BAR0 at the start
++	 * of the RC's 0x60000000 aperture, in the 1 MB the _CRS lists as a
++	 * plain range (the driver's "msg" space) below the I/O and memory
++	 * windows; its outbound mapping is what the firmware's own NVMe
++	 * driver used.  Accept that range, untranslated, as a last resort;
++	 * the NVMe version register is checked before anything is written.
++	 */
++	if (!cpu_addr && fw_range && bus_addr >= fw_range->start &&
++	    bus_addr + SZ_4K - 1 <= fw_range->end) {
++		cpu_addr = bus_addr;
++		dev_warn(dev, "nvme hand-off (%s): BAR 0x%llx in %pR, used as the firmware left it\n",
++			 when, bus_addr, fw_range);
++	}
+ 	if (!cpu_addr) {
+-		dev_warn(dev, "nvme hand-off: skipped, BAR 0x%llx outside the bridge windows\n",
++		dev_warn(dev, "nvme hand-off (%s): skipped, BAR 0x%llx outside the bridge windows\n", when,
+ 			 bus_addr);
+ 		goto out_cfg;
+ 	}
+@@ -3074,12 +3079,19 @@ static void sky1_pcie_nvme_handoff(struct sky1_pcie *pcie)
+ 	bar = ioremap(cpu_addr, SZ_4K);
+ 	if (!bar)
+ 		goto out_cfg;
++	/* NVMe 1.x or 2.x register file, or leave it alone */
++	vs = readl(bar + SKY1_NVME_REG_VS);
++	if (vs == ~0U || (vs >> 16) < 1 || (vs >> 16) > 2) {
++		dev_warn(dev, "nvme hand-off (%s): skipped, no NVMe registers at 0x%llx (VS 0x%08x)\n",
++			 when, cpu_addr, vs);
++		goto out_bar;
++	}
+ 	cc = readl(bar + SKY1_NVME_REG_CC);
+ 	csts = readl(bar + SKY1_NVME_REG_CSTS);
+ 	if (csts == ~0U || !(cc & SKY1_NVME_CC_ENABLE) ||
+ 	    !(csts & SKY1_NVME_CSTS_RDY) ||
+ 	    (csts & SKY1_NVME_CSTS_SHST_MASK) == SKY1_NVME_CSTS_SHST_CMPLT) {
+-		dev_warn(dev, "nvme hand-off: skipped, controller not running (CC 0x%x, CSTS 0x%x)\n",
++		dev_warn(dev, "nvme hand-off (%s): skipped, controller not running (CC 0x%x, CSTS 0x%x)\n", when,
+ 			 cc, csts);
+ 		goto out_bar;
+ 	}
+@@ -3093,10 +3105,10 @@ static void sky1_pcie_nvme_handoff(struct sky1_pcie *pcie)
+ 					SKY1_NVME_CSTS_SHST_CMPLT,
+ 				 1000, SKY1_NVME_HANDOFF_TIMEOUT_US);
+ 	if (ret || csts == ~0U)
+-		dev_warn(dev, "nvme hand-off: shutdown of the firmware's controller did not complete in %lld ms (CSTS 0x%x)\n",
++		dev_warn(dev, "nvme hand-off (%s): shutdown of the firmware's controller did not complete in %lld ms (CSTS 0x%x)\n", when,
+ 			 ktime_ms_delta(ktime_get(), t0), csts);
+ 	else
+-		dev_warn(dev, "nvme hand-off: firmware's controller shut down in %lld ms\n",
++		dev_warn(dev, "nvme hand-off (%s): firmware's controller shut down in %lld ms\n", when,
+ 			 ktime_ms_delta(ktime_get(), t0));
+ out_bar:
+ 	iounmap(bar);
+@@ -3104,6 +3116,117 @@ static void sky1_pcie_nvme_handoff(struct sky1_pcie *pcie)
+ 	iounmap(cfg);
+ }
+ 
++#ifdef CONFIG_ACPI
++/*
++ * Collect the _CRS memory address-space descriptors (DWordMemory,
++ * QWordMemory) as host bridge windows, whatever their producer/consumer
++ * bit says: firmware often leaves the ASL default (ResourceConsumer), which
++ * acpi_dev_get_resources() does not mark IORESOURCE_WINDOW.
++ */
++static int sky1_early_window(struct acpi_resource *ares, void *data)
++{
++	struct list_head *wins = data;
++	struct acpi_resource_address64 a;
++	struct resource_entry *e;
++
++	if (ACPI_FAILURE(acpi_resource_to_address64(ares, &a)) ||
++	    a.resource_type != ACPI_MEMORY_RANGE || !a.address.address_length)
++		return 0;
++	e = resource_list_create_entry(NULL, 0);
++	if (!e)
++		return 0;
++	e->res->start = a.address.minimum + a.address.translation_offset;
++	e->res->end = e->res->start + a.address.address_length - 1;
++	e->res->flags = IORESOURCE_MEM | IORESOURCE_WINDOW;
++	e->offset = a.address.translation_offset;
++	resource_list_add_tail(e, wins);
++	return 0;
++}
++
++/*
++ * The hand-off, from the ACPI scan (subsys_initcall_sync), long before
++ * any PHY or PCIe driver binds: on the board the NVMe port's link is still
++ * in L0 then, and something around the PHY bind ~5 s later drops it before
++ * sky1_pcie_probe() runs.  Resources come straight from the CIXH2020 _CRS
++ * (Memory32Fixed: controller, RCSU, ECAM, message; the bus range; the
++ * address windows with their offsets); the status word from
++ * "sky1,pcie-ctrl-id", as in sky1_pcie_init_bases().
++ */
++void sky1_pcie_early_nvme_handoff(struct acpi_device *adev)
++{
++	struct device *dev = &adev->dev;
++	struct resource *mem[4] = { }, *busr = NULL;
++	struct resource_entry *e;
++	void __iomem *reg, *rcsu;
++	LIST_HEAD(list);
++	LIST_HEAD(wins);
++	u32 id, sub;
++	int n = 0;
++
++	if (!sky1_pcie_nvme_handoff_on)
++		return;
++	if (fwnode_property_read_u32(acpi_fwnode_handle(adev),
++				     "sky1,pcie-ctrl-id", &id) || ID_INVALID(id)) {
++		dev_warn(dev, "nvme hand-off (scan): skipped, no valid sky1,pcie-ctrl-id\n");
++		return;
++	}
++	switch (id) {
++	case PCIE_ID_x2:
++		sub = APP_SUBOFFSET_STATUS_REG_X2;
++		break;
++	case PCIE_ID_x1_0:
++		sub = APP_SUBOFFSET_STATUS_REG_X1A;
++		break;
++	case PCIE_ID_x1_1:
++		sub = APP_SUBOFFSET_STATUS_REG_X1B;
++		break;
++	default:
++		sub = 0;
++		break;
++	}
++	if (acpi_dev_get_resources(adev, &list, sky1_early_window, &wins) <= 0) {
++		acpi_dev_free_resource_list(&list);
++		resource_list_free(&wins);
++		return;
++	}
++	resource_list_for_each_entry(e, &list) {
++		/* every _CRS entry, for the board test */
++		dev_warn(dev, "nvme hand-off (scan): _CRS %pR offset 0x%llx\n",
++			 e->res, (unsigned long long)e->offset);
++		if (resource_type(e->res) == IORESOURCE_BUS && !busr)
++			busr = e->res;
++		else if (resource_type(e->res) == IORESOURCE_MEM &&
++			 !(e->res->flags & IORESOURCE_WINDOW) && n < 4)
++			mem[n++] = e->res;
++	}
++	resource_list_for_each_entry(e, &wins)
++		dev_warn(dev, "nvme hand-off (scan): window %pR offset 0x%llx (bus 0x%llx-0x%llx)\n",
++			 e->res, (unsigned long long)e->offset,
++			 (unsigned long long)(e->res->start - e->offset),
++			 (unsigned long long)(e->res->end - e->offset));
++	if (n < 3 || !busr || resource_size(mem[0]) < SZ_4K ||
++	    resource_size(mem[1]) < SZ_4K) {
++		dev_warn(dev, "nvme hand-off (scan): skipped, _CRS has %d register ranges%s\n",
++			 n, busr ? "" : ", no bus range");
++		goto out;
++	}
++	rcsu = ioremap(mem[1]->start, SZ_4K);
++	reg = ioremap(mem[0]->start, resource_size(mem[0]));
++	if (rcsu && reg)
++		sky1_nvme_handoff_core(dev, reg,
++				       rcsu + APP_OFFSET_STATUS_REG + sub +
++				       STATUS_REG(0), NULL, mem[2], busr,
++				       &wins, true, mem[3], "scan");
++	if (reg)
++		iounmap(reg);
++	if (rcsu)
++		iounmap(rcsu);
++out:
++	acpi_dev_free_resource_list(&list);
++	resource_list_free(&wins);
++}
++#endif
++
+ /*
+  * The platform core attaches the ACPI PM domain before ->probe() and, when
+  * the probe fails or defers, detaches it with power off (device core
+@@ -3237,7 +3360,7 @@ static int __sky1_pcie_probe(struct platform_device *pdev)
+ 	sky1_pcie_trace(pcie, "after ep on");
+ 	sky1_pcie_ctrl_set_refclk_b_en(pcie, true);
+ 	sky1_pcie_trace(pcie, "after refclk_b");
+-	/* under ACPI, sky1_pcie_really_probe() asserts PERST# after the NVMe hand-off */
++	/* under ACPI, sky1_pcie_really_probe() asserts PERST# */
+ 	if (!ACPI_COMPANION(dev))
+ 		sky1_pcie_reset_ep_assert(pcie);
+ 

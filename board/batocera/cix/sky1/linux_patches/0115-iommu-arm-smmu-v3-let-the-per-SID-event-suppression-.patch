@@ -1,0 +1,139 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:07 +1000
+Subject: [PATCH] iommu/arm-smmu-v3: let the per-SID event suppression recover
+
+arm_smmu_evt_suppressed() dropped every event of a stream ID from the
+third one on, for as long as the system ran, and its eight slots were
+never freed. That keeps the console quiet for the Sky1 streams that
+fault continuously, but it also hides every later DMA fault of any
+device that happened to fault three times, including faults that would
+have been passed to an IOMMU fault handler, and says so only once.
+
+Make it a rate limit. A stream is still muted from its third event, but
+only until it has produced no event for ten seconds; then one line
+reports how many events were dropped, the slot is freed and the next
+fault of that stream is reported again. A stream that never goes quiet
+stays muted as before and gets the same one-line count every ten
+minutes, so a persistent fault remains visible in the log without
+flooding it.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/iommu/arm/arm-smmu-v3/arm-smmu-v3.c | 68 ++++++++++++++++-----
+ drivers/iommu/arm/arm-smmu-v3/arm-smmu-v3.h |  8 ++-
+ 2 files changed, 60 insertions(+), 16 deletions(-)
+
+diff --git a/drivers/iommu/arm/arm-smmu-v3/arm-smmu-v3.c b/drivers/iommu/arm/arm-smmu-v3/arm-smmu-v3.c
+index 9e3987f4dc15..a38c4ae25a87 100644
+--- a/drivers/iommu/arm/arm-smmu-v3/arm-smmu-v3.c
++++ b/drivers/iommu/arm/arm-smmu-v3/arm-smmu-v3.c
+@@ -2264,34 +2264,72 @@ static void arm_smmu_dump_event(struct arm_smmu_device *smmu, u64 *raw,
+ }
+ 
+ /*
+- * Per-SID event auto-suppression.  After SMMU_EVT_SUPPRESS_THRESHOLD events
+- * from the same stream ID, further events are silently dropped.  This handles
+- * hardware that generates continuous faults on SIDs that software cannot
+- * control (e.g. PCIe DTI ATS masters with secure-only registers).
++ * Per-SID event rate limit.  From the SMMU_EVT_SUPPRESS_THRESHOLD'th event of
++ * a stream ID on, its events are dropped until the stream has been quiet for
++ * SMMU_EVT_SUPPRESS_QUIET.  This handles hardware that generates continuous
++ * faults on SIDs that software cannot control (e.g. PCIe DTI ATS masters with
++ * secure-only registers) without hiding later faults of a stream that only
++ * faulted in a burst.  The number of dropped events is reported when the
++ * stream recovers, and every SMMU_EVT_SUPPRESS_NOTE while it does not.
+  *
+  * Returns true if the event should be suppressed.
+  */
++static void arm_smmu_evt_suppress_note(struct arm_smmu_device *smmu,
++				       struct arm_smmu_evt_suppress *e)
++{
++	if (e->suppressed)
++		dev_warn(smmu->dev, "suppressed %u events for sid %#x\n",
++			 e->suppressed, e->sid);
++	e->suppressed = 0;
++	e->noted = jiffies;
++}
++
+ static bool arm_smmu_evt_suppressed(struct arm_smmu_device *smmu, u32 sid)
+ {
+-	int i, free_slot = -1;
++	struct arm_smmu_evt_suppress *e, *free_slot = NULL;
++	int i;
+ 
+ 	for (i = 0; i < SMMU_EVT_SUPPRESS_SLOTS; i++) {
+-		if (smmu->evt_suppress[i].count && smmu->evt_suppress[i].sid == sid) {
+-			if (++smmu->evt_suppress[i].count == SMMU_EVT_SUPPRESS_THRESHOLD) {
++		e = &smmu->evt_suppress[i];
++
++		/* Quiet for long enough: report, then forget the stream */
++		if (e->count &&
++		    time_after(jiffies, e->last + SMMU_EVT_SUPPRESS_QUIET)) {
++			arm_smmu_evt_suppress_note(smmu, e);
++			e->count = 0;
++		}
++
++		if (e->count && e->sid == sid) {
++			e->last = jiffies;
++			if (e->count < SMMU_EVT_SUPPRESS_THRESHOLD)
++				e->count++;
++			if (e->count < SMMU_EVT_SUPPRESS_THRESHOLD)
++				return false;
++
++			if (!e->suppressed && !e->suppressing) {
+ 				dev_warn(smmu->dev,
+-					 "auto-suppressing events for sid %#x (%u seen)\n",
+-					 sid, smmu->evt_suppress[i].count);
++					 "suppressing events for sid %#x until it is quiet for %u s\n",
++					 sid, SMMU_EVT_SUPPRESS_QUIET / HZ);
++				e->suppressing = true;
++				e->noted = jiffies;
+ 			}
+-			return smmu->evt_suppress[i].count >= SMMU_EVT_SUPPRESS_THRESHOLD;
++			e->suppressed++;
++			if (time_after(jiffies,
++				       e->noted + SMMU_EVT_SUPPRESS_NOTE))
++				arm_smmu_evt_suppress_note(smmu, e);
++			return true;
+ 		}
+-		if (!smmu->evt_suppress[i].count && free_slot < 0)
+-			free_slot = i;
++		if (!e->count && !free_slot)
++			free_slot = e;
+ 	}
+ 
+ 	/* New SID — start tracking */
+-	if (free_slot >= 0) {
+-		smmu->evt_suppress[free_slot].sid = sid;
+-		smmu->evt_suppress[free_slot].count = 1;
++	if (free_slot) {
++		free_slot->sid = sid;
++		free_slot->count = 1;
++		free_slot->suppressed = 0;
++		free_slot->suppressing = false;
++		free_slot->last = jiffies;
+ 	}
+ 	return false;
+ }
+diff --git a/drivers/iommu/arm/arm-smmu-v3/arm-smmu-v3.h b/drivers/iommu/arm/arm-smmu-v3/arm-smmu-v3.h
+index 13e4cdfb9a81..da25448c6320 100644
+--- a/drivers/iommu/arm/arm-smmu-v3/arm-smmu-v3.h
++++ b/drivers/iommu/arm/arm-smmu-v3/arm-smmu-v3.h
+@@ -1033,9 +1033,15 @@ struct arm_smmu_device {
+ 	/* Per-SID event suppression for noisy streams (e.g. PCIe DTI ATS) */
+ #define SMMU_EVT_SUPPRESS_SLOTS		8
+ #define SMMU_EVT_SUPPRESS_THRESHOLD	3
+-	struct {
++#define SMMU_EVT_SUPPRESS_QUIET		(10 * HZ)
++#define SMMU_EVT_SUPPRESS_NOTE		(600 * HZ)
++	struct arm_smmu_evt_suppress {
+ 		u32			sid;
+ 		u32			count;
++		u32			suppressed;
++		bool			suppressing;
++		unsigned long		last;
++		unsigned long		noted;
+ 	} evt_suppress[SMMU_EVT_SUPPRESS_SLOTS];
+ };
+ 

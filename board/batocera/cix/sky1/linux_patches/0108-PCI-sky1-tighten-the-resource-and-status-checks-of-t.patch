@@ -1,0 +1,104 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:04 +1000
+Subject: [PATCH] PCI: sky1: tighten the resource and status checks of the NVMe
+ hand-off
+
+Three checks of the hand-off at the ACPI scan were weaker than the code
+they guard:
+
+- The controller's register range only had to be 4 KiB long, but the
+  hand-off reads the link status register at offset 0x1420 in it.
+  Require the size that is actually read.
+
+- The four register ranges (controller, RCSU, ECAM, message) were the
+  first four memory entries of the _CRS that are not marked as windows.
+  The address-space descriptors of this firmware do not have the
+  producer bit, so the kernel does not mark them as windows either, and
+  with fewer than four fixed ranges a bridge window became the ECAM
+  range or the range in which a BAR is accepted untranslated.  Entries
+  that are one of the collected address-space descriptors are now left
+  out, so a short _CRS ends in the existing "skipped" message or in no
+  fall-back range.
+
+- A controller with CSTS.CFS set was asked to shut down and then waited
+  for up to 10 s.  Skip it with a message instead.
+
+Nothing changes for a _CRS with the four fixed ranges and a running
+controller: the same ranges are picked and the same shutdown, disable
+and bus-master steps follow.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/pci/controller/cadence/pci-sky1.c | 30 +++++++++++++++++++++--
+ 1 file changed, 28 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/pci/controller/cadence/pci-sky1.c b/drivers/pci/controller/cadence/pci-sky1.c
+index 96c89226e1fb..f714268e1bd6 100644
+--- a/drivers/pci/controller/cadence/pci-sky1.c
++++ b/drivers/pci/controller/cadence/pci-sky1.c
+@@ -2978,6 +2978,7 @@ __setup("sky1_pcie_nvme_handoff=", sky1_pcie_nvme_handoff_setup);
+ #define SKY1_NVME_CC_SHN_MASK		(3 << 14)
+ #define SKY1_NVME_CC_SHN_NORMAL		(1 << 14)
+ #define SKY1_NVME_CSTS_RDY		BIT(0)
++#define SKY1_NVME_CSTS_CFS		BIT(1)
+ #define SKY1_NVME_CSTS_SHST_MASK	(3 << 2)
+ #define SKY1_NVME_CSTS_SHST_CMPLT	(2 << 2)
+ #define SKY1_NVME_HANDOFF_TIMEOUT_US	(10 * USEC_PER_SEC)
+@@ -3154,6 +3155,12 @@ static void sky1_nvme_handoff_core(struct device *dev, void __iomem *reg,
+ 			 cc, csts);
+ 		goto out_bar;
+ 	}
++	/* a controller in fatal status will not answer: do not wait for it */
++	if (csts & SKY1_NVME_CSTS_CFS) {
++		dev_warn(dev, "nvme hand-off (%s): skipped, controller in fatal status (CC 0x%x, CSTS 0x%x)\n", when,
++			 cc, csts);
++		goto out_bar;
++	}
+ 
+ 	t0 = ktime_get();
+ 	writel((cc & ~SKY1_NVME_CC_SHN_MASK) | SKY1_NVME_CC_SHN_NORMAL,
+@@ -3204,6 +3211,22 @@ static int sky1_early_window(struct acpi_resource *ares, void *data)
+ 	return 0;
+ }
+ 
++/*
++ * Such a descriptor without the producer bit is also in the plain resource
++ * list as an ordinary memory range (untranslated).  Tell it from the
++ * controller's register ranges by the bus address it starts at.
++ */
++static bool sky1_early_is_window(struct list_head *wins,
++				 struct resource_entry *e)
++{
++	struct resource_entry *w;
++
++	resource_list_for_each_entry(w, wins)
++		if (w->res->start - w->offset == e->res->start - e->offset)
++			return true;
++	return false;
++}
++
+ /*
+  * The hand-off, from the ACPI scan (subsys_initcall_sync), long before
+  * any PHY or PCIe driver binds: on the board the NVMe port's link is still
+@@ -3257,7 +3280,8 @@ void sky1_pcie_early_nvme_handoff(struct acpi_device *adev)
+ 		if (resource_type(e->res) == IORESOURCE_BUS && !busr)
+ 			busr = e->res;
+ 		else if (resource_type(e->res) == IORESOURCE_MEM &&
+-			 !(e->res->flags & IORESOURCE_WINDOW) && n < 4)
++			 !(e->res->flags & IORESOURCE_WINDOW) &&
++			 !sky1_early_is_window(&wins, e) && n < 4)
+ 			mem[n++] = e->res;
+ 	}
+ 	resource_list_for_each_entry(e, &wins)
+@@ -3265,7 +3289,9 @@ void sky1_pcie_early_nvme_handoff(struct acpi_device *adev)
+ 			 e->res, (unsigned long long)e->offset,
+ 			 (unsigned long long)(e->res->start - e->offset),
+ 			 (unsigned long long)(e->res->end - e->offset));
+-	if (n < 3 || !busr || resource_size(mem[0]) < SZ_4K ||
++	/* the controller range must hold the last register read from it */
++	if (n < 3 || !busr ||
++	    resource_size(mem[0]) < IP_REG_I_DBG_STS_0 + sizeof(u32) ||
+ 	    resource_size(mem[1]) < SZ_4K) {
+ 		dev_warn(dev, "nvme hand-off (scan): skipped, _CRS has %d register ranges%s\n",
+ 			 n, busr ? "" : ", no bus range");

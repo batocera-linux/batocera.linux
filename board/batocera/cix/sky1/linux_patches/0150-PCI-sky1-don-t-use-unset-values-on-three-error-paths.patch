@@ -1,0 +1,62 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:26 +1000
+Subject: [PATCH] PCI: sky1: don't use unset values on three error paths
+
+clang -Wsometimes-uninitialized finds three in the Sky1 PCIe driver:
+
+- devm_acpi_pci_bridge_init() returns ret unset when the bus range
+  can't be created (no memory, or no "bus-range" property). With a
+  zeroed stack that is 0: the bridge comes up without a bus range or
+  windows. Return -EINVAL.
+- sky1_phy_readl_phy_status() reads through an unset pointer for a
+  controller id it has no case for. All five ids have one today; warn
+  once and return 0 instead.
+- sky1_pcie_set_speed_retrain() (debugfs) prints an unset string for a
+  link speed it doesn't know (Gen 5 or a bad value). Say "unknown".
+
+The first is the same kind of bug as 0147 and 0151: it works on my
+kernel only because CONFIG_INIT_STACK_ALL_ZERO hands it a 0.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/pci/controller/cadence/pci-sky1-debugfs.c | 2 +-
+ drivers/pci/controller/cadence/pci-sky1.c         | 5 ++++-
+ 2 files changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/pci/controller/cadence/pci-sky1-debugfs.c b/drivers/pci/controller/cadence/pci-sky1-debugfs.c
+index 38d62dad637a..6a0474bb8944 100644
+--- a/drivers/pci/controller/cadence/pci-sky1-debugfs.c
++++ b/drivers/pci/controller/cadence/pci-sky1-debugfs.c
+@@ -935,7 +935,7 @@ static void sky1_pcie_set_speed_retrain(struct sky1_pcie *pcie)
+ 	u32 retries;
+ 	u32 val = 0;
+ 	u8 offset;
+-	char *speed;
++	const char *speed = "unknown";
+ 
+ 	reg_base = pcie->reg_base + CDNS_PCIE_RP_BASE;
+ 	offset = cdns_pcie_find_capability(reg_base, PCI_CAP_ID_EXP);
+diff --git a/drivers/pci/controller/cadence/pci-sky1.c b/drivers/pci/controller/cadence/pci-sky1.c
+index 86383337f663..d6d389a263d4 100644
+--- a/drivers/pci/controller/cadence/pci-sky1.c
++++ b/drivers/pci/controller/cadence/pci-sky1.c
+@@ -2418,7 +2418,9 @@ static u32 sky1_phy_readl_phy_status(struct sky1_pcie *pcie, u32 reg)
+ 		base = pcie->rcsu_base + APP_OFFSET_STATUS_REG + STRAP_REG(40);
+ 		break;
+ 	default:
+-		break;
++		WARN_ONCE(1, "sky1-pcie: no PHY status register for controller id %d\n",
++			  pcie->desc->id);
++		return 0;
+ 	}
+ 
+ 	return readl_relaxed(base + reg);
+@@ -2567,6 +2569,7 @@ static int devm_acpi_pci_bridge_init(struct device *dev,
+ 	res = devm_pci_create_bus_range(dev);
+ 	if (!res) {
+ 		dev_err(dev, "acpi pci create bus range fail\n");
++		ret = -EINVAL;	/* no memory or no "bus-range" property */
+ 		goto bus_err;
+ 	}
+ 

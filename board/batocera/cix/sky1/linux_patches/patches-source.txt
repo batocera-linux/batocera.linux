@@ -1,0 +1,26 @@
+https://github.com/jbuck2005/orangepi6/tree/eb385336eca67023b12b426b2a4c9f1fdcd68717/patches/7.3
+
+The 7.3 series (172 patches) rebased onto Linux 7.4. It builds on
+https://github.com/Sky1-Linux/linux-sky1 (patches-next) and the fixes from
+https://github.com/cixtech/cix-linux-main (patches-7.3).
+
+0168-0177 are the Orange Pi 6 Plus and video decoder (amvx) fixes from
+https://github.com/lpennisi73-tech/OPI6PLUS-UBUNTU/tree/a36fa6b/patches
+(sky1-7.3.5 0045 amvx part, 0046, 0047, 0048, 0049, 0051 and fixes 9002, 9003,
+9005, 9008). The rest of that tree is for a device tree boot or is covered by
+the series above.
+
+The video decoder (*.fwb) and audio DSP firmware and the UCM files come from
+the sky1-firmware package.
+
+Not carried (already in 7.4 or no longer needed there):
+- sched/fair SIS_UTIL
+- hdmi-codec ELD parsing at stream startup
+- sbsa_gwdt WOR restore on resume
+- gpio-cadence irqsave locking
+- ACPI thermal cooling device without an ACPI device
+
+Changed for 7.4:
+- linlondp/trilin: atomic_create_state, drm_encoder_init,
+  acpi_bus_get_primary_device
+- pmdomain: genpd_power_on() depth argument

@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jianfeng Liu <Jianfeng.Liu@cixtech.com>
+Date: Sun, 27 Dec 2026 17:22:42 +1000
+Subject: [PATCH] thermal: set thermal_zone type from firmware in
+ acpi_thermal_register_thermal_zone
+
+From cixtech/cix-linux-main patches-7.3/0042-thermal-set-thermal_zone-type-from-firmware-in-acpi_.patch
+(commit 3d5f823).
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/acpi/thermal.c | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/acpi/thermal.c b/drivers/acpi/thermal.c
+index 13e9a3a79d92..8fa5b14cbf94 100644
+--- a/drivers/acpi/thermal.c
++++ b/drivers/acpi/thermal.c
+@@ -623,16 +623,17 @@ static int acpi_thermal_register_thermal_zone(struct acpi_thermal *tz,
+ 					      unsigned int trip_count,
+ 					      int passive_delay)
+ {
++	const char *tz_type = acpi_device_bid(tz->device);
+ 	int result;
+ 
+ 	if (trip_count)
+ 		tz->thermal_zone = thermal_zone_device_register_with_trips(
+-					"acpitz", trip_table, trip_count, tz,
++					tz_type, trip_table, trip_count, tz,
+ 					&acpi_thermal_zone_ops, NULL, passive_delay,
+ 					tz->polling_frequency * 100);
+ 	else
+ 		tz->thermal_zone = thermal_tripless_zone_device_register(
+-					"acpitz", tz, &acpi_thermal_zone_ops, NULL);
++					tz_type, tz, &acpi_thermal_zone_ops, NULL);
+ 
+ 	if (IS_ERR(tz->thermal_zone))
+ 		return PTR_ERR(tz->thermal_zone);

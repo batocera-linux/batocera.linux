@@ -1,0 +1,258 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:21 +1000
+Subject: [PATCH] cix: move the per-event driver messages to debug level
+
+Several CIX drivers log at info level on every runtime PM transition,
+mailbox start-up, DSP kick or NPU job:
+
+  cix-dsp-rproc: cix_dsp_rproc_runtime_suspend / _resume, suspend,
+    resume, every "kick: sending msg" and "mbox_send_message returned"
+  cix-mailbox: cix_mbox_startup on each channel start (with %px, the
+    raw kernel address of the registers)
+  virtio_rpmsg_bus (CIX DSP polling): every received batch
+  armchina-npu: "configure cluster #0 done" twice per NPU job
+  cdnsp-sky1: "-----sky1_usb_clk_*-----" banners, D3 enter/exit with
+    the raw xHCI register address, "disable u3 port"
+
+The release command line has no loglevel=, so all of these go to the
+115200-baud serial console as well as the log. In a deep-suspend test
+on 7.3.7 the console flush of this traffic held a kworker for 21 s in
+console_flush_one_record() under cix_dsp_rproc_runtime_suspend() and
+raised an RCU stall.
+
+Make them dev_dbg()/pr_debug() (dynamic debug can still switch them
+on), and print the mailbox base with %p instead of %px. One-time probe
+messages stay at info.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/mailbox/cix-mailbox.c           |  4 ++--
+ drivers/misc/armchina-npu/zhouyi/v3.c   |  2 +-
+ drivers/misc/armchina-npu/zhouyi/v3_2.c |  2 +-
+ drivers/remoteproc/cix_dsp_rproc.c      | 16 ++++++++--------
+ drivers/rpmsg/virtio_rpmsg_bus.c        |  2 +-
+ drivers/usb/cdns3/cdnsp-sky1.c          | 21 ++++++++++-----------
+ 6 files changed, 23 insertions(+), 24 deletions(-)
+
+diff --git a/drivers/mailbox/cix-mailbox.c b/drivers/mailbox/cix-mailbox.c
+index a2e295509650..9983e7d7fe0c 100644
+--- a/drivers/mailbox/cix-mailbox.c
++++ b/drivers/mailbox/cix-mailbox.c
+@@ -397,8 +397,8 @@ static int cix_mbox_startup(struct mbox_chan *chan)
+ 			priv->irq);
+ 		return ret;
+ 	}
+-	dev_info(priv->dev,
+-		 "%s, base %px, irq %d, dir %d, type %d, index %d\n",
++	dev_dbg(priv->dev,
++		 "%s, base %p, irq %d, dir %d, type %d, index %d\n",
+ 		 __func__,
+ 		 priv->base,
+ 		 priv->irq,
+diff --git a/drivers/misc/armchina-npu/zhouyi/v3.c b/drivers/misc/armchina-npu/zhouyi/v3.c
+index 8ea0190275ff..c4eaeefbf6be 100644
+--- a/drivers/misc/armchina-npu/zhouyi/v3.c
++++ b/drivers/misc/armchina-npu/zhouyi/v3.c
+@@ -35,7 +35,7 @@ static void zhouyi_v3_enable_core_cnt(struct aipu_partition *partition, u32 clus
+ 		aipu_write32(partition->reg, TSM_STATUS_REG, CLEAR_CMD_FAIL(status));
+ 
+ 	atomic_set(&partition->clusters[cluster_id].en_core_cnt, en_core_cnt);
+-	dev_info(partition->dev, "configure cluster #%u done: en_core_cnt %u (0x%x)\n",
++	dev_dbg(partition->dev, "configure cluster #%u done: en_core_cnt %u (0x%x)\n",
+ 		 cluster_id, en_core_cnt, config);
+ }
+ 
+diff --git a/drivers/misc/armchina-npu/zhouyi/v3_2.c b/drivers/misc/armchina-npu/zhouyi/v3_2.c
+index c2b95142eb1e..86516e647811 100644
+--- a/drivers/misc/armchina-npu/zhouyi/v3_2.c
++++ b/drivers/misc/armchina-npu/zhouyi/v3_2.c
+@@ -24,7 +24,7 @@ static void zhouyi_v3_2_enable_core_cnt(struct aipu_partition *cluster,
+ 	aipu_write32(cluster->reg, CLUSTER_CONTROL_REG_V3_2(cluster_id), config);
+ 
+ 	atomic_set(&cluster->clusters[cluster_id].en_core_cnt, en_core_cnt);
+-	dev_info(cluster->dev, "configure cluster #%u done: en_core_cnt %u (0x%x)\n",
++	dev_dbg(cluster->dev, "configure cluster #%u done: en_core_cnt %u (0x%x)\n",
+ 		 cluster_id, en_core_cnt, config);
+ }
+ 
+diff --git a/drivers/remoteproc/cix_dsp_rproc.c b/drivers/remoteproc/cix_dsp_rproc.c
+index 62337c39045a..085152ff67fa 100644
+--- a/drivers/remoteproc/cix_dsp_rproc.c
++++ b/drivers/remoteproc/cix_dsp_rproc.c
+@@ -474,7 +474,7 @@ static void cix_dsp_rproc_kick(struct rproc *rproc, int vqid)
+ 	msg[0] = MBOX_MSG_LEN * sizeof(u32);
+ 	msg[MBOX_MSG_OFFSET] = vqid;
+ 
+-	dev_info(rproc_priv->dev, "kick: sending msg[0]=0x%x msg[1]=0x%x (vqid=%d)\n",
++	dev_dbg(rproc_priv->dev, "kick: sending msg[0]=0x%x msg[1]=0x%x (vqid=%d)\n",
+ 		 msg[0], msg[1], vqid);
+ 
+ 	err = mbox_send_message(rproc_priv->tx_ch, (void *)msg);
+@@ -483,7 +483,7 @@ static void cix_dsp_rproc_kick(struct rproc *rproc, int vqid)
+ 		dev_err(rproc_priv->dev, "%s: failed (%d, err:%d)\n",
+ 			__func__, vqid, err);
+ 	} else {
+-		dev_info(rproc_priv->dev, "kick: mbox_send_message returned %d\n", err);
++		dev_dbg(rproc_priv->dev, "kick: mbox_send_message returned %d\n", err);
+ 	}
+ }
+ 
+@@ -795,7 +795,7 @@ static void cix_dsp_rproc_mbox_vq_work(struct work_struct *work)
+ 		 * but a small delay ensures it's fully in the wait loop.
+ 		 */
+ 		msleep(10);
+-		dev_info(rproc_priv->dev, "Sending vq0 kick for rpmsg-lite link up\n");
++		dev_dbg(rproc_priv->dev, "Sending vq0 kick for rpmsg-lite link up\n");
+ 		cix_dsp_rproc_kick(rproc, 0);
+ 	}
+ 
+@@ -1009,7 +1009,7 @@ static int cix_dsp_rproc_runtime_suspend(struct device *dev)
+ 	struct rproc *rproc = dev_get_drvdata(dev);
+ 	struct cix_dsp_rproc *rproc_priv = rproc->priv;
+ 
+-	dev_info(dev, "%s\n", __func__);
++	dev_dbg(dev, "%s\n", __func__);
+ 
+ 	disable_irq(rproc_priv->wdg_irq);
+ 
+@@ -1026,7 +1026,7 @@ static int cix_dsp_rproc_runtime_resume(struct device *dev)
+ 	struct cix_dsp_rproc *rproc_priv = rproc->priv;
+ 	int ret;
+ 
+-	dev_info(dev, "%s\n", __func__);
++	dev_dbg(dev, "%s\n", __func__);
+ 
+ 	ret = cix_dsp_rproc_clks_enable(rproc_priv);
+ 	if (ret) {
+@@ -1052,7 +1052,7 @@ static int cix_dsp_rproc_suspend(struct device *dev)
+ 	u32 msg[MBOX_MSG_LEN];
+ 	int ret;
+ 
+-	dev_info(dev, " %s\n", __func__);
++	dev_dbg(dev, "%s\n", __func__);
+ 
+ 	if (rproc->state == RPROC_RUNNING) {
+ 		reinit_completion(&rproc_priv->rsp_comp);
+@@ -1079,7 +1079,7 @@ static void cix_dsp_rproc_load_firmware(const struct firmware *fw, void *context
+ 	struct rproc *rproc = context;
+ 	int ret;
+ 
+-	pr_info("%s\n", __func__);
++	pr_debug("%s\n", __func__);
+ 	ret = rproc_load_segments(rproc, fw);
+ 	if (ret)
+ 		goto out;
+@@ -1100,7 +1100,7 @@ static int cix_dsp_rproc_resume(struct device *dev)
+ 	struct cix_dsp_rproc *rproc_priv = rproc->priv;
+ 	int ret = 0;
+ 
+-	dev_info(dev, "%s\n", __func__);
++	dev_dbg(dev, "%s\n", __func__);
+ 	ret = pm_runtime_force_resume(dev);
+ 	if (ret)
+ 		return ret;
+diff --git a/drivers/rpmsg/virtio_rpmsg_bus.c b/drivers/rpmsg/virtio_rpmsg_bus.c
+index 6a08d583ca00..a6d006adb2d8 100644
+--- a/drivers/rpmsg/virtio_rpmsg_bus.c
++++ b/drivers/rpmsg/virtio_rpmsg_bus.c
+@@ -809,7 +809,7 @@ static int rpmsg_recv_from_avail(struct virtproc_info *vrp)
+ 	last_avail = vrp->rvq_last_avail_idx;
+ 
+ 	if (avail_idx != last_avail)
+-		dev_info(dev, "rpmsg_recv_from_avail: avail_idx=%u last_avail=%u num=%u\n",
++		dev_dbg(dev, "rpmsg_recv_from_avail: avail_idx=%u last_avail=%u num=%u\n",
+ 			 avail_idx, last_avail, num);
+ 
+ 	/* Process new entries in avail ring */
+diff --git a/drivers/usb/cdns3/cdnsp-sky1.c b/drivers/usb/cdns3/cdnsp-sky1.c
+index 0ac8aeb1d6f4..bad5c9ba8f18 100644
+--- a/drivers/usb/cdns3/cdnsp-sky1.c
++++ b/drivers/usb/cdns3/cdnsp-sky1.c
+@@ -89,7 +89,7 @@ static int sky1_usb_clk_enable_all(struct device *dev)
+ 	struct cdnsp_sky1 *data = dev_get_drvdata(dev);
+ 	struct clk **cix_usb_clks = data->cix_usb_clks;
+ 
+-	dev_info(dev, "---------sky1_usb_clk_enable_all----------\n");
++	dev_dbg(dev, "%s\n", __func__);
+ 
+ 	for (i = 0; i < CIX_USB_CLK_NUM; i++) {
+ 		cix_usb_clks[i] = devm_clk_get(dev, cix_usb_clk_names[i]);
+@@ -131,7 +131,7 @@ static void sky1_usb_clk_disable_all(struct device *dev)
+ 	struct cdnsp_sky1 *data = dev_get_drvdata(dev);
+ 	struct clk **cix_usb_clks = data->cix_usb_clks;
+ 
+-	dev_info(dev, "---------sky1_usb_clk_disable_all----------\n");
++	dev_dbg(dev, "%s\n", __func__);
+ 
+ 	for (i = 0; i < CIX_USB_CLK_NUM; i++) {
+ 		clk_disable_unprepare(cix_usb_clks[i]);
+@@ -151,7 +151,7 @@ static int sky1_usb_clk_enable_resume(struct device *dev)
+ 	struct cdnsp_sky1 *data = dev_get_drvdata(dev);
+ 	struct clk **cix_usb_clks = data->cix_usb_clks;
+ 
+-	dev_info(dev, "---------sky1_usb_clk_enable_resume----------\n");
++	dev_dbg(dev, "%s\n", __func__);
+ 
+ 	for (i = 0; i < CIX_USB_CLK_OFF_NUM; i++) {
+ 		ret = clk_prepare_enable(cix_usb_clks[i]);
+@@ -183,7 +183,7 @@ static void sky1_usb_clk_disable_suspend(struct device *dev)
+ 	int i;
+ 	struct cdnsp_sky1 *data = dev_get_drvdata(dev);
+ 	struct clk **cix_usb_clks = data->cix_usb_clks;
+-	dev_info(dev, "---------sky1_usb_clk_disable_suspend----------\n");
++	dev_dbg(dev, "%s\n", __func__);
+ 
+ 	for (i = 0; i < CIX_USB_CLK_OFF_NUM; i++) {
+ 		clk_disable_unprepare(cix_usb_clks[i]);
+@@ -237,8 +237,7 @@ static int cdns_sky1_platform_suspend(struct device *dev,
+ 		return 0;
+ 	}
+ 	xhci = hcd_to_xhci(hcd);
+-	dev_info(dev, "[%s:%d] xhci_dev name:%s, hcd->regs:%llx\n", __func__, __LINE__,
+-		dev_name(&xhci_dev->dev), (long long unsigned int)hcd->regs);
++	dev_dbg(dev, "%s: xhci_dev %s\n", __func__, dev_name(&xhci_dev->dev));
+ 
+ 	if (suspend) {
+ 		/* SW request low power when all usb ports allow to it ??? */
+@@ -253,7 +252,7 @@ static int cdns_sky1_platform_suspend(struct device *dev,
+ 				dev_err(dev, "[%s:%d] enter D3 failed,register value:%x\n",
+ 					__func__, __LINE__, readl(data->ctst_base));
+ 			else {
+-				dev_info(dev, "[%s:%d] enter D3 succeed\n", __func__, __LINE__);
++				dev_dbg(dev, "%s: entered D3\n", __func__);
+ 				break;
+ 			}
+ 		}
+@@ -269,7 +268,7 @@ static int cdns_sky1_platform_suspend(struct device *dev,
+ 				dev_err(dev, "[%s:%d] exit D3 timeout, power state=0x%lx\n",
+ 					__func__, __LINE__, readl(hcd->regs + XECP_PM_PMCSR) & PS_MASK);
+ 			else {
+-				dev_info(dev, "[%s:%d] exit D3 succeed\n", __func__, __LINE__);
++				dev_dbg(dev, "%s: left D3\n", __func__);
+ 				break;
+ 			}
+ 		}
+@@ -295,7 +294,7 @@ static int cdnsp_sky1_drd_init(struct cdnsp_sky1 *data)
+ 	sky1_set_mode_by_id(data->dev, MODE_STRAP_OTG);
+ 	reset_control_deassert(data->preset);
+ 	if (data->u3_disable) {
+-		dev_info(data->dev, "[%s:%d]disable u3 port\n", __func__, __LINE__);
++		dev_dbg(data->dev, "%s: disable u3 port\n", __func__);
+ 		writel(D_XEC_CFG_3XPORT_MODE_VALUE, (void *)(data->device_base)
+ 			+ D_XEC_CFG_3XPORT_MODE);
+ 	}
+@@ -380,11 +379,11 @@ static int cdnsp_sky1_drd_init(struct cdnsp_sky1 *data)
+ 	v0 &= ~(CFG_APB_TIMEOUT_PSLVERR_EN | CFG_APB_PSLVERR_EN);
+ 	writel(v0, (void *)data->xhci_base + XEC_USBSSP_CHICKEN_BITS_3);
+ 	if (data->u3_disable) {
+-		dev_info(data->dev, "[%s:%d]disable u3 port\n", __func__, __LINE__);
++		dev_dbg(data->dev, "%s: disable u3 port\n", __func__);
+ 		writel(XEC_CFG_3XPORT_MODE_VALUE, (void *)(data->xhci_base)
+ 			+ XEC_CFG_3XPORT_MODE);
+ 	} else if (data->ssp_disable) {
+-		dev_info(data->dev, "[%s:%d]disable ssp\n", __func__, __LINE__);
++		dev_dbg(data->dev, "%s: disable ssp\n", __func__);
+ 		v0 = readl((void *)(data->xhci_base) + XEC_CFG_3XPORT_MODE);
+ 		writel(v0  & CFG_3XPORT_MODE_DIS_SSP, (void *)(data->xhci_base)
+ 			+ XEC_CFG_3XPORT_MODE);

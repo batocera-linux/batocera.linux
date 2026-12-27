@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:22:30 +1000
+Subject: [PATCH] hwmon: scmi: enable sensors by id and keep thermal zones
+
+7.x enables each SCMI sensor with SENSOR_CONFIG_SET before registering
+it. Since 7.3.6 the call uses the sensor id (it used the position in the
+temperature array before), but a sensor whose call fails is still
+dropped, along with its thermal zone. The Sky1 firmware rejects the call
+(err=-2 for every sensor), so no SCMI sensors or thermal zones were
+registered. Keep the sensor when enabling fails, as 6.18 did.
+
+Rebased on 7.3.7: upstream moved the call into the per-sensor loop and
+switched it to sensor->id, so only the error handling is left here.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/hwmon/scmi-hwmon.c | 13 ++++++-------
+ 1 file changed, 6 insertions(+), 7 deletions(-)
+
+diff --git a/drivers/hwmon/scmi-hwmon.c b/drivers/hwmon/scmi-hwmon.c
+index 9762b296e3cf..b808304c0bf4 100644
+--- a/drivers/hwmon/scmi-hwmon.c
++++ b/drivers/hwmon/scmi-hwmon.c
+@@ -326,16 +326,15 @@ static int scmi_hwmon_probe(struct scmi_device *sdev)
+ 			type = scmi_types[sensor->type];
+ 			idx = --nr_count[type];
+ 			/*
+-			 * Without SENSOR_CONFIG_SET the agent cannot change
+-			 * the state of a sensor: keep it as the platform set
+-			 * it up.
++			 * Firmware that does not support SENSOR_CONFIG_SET
++			 * (or keeps the sensor always on) answers with an
++			 * error; keep the sensor and its thermal zone then,
++			 * as kernels before 7.x did.
+ 			 */
+ 			ret = sensor_ops->config_set(ph, sensor->id, sensor_config);
+-			if (ret && ret != -EOPNOTSUPP) {
+-				dev_err(dev, "Error enabling sensor %s. err=%d\n",
++			if (ret)
++				dev_dbg(dev, "Could not enable sensor %s. err=%d\n",
+ 					sensor->name, ret);
+-				continue;
+-			}
+ 			*(scmi_sensors->info[type] + idx) = sensor;
+ 			break;
+ 		}

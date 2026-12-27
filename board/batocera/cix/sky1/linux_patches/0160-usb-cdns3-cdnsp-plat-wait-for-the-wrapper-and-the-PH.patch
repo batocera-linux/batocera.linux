@@ -1,0 +1,114 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:31 +1000
+Subject: [PATCH] usb: cdns3: cdnsp-plat: wait for the wrapper and the PHY
+ under ACPI
+
+Under ACPI the CIXH2031 controller gets its platform data (suspend and
+reset hooks) from its parent, the CIXH2030 wrapper, which writes it in
+its own probe and also sets up the DRD block there. The controller takes
+a copy of that data at probe and never checks that the wrapper is bound.
+Its USB3 PHY lookup has the same gap: the PHY provider creates its
+lookups in its own probe, and when it isn't bound yet phy_get() fails
+and the controller carries on with no USB3 PHY.
+
+On my board's firmware both orders hold today, because the DSDT gives
+each controller a device link to its wrapper and the wrapper waits for
+the PHY. Without that link (other firmware, or a rebind) the controller
+would run USB2-only with no suspend or reset hooks, and a later wrapper
+probe would reset it under a live host.
+
+Return -EPROBE_DEFER while the parent is not bound, and while the PHY's
+provider device exists but is not bound (or phy_get() asks to defer).
+A reference to a node with no provider device still resolves to no PHY,
+as before. Also undo the USB2 phy_init() when the USB3 lookup fails,
+which a deferral now makes a normal path.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/usb/cdns3/cdnsp-plat.c | 40 ++++++++++++++++++++++++++++------
+ 1 file changed, 33 insertions(+), 7 deletions(-)
+
+diff --git a/drivers/usb/cdns3/cdnsp-plat.c b/drivers/usb/cdns3/cdnsp-plat.c
+index 2d94c8b2c3e3..a068fb8ea89e 100644
+--- a/drivers/usb/cdns3/cdnsp-plat.c
++++ b/drivers/usb/cdns3/cdnsp-plat.c
+@@ -71,6 +71,16 @@ static struct phy *cdnsp_acpi_phy_ref_get(struct device *dev, const char *name)
+ 	if (!phy_dev)
+ 		return NULL;
+ 
++	/*
++	 * The provider creates its PHY lookups in its own probe. Until it is
++	 * bound, phy_get() fails and the controller would run without that
++	 * PHY, so wait for it.
++	 */
++	if (!device_is_bound(phy_dev)) {
++		put_device(phy_dev);
++		return ERR_PTR(-EPROBE_DEFER);
++	}
++
+ 	ptr = devres_alloc(cdnsp_phy_release, sizeof(*ptr), GFP_KERNEL);
+ 	if (!ptr) {
+ 		put_device(phy_dev);
+@@ -82,7 +92,7 @@ static struct phy *cdnsp_acpi_phy_ref_get(struct device *dev, const char *name)
+ 
+ 	if (IS_ERR_OR_NULL(phy)) {
+ 		devres_free(ptr);
+-		return NULL;
++		return PTR_ERR(phy) == -EPROBE_DEFER ? phy : NULL;
+ 	}
+ 
+ 	*ptr = phy;
+@@ -129,6 +139,16 @@ static int cdnsp_plat_probe(struct platform_device *pdev)
+ 	if (!cdns)
+ 		return -ENOMEM;
+ 
++	/*
++	 * Under ACPI the CIXH2030 wrapper (the parent) hands over the platform
++	 * data and runs its DRD set-up in its own probe. Without them the
++	 * controller has no suspend or reset hooks, and a later wrapper probe
++	 * resets it under a live host, so wait for the parent.
++	 */
++	if (has_acpi_companion(dev) && dev->parent &&
++	    !device_is_bound(dev->parent))
++		return -EPROBE_DEFER;
++
+ 	cdns->dev = dev;
+ 	cdns->pdata = dev_get_platdata(dev);
+ 
+@@ -198,7 +218,8 @@ static int cdnsp_plat_probe(struct platform_device *pdev)
+ 	if (!cdns->usb2_phy) {
+ 		cdns->usb2_phy = cdnsp_acpi_phy_ref_get(dev, "cdnsp,usb2-phy");
+ 		if (IS_ERR(cdns->usb2_phy))
+-			return PTR_ERR(cdns->usb2_phy);
++			return dev_err_probe(dev, PTR_ERR(cdns->usb2_phy),
++					     "Failed to get cdnsp,usb2-phy\n");
+ 	}
+ 
+ 	ret = phy_init(cdns->usb2_phy);
+@@ -206,15 +227,20 @@ static int cdnsp_plat_probe(struct platform_device *pdev)
+ 		return ret;
+ 
+ 	cdns->usb3_phy = devm_phy_optional_get(dev, "cdnsp,usb3-phy");
+-	if (IS_ERR(cdns->usb3_phy))
+-		return dev_err_probe(dev, PTR_ERR(cdns->usb3_phy),
+-				     "Failed to get cdnsp,usb3-phy\n");
++	if (IS_ERR(cdns->usb3_phy)) {
++		ret = dev_err_probe(dev, PTR_ERR(cdns->usb3_phy),
++				    "Failed to get cdnsp,usb3-phy\n");
++		goto err_phy3_init;
++	}
+ 
+ 	/* ACPI: _DSD device references aren't resolved by the PHY framework */
+ 	if (!cdns->usb3_phy) {
+ 		cdns->usb3_phy = cdnsp_acpi_phy_ref_get(dev, "cdnsp,usb3-phy");
+-		if (IS_ERR(cdns->usb3_phy))
+-			return PTR_ERR(cdns->usb3_phy);
++		if (IS_ERR(cdns->usb3_phy)) {
++			ret = dev_err_probe(dev, PTR_ERR(cdns->usb3_phy),
++					    "Failed to get cdnsp,usb3-phy\n");
++			goto err_phy3_init;
++		}
+ 	}
+ 
+ 	ret = phy_init(cdns->usb3_phy);

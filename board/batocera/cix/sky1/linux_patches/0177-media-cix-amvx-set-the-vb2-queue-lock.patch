@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: BOOKWORM <bookworm@localhost>
+Date: Sun, 27 Dec 2026 19:24:10 +1000
+Subject: [PATCH] media: cix: amvx: set the vb2 queue lock
+
+vb2 warns when a queue has no lock; use the session mutex.
+
+From https://github.com/lpennisi73-tech/OPI6PLUS-UBUNTU patches/fixes/9003.
+---
+ drivers/media/platform/cix/if/v4l2/mvx_v4l2_vidioc.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/drivers/media/platform/cix/if/v4l2/mvx_v4l2_vidioc.c b/drivers/media/platform/cix/if/v4l2/mvx_v4l2_vidioc.c
+index f51997a42afb..3e9c5c231b32 100755
+--- a/drivers/media/platform/cix/if/v4l2/mvx_v4l2_vidioc.c
++++ b/drivers/media/platform/cix/if/v4l2/mvx_v4l2_vidioc.c
+@@ -666,6 +666,7 @@ static int setup_vb2_queue(struct mvx_v4l2_port *vport)
+     q->ops = &mvx_vb2_ops;
+     q->mem_ops = &vb2_dma_sg_memops;
+     q->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_COPY;
++    q->lock = &vport->vsession->mutex;
+     q->allow_zero_bytesused = true;
+     if (vport->dir == MVX_DIR_OUTPUT && mvx_is_frame(vport->port->format))
+         q->MVX_VB2_MIN_BUFFERS_NEEDED = 8;

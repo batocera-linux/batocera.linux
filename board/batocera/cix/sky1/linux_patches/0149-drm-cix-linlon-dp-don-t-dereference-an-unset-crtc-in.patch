@@ -1,0 +1,48 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:25 +1000
+Subject: [PATCH] drm/cix: linlon-dp: don't dereference an unset crtc in plane
+ atomic_check
+
+linlondp_plane_atomic_check() logs a plane placed on a disabled CRTC
+through kcrtc->base.dev, but kcrtc is only set further down:
+
+  linlondp_plane.c:166: warning: variable 'kcrtc' is uninitialized when
+  used here [-Wuninitialized]
+
+With CONFIG_INIT_STACK_ALL_ZERO (my config) kcrtc is NULL and, as
+CONFIG_DRM_USE_DYNAMIC_DEBUG is off, drm_dbg_atomic() reads
+kcrtc->base.dev whether or not atomic debugging is on: a NULL pointer
+dereference. Without a zeroed stack it reads through garbage. Any DRM
+master can get there with an atomic commit that puts a plane with a
+framebuffer on a CRTC that is not enabled; nothing in the DRM core
+rejects that before the driver's check.
+
+CIX's driver uses DRM_DEBUG_ATOMIC() here, which takes no device; the
+switch to drm_dbg_atomic() came with the Sky1-Linux port. Use the
+plane's device, and pass an error from drm_atomic_get_crtc_state() on
+(-EDEADLK must reach the caller for the lock back-off) instead of
+turning it into -EINVAL.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/gpu/drm/cix/linlon-dp/linlondp_plane.c | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/gpu/drm/cix/linlon-dp/linlondp_plane.c b/drivers/gpu/drm/cix/linlon-dp/linlondp_plane.c
+index c9929fe75fb3..464491127579 100644
+--- a/drivers/gpu/drm/cix/linlon-dp/linlondp_plane.c
++++ b/drivers/gpu/drm/cix/linlon-dp/linlondp_plane.c
+@@ -162,8 +162,10 @@ static int linlondp_plane_atomic_check(struct drm_plane *plane,
+ 		return 0;
+ 
+ 	crtc_st = drm_atomic_get_crtc_state(state, new_plane_state->crtc);
+-	if (IS_ERR(crtc_st) || !crtc_st->enable) {
+-		drm_dbg_atomic(kcrtc->base.dev, "Cannot update plane on a disabled CRTC.\n");
++	if (IS_ERR(crtc_st))
++		return PTR_ERR(crtc_st);
++	if (!crtc_st->enable) {
++		drm_dbg_atomic(plane->dev, "Cannot update plane on a disabled CRTC.\n");
+ 		return -EINVAL;
+ 	}
+ 

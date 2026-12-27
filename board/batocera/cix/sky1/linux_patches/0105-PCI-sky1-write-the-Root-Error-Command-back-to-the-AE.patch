@@ -1,0 +1,64 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:02 +1000
+Subject: [PATCH] PCI: sky1: write the Root Error Command back to the AER
+ capability
+
+sky1_pcie_handle_rp_aer_irq() clears the three reporting enable bits in
+the AER Root Error Command register while it clears the root port's
+error status, and is meant to put them back at the end. The disable
+uses the AER capability offset, but the final write used the offset of
+the PCI Express capability: the Root Error Command register stayed at
+zero after the first error the root port reported about itself, and the
+value landed 0x2c into the Express capability (Link Capabilities 2)
+instead.
+
+Write the register back where it was read from, and write back what it
+held before the handler cleared it rather than forcing all three
+enables on: nothing else in this driver sets them, so the handler must
+not start reporting that firmware left off.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/pci/controller/cadence/pci-sky1.c | 14 ++++++--------
+ 1 file changed, 6 insertions(+), 8 deletions(-)
+
+diff --git a/drivers/pci/controller/cadence/pci-sky1.c b/drivers/pci/controller/cadence/pci-sky1.c
+index 859eb5e33fa7..efd0d9b20c78 100644
+--- a/drivers/pci/controller/cadence/pci-sky1.c
++++ b/drivers/pci/controller/cadence/pci-sky1.c
+@@ -598,6 +598,7 @@ static void sky1_pcie_handle_rp_aer_irq(struct sky1_pcie *pcie)
+ 	u32 corr_val = 0;
+ 	u32 uncorr_val = 0;
+ 	u32 reg32 = 0;
++	u32 root_cmd;
+ 
+ 	reg_base = pcie->reg_base + CDNS_PCIE_RP_BASE;
+ 	aer_offset =
+@@ -637,9 +638,9 @@ static void sky1_pcie_handle_rp_aer_irq(struct sky1_pcie *pcie)
+ 		aer_stats->rp_total_cor_errs++;
+ 
+ 	/* Disable Root's interrupt in response */
+-	reg32 = readl(reg_base + aer_offset + PCI_ERR_ROOT_COMMAND);
+-	reg32 &= ~(PCI_ERR_ROOT_CMD_COR_EN | PCI_ERR_ROOT_CMD_NONFATAL_EN |
+-		   PCI_ERR_ROOT_CMD_FATAL_EN);
++	root_cmd = readl(reg_base + aer_offset + PCI_ERR_ROOT_COMMAND);
++	reg32 = root_cmd & ~(PCI_ERR_ROOT_CMD_COR_EN | PCI_ERR_ROOT_CMD_NONFATAL_EN |
++			     PCI_ERR_ROOT_CMD_FATAL_EN);
+ 	writel(reg32, reg_base + aer_offset + PCI_ERR_ROOT_COMMAND);
+ 
+ 	dev_sts &= ~0;
+@@ -653,11 +654,8 @@ static void sky1_pcie_handle_rp_aer_irq(struct sky1_pcie *pcie)
+ 	/* Clear status bits for uncorrectable errors */
+ 	writel(uncorr_val, reg_base + aer_offset + PCI_ERR_UNCOR_STATUS);
+ 
+-	/* Enable Root's interrupt in response */
+-	reg32 = readl(reg_base + aer_offset + PCI_ERR_ROOT_COMMAND);
+-	reg32 |= PCI_ERR_ROOT_CMD_COR_EN | PCI_ERR_ROOT_CMD_NONFATAL_EN |
+-		 PCI_ERR_ROOT_CMD_FATAL_EN;
+-	writel(reg32, reg_base + offset + PCI_ERR_ROOT_COMMAND);
++	/* Put Root's interrupt enables back as they were */
++	writel(root_cmd, reg_base + aer_offset + PCI_ERR_ROOT_COMMAND);
+ }
+ 
+ static void sky1_pcie_handle_ep_aer_irq(struct sky1_pcie *pcie)

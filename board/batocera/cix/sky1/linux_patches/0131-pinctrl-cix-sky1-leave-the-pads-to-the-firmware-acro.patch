@@ -1,0 +1,112 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:16 +1000
+Subject: [PATCH] pinctrl: cix: sky1: leave the pads to the firmware across
+ suspend under ACPI
+
+Deep suspend (rtcwake -m mem) reset the board under ACPI on both kernel
+tracks. With no_console_suspend the serial log shows an Oops in the late
+suspend phase:
+
+  Unable to handle kernel paging request at virtual address ffff800181406fff
+  pc : sky1_pinctrl_suspend+0x58
+  ... dpm_suspend_late <- acpi_subsys_suspend_late
+
+and panic=10 reboots the board ten seconds later, which looked like a
+cold reset with nothing on the console.
+
+Probe sets every pin_regs[] entry to -1 and only the pins named in a
+pin group get their register offset. Under ACPI only the groups that the
+firmware tables hand to devices are set up, so most pads keep -1.
+pinctrl_save_context() and pinctrl_restore_context() walked all
+info->npins entries and accessed base + pin_regs[i]; pin_regs is u32, so
+an unused pad gave base + 0xffffffff, far past the mapped registers (the
+faulting address above is exactly that).
+
+Skipping those pads is not enough under ACPI: the context copy keeps the
+mux bits only (it masks SKY1_CONF_MASK out), so the restore clears the
+pull and drive-strength bits of every pad the driver configured, and
+under ACPI there are no pinctrl states that pinctrl_force_default() could
+apply again. The firmware owns the pads in that mode, and Armbian's
+cix-7.3 pinctrl driver, which has no context copy, suspends and resumes
+cleanly.
+
+So under ACPI keep no context copy at all (the firmware's pads are left
+as they are, as on Armbian), and on DT boots skip the pads that have no
+register offset.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/pinctrl/cix/pinctrl-sky1.c | 37 +++++++++++++++++++++++++-----
+ 1 file changed, 31 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/pinctrl/cix/pinctrl-sky1.c b/drivers/pinctrl/cix/pinctrl-sky1.c
+index 72a7fde8aad5..01b13fdad099 100644
+--- a/drivers/pinctrl/cix/pinctrl-sky1.c
++++ b/drivers/pinctrl/cix/pinctrl-sky1.c
+@@ -471,9 +471,16 @@ static int pinctrl_save_context(struct device *dev, struct sky1_pinctrl *spctl)
+ 			return -ENOMEM;
+ 	}
+ 
++	/*
++	 * pin_regs[i] is (sky1_pin_reg)-1 for a pin that no group named: it
++	 * has no register offset, and base plus 0xffffffff is unmapped.
++	 */
+ 	reg = spctl->saved_vals;
+-	for (i = 0; i < spctl->info->npins; i++)
+-		*reg++ = readl(spctl->base + spctl->pin_regs[i]) & ~SKY1_CONF_MASK;
++	for (i = 0; i < spctl->info->npins; i++, reg++) {
++		if (spctl->pin_regs[i] == (sky1_pin_reg)-1)
++			continue;
++		*reg = readl(spctl->base + spctl->pin_regs[i]) & ~SKY1_CONF_MASK;
++	}
+ 
+ 	return 0;
+ }
+@@ -484,8 +491,26 @@ static void pinctrl_restore_context(struct sky1_pinctrl *spctl)
+ 	unsigned long *reg;
+ 
+ 	reg = spctl->saved_vals;
+-	for (i = 0; i < spctl->info->npins; i++)
+-		writel(*reg++, spctl->base + spctl->pin_regs[i]);
++	for (i = 0; i < spctl->info->npins; i++, reg++) {
++		if (spctl->pin_regs[i] == (sky1_pin_reg)-1)
++			continue;
++		writel(*reg, spctl->base + spctl->pin_regs[i]);
++	}
++}
++
++/*
++ * Under ACPI the firmware sets the pads up and owns them; the pin groups
++ * this driver knows are only the few the tables hand to devices. The context copy also drops the pad
++ * configuration bits (pull, drive strength), and with no pinctrl states to
++ * select again under ACPI nothing puts them back. Leave the pads to the
++ * firmware across suspend, as Armbian's cix-7.3 pinctrl driver does (it
++ * has no context copy, and its suspend and resume work).
++ */
++static bool sky1_pinctrl_keep_context(struct device *dev,
++				      struct sky1_pinctrl *spctl)
++{
++	return (spctl->info->flags & SKY1_PINCTRL_CONTEXT_LOSS_OFF) &&
++	       !has_acpi_companion(dev);
+ }
+ 
+ static int __maybe_unused sky1_pinctrl_suspend(struct device *dev)
+@@ -494,7 +519,7 @@ static int __maybe_unused sky1_pinctrl_suspend(struct device *dev)
+ 	if (!spctl)
+ 		return -EINVAL;
+ 
+-	if (spctl->info->flags & SKY1_PINCTRL_CONTEXT_LOSS_OFF) {
++	if (sky1_pinctrl_keep_context(dev, spctl)) {
+ 		int ret;
+ 
+ 		ret = pinctrl_save_context(dev, spctl);
+@@ -511,7 +536,7 @@ static int __maybe_unused sky1_pinctrl_resume(struct device *dev)
+ 	if (!spctl)
+ 		return -EINVAL;
+ 
+-	if (spctl->info->flags & SKY1_PINCTRL_CONTEXT_LOSS_OFF)
++	if (sky1_pinctrl_keep_context(dev, spctl))
+ 		pinctrl_restore_context(spctl);
+ 
+ 	return pinctrl_force_default(spctl->pctl);

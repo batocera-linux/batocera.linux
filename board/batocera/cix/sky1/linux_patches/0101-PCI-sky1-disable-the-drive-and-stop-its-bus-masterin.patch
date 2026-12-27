@@ -1,0 +1,94 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:00 +1000
+Subject: [PATCH] PCI: sky1: disable the drive and stop its bus mastering after
+ the hand-off
+
+The scan-time hand-off (7.3 0102 / 6.18 post/0055) shuts the
+firmware's NVMe controller down (CC.SHN) but leaves it enabled and with
+Bus Master Enable set until the probe resets its link. On 6.18.64 that
+went with the PCIe SMMU stopping at its first invalidation (CFGI_CD for
+the first NIC root port, then a CMD_SYNC that never completes): 8 boots
+in about 280 with the hand-off, none in 45 with it off and none in 69 on
+the release kernel. The link poll, the link trace, the hand-off on other
+ports, the PERST# change, MSI polling and the ATS override were each
+ruled out on the board.
+
+After a completed shutdown, also disable the controller (CC.EN = 0, wait
+for CSTS.RDY = 0) and clear Bus Master Enable in its command register,
+so the drive is idle and cannot master the bus when its link goes down.
+Each step is logged. "sky1_pcie_nvme_handoff_quiesce=0" turns it off;
+bit 0 is the disable, bit 1 the bus-master clear.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/pci/controller/cadence/pci-sky1.c | 47 ++++++++++++++++++++++-
+ 1 file changed, 46 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/pci/controller/cadence/pci-sky1.c b/drivers/pci/controller/cadence/pci-sky1.c
+index e2676da1a2a5..859eb5e33fa7 100644
+--- a/drivers/pci/controller/cadence/pci-sky1.c
++++ b/drivers/pci/controller/cadence/pci-sky1.c
+@@ -2978,6 +2978,49 @@ __setup("sky1_pcie_nvme_handoff=", sky1_pcie_nvme_handoff_setup);
+  * was dropped: by then the NVMe link is down anyway, and on the NIC ports it
+  * once took a synchronous external abort reading the controller registers.
+  */
++/*
++ * After the hand-off shutdown, also disable the controller (bit 0: CC.EN = 0,
++ * wait for CSTS.RDY = 0) and clear its Bus Master Enable (bit 1) before the
++ * probe resets the link.  On 6.18 a drive left shut down but enabled and
++ * bus-mastering went with the PCIe SMMU stopping at its first invalidation
++ * (CMD_SYNC never completes) in about 1 boot in 35; with both steps there
++ * were none.  "sky1_pcie_nvme_handoff_quiesce=0" leaves the drive as the
++ * shutdown left it.
++ */
++static unsigned int sky1_pcie_nvme_handoff_quiesce = 3;
++
++static int __init sky1_pcie_nvme_handoff_quiesce_setup(char *str)
++{
++	return kstrtouint(str, 0, &sky1_pcie_nvme_handoff_quiesce) == 0;
++}
++__setup("sky1_pcie_nvme_handoff_quiesce=", sky1_pcie_nvme_handoff_quiesce_setup);
++
++static void sky1_nvme_handoff_quiesce(struct device *dev, void __iomem *cfg,
++				      void __iomem *bar, const char *when)
++{
++	u32 cc, csts;
++	u16 cmd;
++	int ret;
++
++	if (sky1_pcie_nvme_handoff_quiesce & BIT(0)) {
++		cc = readl(bar + SKY1_NVME_REG_CC);
++		writel(cc & ~SKY1_NVME_CC_ENABLE, bar + SKY1_NVME_REG_CC);
++		ret = readl_poll_timeout(bar + SKY1_NVME_REG_CSTS, csts,
++					 csts == ~0U ||
++					 !(csts & SKY1_NVME_CSTS_RDY),
++					 1000, SKY1_NVME_HANDOFF_TIMEOUT_US);
++		dev_warn(dev, "nvme hand-off (%s): quiesce: controller disabled%s (CC 0x%x, CSTS 0x%x)\n",
++			 when, ret || csts == ~0U ? " NOT confirmed" : "",
++			 readl(bar + SKY1_NVME_REG_CC), csts);
++	}
++	if (sky1_pcie_nvme_handoff_quiesce & BIT(1)) {
++		cmd = readw(cfg + PCI_COMMAND);
++		writew(cmd & ~PCI_COMMAND_MASTER, cfg + PCI_COMMAND);
++		dev_warn(dev, "nvme hand-off (%s): quiesce: bus mastering off (command 0x%04x -> 0x%04x)\n",
++			 when, cmd, readw(cfg + PCI_COMMAND));
++	}
++}
++
+ static void sky1_nvme_handoff_core(struct device *dev, void __iomem *reg,
+ 				   void __iomem *status,
+ 				   struct gpio_desc *reset,
+@@ -3107,9 +3150,11 @@ static void sky1_nvme_handoff_core(struct device *dev, void __iomem *reg,
+ 	if (ret || csts == ~0U)
+ 		dev_warn(dev, "nvme hand-off (%s): shutdown of the firmware's controller did not complete in %lld ms (CSTS 0x%x)\n", when,
+ 			 ktime_ms_delta(ktime_get(), t0), csts);
+-	else
++	else {
+ 		dev_warn(dev, "nvme hand-off (%s): firmware's controller shut down in %lld ms\n", when,
+ 			 ktime_ms_delta(ktime_get(), t0));
++		sky1_nvme_handoff_quiesce(dev, cfg, bar, when);
++	}
+ out_bar:
+ 	iounmap(bar);
+ out_cfg:

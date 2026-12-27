@@ -1,0 +1,321 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:22:58 +1000
+Subject: [PATCH] PCI: sky1: poll the firmware's link state from the ACPI scan
+ to the probe (board test)
+
+On the board the NVMe port's link (sky1-pcie.2) is already in
+DETECT_QUIET at the first line of sky1_pcie_probe(), with no deferral,
+while the two NIC ports are still in L0 and Armbian (which binds no
+driver to these ports) keeps the firmware's link. Something between the
+firmware hand-over and the probe drops it.
+
+Record each CIXH2020 controller's RCSU when the scan handler creates its
+platform device (subsys_initcall), log its LTSSM words then ("link poll
+at create"), and poll them every ~0.3 ms from a kthread, logging every
+change with its timestamp, until the controller's own probe starts
+("link poll at probe", with the number of changes seen) or
+late_initcall_sync (before unused clocks and power domains are turned
+off). Read-only, RCSU status words only. "sky1_pcie_link_poll=0" turns it
+off. The cix-pcie-phy driver logs markers at its probe entry and exit (it
+writes no PHY register there) and at the start of its register sequence,
+so the poll's timestamps can be placed against them.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ .../pci/controller/cadence/pci-sky1-acpi.c    | 206 ++++++++++++++++++
+ .../pci/controller/cadence/pci-sky1-acpi.h    |   6 +
+ drivers/pci/controller/cadence/pci-sky1.c     |   2 +
+ drivers/phy/cix/phy-cix-pcie.c                |   4 +
+ 4 files changed, 218 insertions(+)
+
+diff --git a/drivers/pci/controller/cadence/pci-sky1-acpi.c b/drivers/pci/controller/cadence/pci-sky1-acpi.c
+index 1032a73cc7ad..8d89fc5668d7 100644
+--- a/drivers/pci/controller/cadence/pci-sky1-acpi.c
++++ b/drivers/pci/controller/cadence/pci-sky1-acpi.c
+@@ -21,13 +21,218 @@
+ #ifdef CONFIG_ACPI
+ 
+ #include <linux/acpi.h>
++#include <linux/delay.h>
+ #include <linux/init.h>
++#include <linux/io.h>
++#include <linux/jiffies.h>
++#include <linux/kthread.h>
+ #include <linux/platform_device.h>
++#include <linux/spinlock.h>
+ 
+ #include "pci-sky1-acpi.h"
+ 
+ static bool sky1_acpi_detected;
+ 
++/*
++ * Board-test link poll for the NVMe warm-reboot work: the NVMe port's link
++ * is already down (LTSSM DETECT_QUIET) when sky1_pcie_probe() starts, while
++ * Armbian (which binds no driver to these ports) keeps the firmware's link.
++ * Record each controller's RCSU when its platform device is created (ACPI
++ * scan, subsys_initcall), log its LTSSM words then, and poll them every
++ * ~0.3 ms from a kthread, logging every change with its timestamp, until
++ * the controller's own probe starts (sky1_pcie_link_poll_stop()) or
++ * late_initcall_sync, before unused clocks and power domains are turned off.
++ * Read-only; the RCSU status words only (application status at 0x400: the
++ * x4/x8 word and the x2, x1a and x1b words).  "sky1_pcie_link_poll=0" turns
++ * it off.
++ */
++#define SKY1_POLL_MAX		8
++#define SKY1_POLL_STATUS	0x400	/* APP_OFFSET_STATUS_REG */
++#define SKY1_POLL_MAP		0x1000
++#define SKY1_POLL_LTSSM(v)	(((v) >> 10) & 0x3f)	/* PCIE_LTSSM_STATUS_SHIFT */
++
++static const u32 sky1_poll_subofs[4] = { 0x00, 0x40, 0x60, 0x80 };
++
++static struct sky1_link_poll {
++	struct acpi_device *adev;
++	phys_addr_t phys;
++	void __iomem *st;
++	u32 last[4];
++	unsigned int changes;
++	bool stopped;
++} sky1_polls[SKY1_POLL_MAX];
++static int sky1_npolls;
++static DEFINE_SPINLOCK(sky1_poll_lock);
++static struct task_struct *sky1_poll_task;
++static bool sky1_poll_on = true;
++
++static int __init sky1_pcie_link_poll_setup(char *str)
++{
++	return kstrtobool(str, &sky1_poll_on) == 0;
++}
++__setup("sky1_pcie_link_poll=", sky1_pcie_link_poll_setup);
++
++static void sky1_poll_read(struct sky1_link_poll *lp, u32 *v)
++{
++	int i;
++
++	for (i = 0; i < 4; i++)
++		v[i] = readl(lp->st + sky1_poll_subofs[i]);
++}
++
++static void sky1_poll_log(struct sky1_link_poll *lp, const char *what,
++			  const u32 *v)
++{
++	dev_warn(&lp->adev->dev,
++		 "link poll %s: RCSU %pa LTSSM %u/%u/%u/%u (status 0x%08x 0x%08x 0x%08x 0x%08x)\n",
++		 what, &lp->phys, SKY1_POLL_LTSSM(v[0]), SKY1_POLL_LTSSM(v[1]),
++		 SKY1_POLL_LTSSM(v[2]), SKY1_POLL_LTSSM(v[3]),
++		 v[0], v[1], v[2], v[3]);
++}
++
++static void sky1_poll_record(struct acpi_device *adev,
++			     const struct resource *res, int count)
++{
++	struct sky1_link_poll *lp;
++	const struct resource *rcsu = NULL;
++	int i, mem = 0;
++	unsigned long flags;
++
++	if (!sky1_poll_on || sky1_npolls >= SKY1_POLL_MAX)
++		return;
++	/* _CRS Memory32Fixed order: controller, RCSU, ECAM, message */
++	for (i = 0; i < count; i++) {
++		if (resource_type(&res[i]) != IORESOURCE_MEM)
++			continue;
++		if (mem++ == 1) {
++			rcsu = &res[i];
++			break;
++		}
++	}
++	if (!rcsu || resource_size(rcsu) < SKY1_POLL_MAP) {
++		dev_warn(&adev->dev, "link poll: no RCSU resource\n");
++		return;
++	}
++	lp = &sky1_polls[sky1_npolls];
++	lp->st = ioremap(rcsu->start, SKY1_POLL_MAP);
++	if (!lp->st)
++		return;
++	lp->st += SKY1_POLL_STATUS;
++	lp->adev = adev;
++	lp->phys = rcsu->start;
++	sky1_poll_read(lp, lp->last);
++	sky1_poll_log(lp, "at create", lp->last);
++	spin_lock_irqsave(&sky1_poll_lock, flags);
++	sky1_npolls++;
++	spin_unlock_irqrestore(&sky1_poll_lock, flags);
++}
++
++static int sky1_poll_thread(void *unused)
++{
++	unsigned long end = jiffies + 20 * HZ;
++	unsigned long flags;
++	u32 v[4];
++	int i, j, live;
++
++	while (!kthread_should_stop() && time_before(jiffies, end)) {
++		live = 0;
++		for (i = 0; i < sky1_npolls; i++) {
++			struct sky1_link_poll *lp = &sky1_polls[i];
++			bool changed = false;
++
++			spin_lock_irqsave(&sky1_poll_lock, flags);
++			if (lp->stopped) {
++				spin_unlock_irqrestore(&sky1_poll_lock, flags);
++				continue;
++			}
++			live++;
++			sky1_poll_read(lp, v);
++			for (j = 0; j < 4; j++)
++				if (SKY1_POLL_LTSSM(v[j]) !=
++				    SKY1_POLL_LTSSM(lp->last[j]))
++					changed = true;
++			if (changed) {
++				memcpy(lp->last, v, sizeof(v));
++				lp->changes++;
++			}
++			spin_unlock_irqrestore(&sky1_poll_lock, flags);
++			if (changed && lp->changes <= 64)
++				sky1_poll_log(lp, "changed", v);
++		}
++		if (!live)
++			break;
++		usleep_range(200, 400);
++	}
++	pr_warn("sky1 link poll: thread done\n");
++	return 0;
++}
++
++void sky1_pcie_link_poll_stop(struct acpi_device *adev)
++{
++	struct sky1_link_poll *lp = NULL;
++	unsigned long flags;
++	u32 v[4];
++	int i;
++
++	if (!adev)
++		return;
++	spin_lock_irqsave(&sky1_poll_lock, flags);
++	for (i = 0; i < sky1_npolls; i++) {
++		if (sky1_polls[i].adev == adev && !sky1_polls[i].stopped) {
++			lp = &sky1_polls[i];
++			sky1_poll_read(lp, v);
++			lp->stopped = true;
++			break;
++		}
++	}
++	spin_unlock_irqrestore(&sky1_poll_lock, flags);
++	if (lp) {
++		sky1_poll_log(lp, "at probe", v);
++		dev_warn(&adev->dev, "link poll: %u LTSSM changes seen before probe\n",
++			 lp->changes);
++	}
++}
++EXPORT_SYMBOL_GPL(sky1_pcie_link_poll_stop);
++
++static int __init sky1_pcie_link_poll_start(void)
++{
++	if (!sky1_poll_on || !sky1_npolls)
++		return 0;
++	sky1_poll_task = kthread_run(sky1_poll_thread, NULL, "sky1-link-poll");
++	if (IS_ERR(sky1_poll_task))
++		sky1_poll_task = NULL;
++	return 0;
++}
++subsys_initcall_sync(sky1_pcie_link_poll_start);
++
++/* before clk_disable_unused() and genpd's unused power-off (also _sync) */
++static int __init sky1_pcie_link_poll_end(void)
++{
++	unsigned long flags;
++	u32 v[4];
++	int i;
++
++	if (!sky1_poll_task)
++		return 0;
++	kthread_stop(sky1_poll_task);
++	sky1_poll_task = NULL;
++	spin_lock_irqsave(&sky1_poll_lock, flags);
++	for (i = 0; i < sky1_npolls; i++) {
++		struct sky1_link_poll *lp = &sky1_polls[i];
++
++		if (lp->stopped)
++			continue;
++		lp->stopped = true;
++		sky1_poll_read(lp, v);
++		spin_unlock_irqrestore(&sky1_poll_lock, flags);
++		sky1_poll_log(lp, "at late_initcall_sync, not probed", v);
++		spin_lock_irqsave(&sky1_poll_lock, flags);
++	}
++	spin_unlock_irqrestore(&sky1_poll_lock, flags);
++	return 0;
++}
++late_initcall_sync(sky1_pcie_link_poll_end);
++
+ /*
+  * Resource filter for CIXH2020 _CRS.
+  *
+@@ -107,6 +312,7 @@ static int sky1_cixh2020_create_pdev(struct acpi_device *adev)
+ 	pdevinfo.data = &pdata;
+ 	pdevinfo.size_data = sizeof(pdata);
+ 
++	sky1_poll_record(adev, resources, count);
+ 	pdev = platform_device_register_full(&pdevinfo);
+ 	kfree(resources);
+ 
+diff --git a/drivers/pci/controller/cadence/pci-sky1-acpi.h b/drivers/pci/controller/cadence/pci-sky1-acpi.h
+index 43b20a339027..a461e815da06 100644
+--- a/drivers/pci/controller/cadence/pci-sky1-acpi.h
++++ b/drivers/pci/controller/cadence/pci-sky1-acpi.h
+@@ -15,4 +15,10 @@ struct sky1_pcie_acpi_pdata {
+ 	struct acpi_device *adev;
+ };
+ 
++#ifdef CONFIG_ACPI
++void sky1_pcie_link_poll_stop(struct acpi_device *adev);
++#else
++static inline void sky1_pcie_link_poll_stop(struct acpi_device *adev) { }
++#endif
++
+ #endif /* _PCIE_SKY1_ACPI_H */
+diff --git a/drivers/pci/controller/cadence/pci-sky1.c b/drivers/pci/controller/cadence/pci-sky1.c
+index cf066ba59262..e79a94f0323b 100644
+--- a/drivers/pci/controller/cadence/pci-sky1.c
++++ b/drivers/pci/controller/cadence/pci-sky1.c
+@@ -3132,8 +3132,10 @@ static int sky1_pcie_probe(struct platform_device *pdev)
+ 	int ret;
+ 
+ #ifdef CONFIG_ACPI
++	struct sky1_pcie_acpi_pdata *pd = dev_get_platdata(dev);
+ 	struct acpi_device *adev = ACPI_COMPANION(dev);
+ 
++	sky1_pcie_link_poll_stop(pd ? pd->adev : adev);
+ 	if (adev && sky1_pcie_link_trace_on)
+ 		dev_warn(dev, "link trace: ACPI power %s, manageable %d, power resources %d, pm domain %s, detach power off %d%s\n",
+ 			 acpi_power_state_string(adev->power.state),
+diff --git a/drivers/phy/cix/phy-cix-pcie.c b/drivers/phy/cix/phy-cix-pcie.c
+index d55a434f7665..ffd34f00b851 100644
+--- a/drivers/phy/cix/phy-cix-pcie.c
++++ b/drivers/phy/cix/phy-cix-pcie.c
+@@ -351,6 +351,7 @@ static int pcie_phy_common_init(struct cix_pcie_phy *pcie_phy)
+ {
+ 	int ret;
+ 
++	dev_warn(pcie_phy->dev, "link poll marker: phy common init (register sequence) start\n");
+ 	if (pcie_phy->num_lanes == X8) {
+ 		ret = regmap_multi_reg_write(pcie_phy->phy_regmap, pcie_x8, ARRAY_SIZE(pcie_x8));
+ 	} else if (pcie_phy->num_lanes == X4 && (pcie_phy->nsubnodes == 1)) {
+@@ -512,6 +513,8 @@ static int cix_pcie_phy_probe(struct platform_device *pdev)
+ 	struct fwnode_handle *child;
+ 	int ret, node = 0;
+ 
++	/* board-test timestamp for the sky1 link poll (NVMe warm-reboot work) */
++	dev_warn(dev, "link poll marker: phy probe entry\n");
+ 	if (device_get_child_node_count(dev) == 0)
+ 		return -ENODEV;
+ 
+@@ -576,6 +579,7 @@ static int cix_pcie_phy_probe(struct platform_device *pdev)
+ 	pcie_phy->nsubnodes = node;
+ 
+ 	dev_info(dev, "nsubnodes = %d, num_lanes = %d\n", pcie_phy->nsubnodes, pcie_phy->num_lanes);
++	dev_warn(dev, "link poll marker: phy probe done, no PHY register written\n");
+ 
+ 	if (pcie_phy->num_lanes > MAX_LANES) {
+ 		ret = -EINVAL;

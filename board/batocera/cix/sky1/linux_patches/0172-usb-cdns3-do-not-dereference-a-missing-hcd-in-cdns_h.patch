@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: BOOKWORM <bookworm@localhost>
+Date: Sun, 27 Dec 2026 19:12:32 +1000
+Subject: [PATCH] usb: cdns3: do not dereference a missing hcd in
+ cdns_host_resume()
+
+Runtime resume can run during probe, before the host role is started and
+xhci-plat has set its drvdata (oops at boot on the Orange Pi 6 Plus).
+
+From https://github.com/lpennisi73-tech/OPI6PLUS-UBUNTU patches/fixes/9008.
+---
+ drivers/usb/cdns3/host.c | 16 ++++++++++++++--
+ 1 file changed, 14 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/usb/cdns3/host.c b/drivers/usb/cdns3/host.c
+index 61531b494e9b..9a68d4566c6a 100644
+--- a/drivers/usb/cdns3/host.c
++++ b/drivers/usb/cdns3/host.c
+@@ -140,9 +140,21 @@ static void cdns_host_exit(struct cdns *cdns)
+ 
+ static int cdns_host_resume(struct cdns *cdns, bool power_lost)
+ {
+-	struct usb_hcd *hcd = platform_get_drvdata(cdns->host_dev);
+-	struct xhci_plat_priv *priv = hcd_to_xhci_priv(hcd);
++	struct usb_hcd *hcd;
++	struct xhci_plat_priv *priv;
++
++	/*
++	 * Runtime resume can run during probe, before the host role is started
++	 * and xhci-plat has set its drvdata: nothing to update yet.
++	 */
++	if (!cdns->host_dev)
++		return 0;
++
++	hcd = platform_get_drvdata(cdns->host_dev);
++	if (!hcd)
++		return 0;
+ 
++	priv = hcd_to_xhci_priv(hcd);
+ 	priv->power_lost = power_lost;
+ 
+ 	return 0;

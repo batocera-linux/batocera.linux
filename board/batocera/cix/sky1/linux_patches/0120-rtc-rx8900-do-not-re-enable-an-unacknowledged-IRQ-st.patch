@@ -1,0 +1,94 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:08 +1000
+Subject: [PATCH] rtc: rx8900: do not re-enable an unacknowledged IRQ, stop the
+ work before the IRQ is freed
+
+The interrupt handler disables the level-low IRQ and queues a work item
+that reads and clears the chip's flags and enables the IRQ again.
+
+When the work runs while the driver is suspended it only reports the
+wakeup and returns, but it still enabled the IRQ. The flags were not
+cleared, so the line was still low: the IRQ fired at once, was disabled,
+queued the work, and so on until resume. Leave the IRQ disabled on that
+path. rx8900_resume() already enables it when it finds it disabled, and
+the pending event is then handled and acknowledged normally.
+
+On unbind the devm actions run in reverse order: the IRQ was freed
+first and the work cancelled afterwards, so a work item still queued or
+running at that point called enable_irq() on an interrupt that no
+longer had a handler and unmasked a line that may be asserted. The
+"exiting" flag that guards that enable_irq() was never set. Add a devm
+action after the IRQ request that sets the flag and cancels the work
+while the IRQ still exists. The existing cancel stays for work queued
+by an interrupt that arrives between the two steps; with the flag set
+it no longer touches the IRQ.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/rtc/rtc-rx8900.c | 27 ++++++++++++++++++++++++---
+ 1 file changed, 24 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/rtc/rtc-rx8900.c b/drivers/rtc/rtc-rx8900.c
+index 6b88c8fbb827..e93ae68ca054 100644
+--- a/drivers/rtc/rtc-rx8900.c
++++ b/drivers/rtc/rtc-rx8900.c
+@@ -273,7 +273,12 @@ static void rx8900_work(struct work_struct *work)
+ 		pm_system_wakeup();
+ 		dev_warn(&client->dev, "detected rtc wakeup event, block system suspend\n");
+ 		spin_unlock(&rx8900->lock);
+-		goto out;
++		/*
++		 * The chip is not acknowledged here, so its level-low IRQ is
++		 * still asserted: leave it disabled. rx8900_resume() enables
++		 * it and the event is then handled below.
++		 */
++		goto unlock;
+ 	}
+ 	spin_unlock(&rx8900->lock);
+ 
+@@ -321,11 +326,23 @@ static void rx8900_work(struct work_struct *work)
+ 	desc = irq_to_desc(client->irq);
+ 	if (!rx8900->exiting && desc && desc->depth)
+ 		enable_irq(client->irq);
+-
++unlock:
+ 	mutex_unlock(lock);
+ 	return;
+ }
+ 
++/*
++ * Registered after the IRQ, so it runs before the IRQ is freed: from here on
++ * the work must not enable the IRQ again.
++ */
++static void rx8900_stop_work(void *data)
++{
++	struct rx8900_data *rx8900 = data;
++
++	rx8900->exiting = 1;
++	cancel_work_sync(&rx8900->work);
++}
++
+ static int rx8900_get_week_day( u8 reg_week_day )
+ {
+ 	int i, tm_wday = -1;
+@@ -837,7 +854,7 @@ static int rx8900_probe(struct i2c_client *client)
+ 		goto errout;
+ 	}
+ 
+-	/* also flushed by suspend without an IRQ; cancelled on unbind after the IRQ is freed */
++	/* also flushed by suspend without an IRQ; cancelled again on unbind after the IRQ is freed */
+ 	err = devm_work_autocancel(&client->dev, &rx8900->work, rx8900_work);
+ 	if (err)
+ 		goto errout;
+@@ -851,6 +868,10 @@ static int rx8900_probe(struct i2c_client *client)
+ 		if (err) {
+ 			dev_err(&client->dev, "unable to request IRQ\n");
+ 		}
++
++		err = devm_add_action_or_reset(&client->dev, rx8900_stop_work, rx8900);
++		if (err)
++			goto errout;
+ 	}
+ 
+ 	device_set_wakeup_capable(&client->dev, true);

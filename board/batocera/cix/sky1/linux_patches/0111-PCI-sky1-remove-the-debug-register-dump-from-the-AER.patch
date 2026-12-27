@@ -1,0 +1,82 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:06 +1000
+Subject: [PATCH] PCI: sky1: remove the debug register dump from the AER storm
+ guard
+
+The dump of the AER, PCIe capability, local error and status registers
+the first time the guard switched an AER line off was added to find
+what held the line asserted.  It did: the latched LTSSM-transition
+indication, which the handler now acknowledges.  The dump was meant to
+go once the source was known, so remove sky1_pcie_aer_dump() and its
+call.  The guard itself (counting, switching a line off and back on)
+is unchanged.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/pci/controller/cadence/pci-sky1.c | 45 -----------------------
+ 1 file changed, 45 deletions(-)
+
+diff --git a/drivers/pci/controller/cadence/pci-sky1.c b/drivers/pci/controller/cadence/pci-sky1.c
+index 4af52f049f57..157af7c13a79 100644
+--- a/drivers/pci/controller/cadence/pci-sky1.c
++++ b/drivers/pci/controller/cadence/pci-sky1.c
+@@ -775,49 +775,6 @@ static const char *sky1_pcie_aer_irq_name(struct sky1_pcie *pcie, int irq)
+ 	return "?";
+ }
+ 
+-static u32 sky1_phy_readl_phy_status(struct sky1_pcie *pcie, u32 reg);
+-
+-/* One-time dump of everything that could be holding an AER line asserted. */
+-static void sky1_pcie_aer_dump(struct sky1_pcie *pcie, int irq)
+-{
+-	void __iomem *rp = pcie->reg_base + CDNS_PCIE_RP_BASE;
+-	u16 aer = sky1_pcie_find_ext_capability(rp, PCI_EXT_CAP_ID_ERR);
+-	u8 exp = sky1_pcie_find_capability(rp, PCI_CAP_ID_EXP);
+-	struct device *dev = pcie->dev;
+-	u32 phy[4];
+-	int i;
+-
+-	dev_err(dev, "AER dump irq %d (%s): trigger type 0x%x\n", irq,
+-		sky1_pcie_aer_irq_name(pcie, irq), irq_get_trigger_type(irq));
+-	if (aer)
+-		dev_err(dev, "AER cap 0x%x: uncor sts 0x%08x mask 0x%08x sev 0x%08x, cor sts 0x%08x mask 0x%08x, cap/ctl 0x%08x, root cmd 0x%08x sts 0x%08x src 0x%08x\n",
+-			aer, readl(rp + aer + PCI_ERR_UNCOR_STATUS),
+-			readl(rp + aer + PCI_ERR_UNCOR_MASK),
+-			readl(rp + aer + PCI_ERR_UNCOR_SEVER),
+-			readl(rp + aer + PCI_ERR_COR_STATUS),
+-			readl(rp + aer + PCI_ERR_COR_MASK),
+-			readl(rp + aer + PCI_ERR_CAP),
+-			readl(rp + aer + PCI_ERR_ROOT_COMMAND),
+-			readl(rp + aer + PCI_ERR_ROOT_STATUS),
+-			readl(rp + aer + PCI_ERR_ROOT_ERR_SRC));
+-	if (exp)
+-		dev_err(dev, "PCIe cap 0x%x: devctl/sta 0x%08x lnkctl/sta 0x%08x rtctl 0x%08x rtsta 0x%08x\n",
+-			exp, readl(rp + exp + PCI_EXP_DEVCTL),
+-			readl(rp + exp + PCI_EXP_LNKCTL),
+-			readl(rp + exp + PCI_EXP_RTCTL),
+-			readl(rp + exp + PCI_EXP_RTSTA));
+-	dev_err(dev, "local err0 sts 0x%08x mask 0x%08x, err1 sts 0x%08x mask 0x%08x, dbg0 0x%08x\n",
+-		readl(rp + I_LOCAL_ERR_STS_REG0), readl(rp + I_LOCAL_ERR_MASK_REG0),
+-		readl(rp + I_LOCAL_ERR_STS_REG1), readl(rp + I_LOCAL_ERR_MASK_REG1),
+-		sky1_pcie_ctrl_readl_reg(pcie, IP_REG_I_DBG_STS_0));
+-	mutex_lock(&sky1_init_mutex);
+-	for (i = 0; i < 4; i++)
+-		phy[i] = sky1_phy_readl_phy_status(pcie, STATUS_REG(i));
+-	mutex_unlock(&sky1_init_mutex);
+-	dev_err(dev, "app status 0-3: 0x%08x 0x%08x 0x%08x 0x%08x\n",
+-		phy[0], phy[1], phy[2], phy[3]);
+-}
+-
+ /*
+  * Give up on an AER line after this many interrupts in a row that found no
+  * error status anywhere: nothing here can clear the source, and on 7.3 the
+@@ -993,8 +950,6 @@ static irqreturn_t sky1_pcie_aer_irq_handler(int irq, void *arg)
+ 				"AER irq %d (%s): %u interrupts with no error status, disabling it%s\n",
+ 				irq, sky1_pcie_aer_irq_name(pcie, irq), n,
+ 				rearm ? " for a while" : " for good");
+-			if (g->rearms == 1 && rearm)
+-				sky1_pcie_aer_dump(pcie, irq);
+ 			disable_irq_nosync(irq);
+ 			if (rearm)
+ 				schedule_delayed_work(&g->rearm_work,

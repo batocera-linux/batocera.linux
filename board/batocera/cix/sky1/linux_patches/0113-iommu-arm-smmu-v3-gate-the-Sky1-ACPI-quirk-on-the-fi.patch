@@ -1,0 +1,117 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:06 +1000
+Subject: [PATCH] iommu/arm-smmu-v3: gate the Sky1 ACPI quirk on the firmware,
+ spare untrusted devices
+
+arm_smmu_acpi_install_bypass_ste() decided that it runs on a CIX Sky1
+only from "no DT node" and the MMIO base 0x0b010000. Any other ACPI
+machine with an SMMUv3 at that address got ten bypass STEs and the ATS
+override. Also require the MCFG OEM IDs "CIXTEK"/"SKY1EDK2", the same
+identification the Sky1 PCIe ACPI glue uses.
+
+The ATS override sets STE.EATS to "translated requests allowed" for
+every PCI device behind the SMMU, because the Sky1 root complex's DTI
+ATS master emits translated requests for endpoints that have no ATS
+(they would otherwise fault with F_TRANSL_FORBIDDEN). A translated
+request is not checked against the page tables, so an endpoint that
+forges one reaches any physical address. The reason for the override
+does not allow restricting it to ATS-capable endpoints, but it must not
+cover a device the PCI core marks untrusted (external-facing port):
+such a device keeps EATS off, as on any other SMMUv3.
+
+No change for the on-board devices of the Orange Pi 6: the firmware
+matches and none of its ports is declared external-facing.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/iommu/arm/arm-smmu-v3/arm-smmu-v3.c | 48 ++++++++++++++++++---
+ 1 file changed, 42 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/iommu/arm/arm-smmu-v3/arm-smmu-v3.c b/drivers/iommu/arm/arm-smmu-v3/arm-smmu-v3.c
+index 2284a7b176c0..ae830ddfa828 100644
+--- a/drivers/iommu/arm/arm-smmu-v3/arm-smmu-v3.c
++++ b/drivers/iommu/arm/arm-smmu-v3/arm-smmu-v3.c
+@@ -1901,6 +1901,21 @@ void arm_smmu_make_bypass_ste(struct arm_smmu_device *smmu,
+ }
+ EXPORT_SYMBOL_IF_KUNIT(arm_smmu_make_bypass_ste);
+ 
++/*
++ * ARM_SMMU_OPT_PCIE_ATS_OVERRIDE: the root complex itself emits translated
++ * requests for endpoints without ATS, so EATS must accept them or they fault
++ * with F_TRANSL_FORBIDDEN. A translated request is not checked against the
++ * page tables, so never extend this to a device the PCI core does not trust.
++ */
++static bool arm_smmu_ats_override(struct arm_smmu_master *master)
++{
++	if (!(master->smmu->options & ARM_SMMU_OPT_PCIE_ATS_OVERRIDE))
++		return false;
++	if (!dev_is_pci(master->dev))
++		return false;
++	return !to_pci_dev(master->dev)->untrusted;
++}
++
+ VISIBLE_IF_KUNIT
+ void arm_smmu_make_cdtable_ste(struct arm_smmu_ste *target,
+ 			       struct arm_smmu_master *master, bool ats_enabled,
+@@ -1927,9 +1942,7 @@ void arm_smmu_make_cdtable_ste(struct arm_smmu_ste *target,
+ 			 STRTAB_STE_1_S1STALLD :
+ 			 0) |
+ 		FIELD_PREP(STRTAB_STE_1_EATS,
+-			   (ats_enabled ||
+-			    ((smmu->options & ARM_SMMU_OPT_PCIE_ATS_OVERRIDE) &&
+-			     dev_is_pci(master->dev))) ?
++			   (ats_enabled || arm_smmu_ats_override(master)) ?
+ 				STRTAB_STE_1_EATS_TRANS : 0) |
+ 		FIELD_PREP(STRTAB_STE_1_INSTCFG,
+ 			   smmu->options & ARM_SMMU_OPT_OVR_INSTCFG_DATA ?
+@@ -1986,9 +1999,7 @@ void arm_smmu_make_s2_domain_ste(struct arm_smmu_ste *target,
+ 
+ 	target->data[1] = cpu_to_le64(
+ 		FIELD_PREP(STRTAB_STE_1_EATS,
+-			   (ats_enabled ||
+-			    ((smmu->options & ARM_SMMU_OPT_PCIE_ATS_OVERRIDE) &&
+-			     dev_is_pci(master->dev))) ?
++			   (ats_enabled || arm_smmu_ats_override(master)) ?
+ 				STRTAB_STE_1_EATS_TRANS : 0) |
+ 		FIELD_PREP(STRTAB_STE_1_INSTCFG,
+ 			   smmu->options & ARM_SMMU_OPT_OVR_INSTCFG_DATA ?
+@@ -5820,6 +5831,27 @@ static const u32 cix_sky1_pcie_boot_sids[] = {
+ 	0xc000, 0xc100,		/* PCIe X8 */
+ };
+ 
++/* Same firmware identification as the Sky1 PCIe ACPI glue: the MCFG OEM IDs */
++static bool arm_smmu_acpi_is_cix_sky1(void)
++{
++#ifdef CONFIG_ACPI
++	struct acpi_table_header *header;
++	bool match;
++
++	if (acpi_disabled ||
++	    ACPI_FAILURE(acpi_get_table(ACPI_SIG_MCFG, 0, &header)))
++		return false;
++
++	match = !memcmp(header->oem_id, "CIXTEK", ACPI_OEM_ID_SIZE) &&
++		!memcmp(header->oem_table_id, "SKY1EDK2", ACPI_OEM_TABLE_ID_SIZE);
++	acpi_put_table(header);
++
++	return match;
++#else
++	return false;
++#endif
++}
++
+ static void arm_smmu_acpi_install_bypass_ste(struct arm_smmu_device *smmu)
+ {
+ 	struct platform_device *pdev = to_platform_device(smmu->dev);
+@@ -5834,6 +5866,10 @@ static void arm_smmu_acpi_install_bypass_ste(struct arm_smmu_device *smmu)
+ 	if (!res || res->start != CIX_SKY1_PCIE_SMMU_BASE)
+ 		return;
+ 
++	/* The address alone does not identify the SoC */
++	if (!arm_smmu_acpi_is_cix_sky1())
++		return;
++
+ 	for (i = 0; i < ARRAY_SIZE(cix_sky1_pcie_boot_sids); i++) {
+ 		u32 sid = cix_sky1_pcie_boot_sids[i];
+ 

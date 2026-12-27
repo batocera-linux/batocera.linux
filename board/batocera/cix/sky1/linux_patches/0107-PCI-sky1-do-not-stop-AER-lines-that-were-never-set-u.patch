@@ -1,0 +1,136 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:03 +1000
+Subject: [PATCH] PCI: sky1: do not stop AER lines that were never set up on
+ remove
+
+sky1_pcie_remove() calls sky1_pcie_aer_stop(), but the lock, the
+re-arm works and the interrupt numbers it uses were only set up in
+sky1_pcie_request_irq().  sky1_pcie_really_probe() releases the driver
+when sky1_pcie_reset() fails (a PHY that does not become ready, for
+example), which is before that point.  Remove then cancelled delayed
+works that were all zeroes (a warning from __flush_work()), took a
+spinlock that was never initialised and called disable_irq() on
+interrupts this driver did not own.
+
+Initialise the lock, the works and the interrupt numbers in the probe
+function, before the thread that can release the driver is started,
+and remember per line whether its interrupt was really requested;
+sky1_pcie_aer_stop() leaves the others alone.  That covers every way
+into remove: a failed controller reset or a failed request of the
+local interrupt (no AER line requested, nothing to stop), a failed
+request of one AER line (only the requested ones are stopped), a
+failed host setup and a normal remove (all three, as before).
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/pci/controller/cadence/pci-sky1.c | 39 +++++++++++++++++------
+ drivers/pci/controller/cadence/pci-sky1.h |  1 +
+ 2 files changed, 30 insertions(+), 10 deletions(-)
+
+diff --git a/drivers/pci/controller/cadence/pci-sky1.c b/drivers/pci/controller/cadence/pci-sky1.c
+index 24c5b5bb99ea..96c89226e1fb 100644
+--- a/drivers/pci/controller/cadence/pci-sky1.c
++++ b/drivers/pci/controller/cadence/pci-sky1.c
+@@ -867,18 +867,23 @@ static void sky1_pcie_aer_rearm_fn(struct work_struct *work)
+  * running handler, so no handler can queue rearm_work after the cancel. A line
+  * the guard had switched off "for a while" is disabled twice at this point;
+  * drop the guard's count so a later enable_irq() really enables it.
++ * A line that was never requested (remove after a probe that failed early)
++ * has no handler and no re-enable to stop.
+  */
+ static void sky1_pcie_aer_stop(struct sky1_pcie *pcie)
+ {
+ 	int i;
+ 
+ 	for (i = 0; i < ARRAY_SIZE(pcie->aer_guard); i++)
+-		disable_irq(pcie->aer_guard[i].irq);
++		if (pcie->aer_guard[i].requested)
++			disable_irq(pcie->aer_guard[i].irq);
+ 	for (i = 0; i < ARRAY_SIZE(pcie->aer_guard); i++) {
+ 		struct sky1_aer_guard *g = &pcie->aer_guard[i];
+ 		unsigned long flags;
+ 		bool pending;
+ 
++		if (!g->requested)
++			continue;
+ 		cancel_delayed_work_sync(&g->rearm_work);
+ 		spin_lock_irqsave(&pcie->aer_lock, flags);
+ 		pending = g->rearm_pending;
+@@ -1009,10 +1014,28 @@ static irqreturn_t sky1_pcie_aer_irq_handler(int irq, void *arg)
+ 	return ret;
+ }
+ 
++/*
++ * Set up the guard before anything can fail in a way that ends in
++ * sky1_pcie_remove(): sky1_pcie_really_probe() releases the driver when the
++ * controller reset fails, before the interrupts are requested.
++ */
++static void sky1_pcie_aer_guard_init(struct sky1_pcie *pcie)
++{
++	int i;
++
++	spin_lock_init(&pcie->aer_lock);
++	pcie->aer_guard[0].irq = pcie->aer_c_irq;
++	pcie->aer_guard[1].irq = pcie->aer_f_irq;
++	pcie->aer_guard[2].irq = pcie->aer_nf_irq;
++	for (i = 0; i < ARRAY_SIZE(pcie->aer_guard); i++) {
++		pcie->aer_guard[i].pcie = pcie;
++		INIT_DELAYED_WORK(&pcie->aer_guard[i].rearm_work, sky1_pcie_aer_rearm_fn);
++	}
++}
++
+ static int sky1_pcie_request_irq(struct sky1_pcie *pcie)
+ {
+ 	int ret = -1;
+-	int i;
+ 
+ 	INIT_WORK(&pcie->pme_work, sky1_pcie_pme_work_fn);
+ 	mutex_init(&pcie->pme_mutex);
+@@ -1025,23 +1048,18 @@ static int sky1_pcie_request_irq(struct sky1_pcie *pcie)
+ 		return ret;
+ 	}
+ 
+-	spin_lock_init(&pcie->aer_lock);
+-	pcie->aer_guard[0].irq = pcie->aer_c_irq;
+-	pcie->aer_guard[1].irq = pcie->aer_f_irq;
+-	pcie->aer_guard[2].irq = pcie->aer_nf_irq;
+-	for (i = 0; i < ARRAY_SIZE(pcie->aer_guard); i++) {
+-		pcie->aer_guard[i].pcie = pcie;
+-		INIT_DELAYED_WORK(&pcie->aer_guard[i].rearm_work, sky1_pcie_aer_rearm_fn);
+-	}
+ 	ret = devm_request_threaded_irq(pcie->dev, pcie->aer_c_irq, NULL,
+ 					sky1_pcie_aer_irq_handler, IRQF_ONESHOT,
+ 					"pcie-aer-c", pcie);
++	pcie->aer_guard[0].requested = !ret;
+ 	ret = devm_request_threaded_irq(pcie->dev, pcie->aer_f_irq, NULL,
+ 					sky1_pcie_aer_irq_handler, IRQF_ONESHOT,
+ 					"pcie-aer-f", pcie);
++	pcie->aer_guard[1].requested = !ret;
+ 	ret = devm_request_threaded_irq(pcie->dev, pcie->aer_nf_irq, NULL,
+ 					sky1_pcie_aer_irq_handler, IRQF_ONESHOT,
+ 					"pcie-aer-nf", pcie);
++	pcie->aer_guard[2].requested = !ret;
+ 	if (ret) {
+ 		dev_err(pcie->dev,
+ 			"failed to request PCIe AER IRQ\n");
+@@ -3376,6 +3394,7 @@ static int __sky1_pcie_probe(struct platform_device *pdev)
+ 		return ret;
+ 	}
+ 	sky1_pcie_trace(pcie, "after parse_property");
++	sky1_pcie_aer_guard_init(pcie);
+ 
+ 	sky1_pcie_debugfs_init(pcie);
+ 
+diff --git a/drivers/pci/controller/cadence/pci-sky1.h b/drivers/pci/controller/cadence/pci-sky1.h
+index 5f3b8bfd4d4b..addb4eef9ab3 100644
+--- a/drivers/pci/controller/cadence/pci-sky1.h
++++ b/drivers/pci/controller/cadence/pci-sky1.h
+@@ -161,6 +161,7 @@ struct sky1_pcie {
+ 		unsigned int rearms;	/* times the line was switched back on */
+ 		bool off;		/* switched off by the guard */
+ 		bool rearm_pending;	/* rearm_work will switch it back on */
++		bool requested;		/* the interrupt was requested */
+ 		struct delayed_work rearm_work;
+ 	} aer_guard[3];
+ 

@@ -1,0 +1,198 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 12:28:51 +0000
+Subject: [PATCH] drm/cix: linlon-dp: resume the DPU before the fence
+ signalling section
+
+linlondp_kms_commit_tail() marks the commit as a dma-fence signalling
+section, and the CRTC enable inside it runtime-resumes the DPU. Under
+ACPI that resume turns the DPU's power resources on under the power
+resource mutex, and acpi_evaluate_object() allocates memory there, so
+the mutex depends on fs_reclaim, which may wait for fences. Lockdep
+reports the cycle on my Orange Pi 6 at the first modeset, when fbcon
+takes the console over at boot:
+
+  WARNING: possible circular locking dependency detected
+  ... is trying to acquire lock: (&resource->resource_lock) at:
+      acpi_power_on_list
+  but task is already holding lock: (dma_fence_map) at:
+      linlondp_kms_commit_tail
+
+and turns itself off for the rest of the boot.
+
+Take a runtime PM reference on the DPU of each CRTC the commit turns
+on before the signalling section starts, and drop it after the section
+ends. The enable path's own pm_runtime_get_sync() then only counts.
+The first enable after the firmware's (GOP) display may stop the GOP
+scan-out and reset the display IP, which must happen before the resume
+programs the IP, so that take-over moves to a helper that the commit
+tail calls first; the enable path still calls it, and it does nothing
+once done. A self-refresh exit and a DPU whose runtime PM is not
+enabled yet are left to the enable path as before.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/gpu/drm/cix/linlon-dp/linlondp_crtc.c | 44 +++++++++++-----
+ drivers/gpu/drm/cix/linlon-dp/linlondp_kms.c  | 52 +++++++++++++++++++
+ drivers/gpu/drm/cix/linlon-dp/linlondp_kms.h  |  1 +
+ 3 files changed, 83 insertions(+), 14 deletions(-)
+
+diff --git a/drivers/gpu/drm/cix/linlon-dp/linlondp_crtc.c b/drivers/gpu/drm/cix/linlon-dp/linlondp_crtc.c
+index ae7ff126b4d7..563f471fbc9d 100644
+--- a/drivers/gpu/drm/cix/linlon-dp/linlondp_crtc.c
++++ b/drivers/gpu/drm/cix/linlon-dp/linlondp_crtc.c
+@@ -360,25 +360,20 @@ static void linlondp_crtc_do_flush(struct drm_crtc *crtc,
+ 	mdev->funcs->flush(mdev, master->id, kcrtc_st->active_pipes);
+ }
+ 
+-static void linlondp_crtc_atomic_enable(struct drm_crtc *crtc,
+-					struct drm_atomic_commit *state)
++/*
++ * Take the display over from the firmware's (GOP) set-up on the first enable:
++ * if the mode differs, stop the GOP scan-out and reset the display IP. This
++ * must come before the DPU is runtime-resumed (its resume programs the IP).
++ * The commit tail calls it before the fence signalling section; the enable
++ * path calls it again, which does nothing once done.
++ */
++void linlondp_crtc_take_over_gop(struct drm_crtc *crtc, struct drm_crtc_state *crtc_state)
+ {
+-	int err;
+-	struct drm_crtc_state *old = drm_atomic_get_old_crtc_state(state, crtc);
+ 	struct linlondp_crtc *kcrtc = to_kcrtc(crtc);
+ 	struct linlondp_dev *mdev = kcrtc->master->mdev;
+ 	struct linlondp_pipeline *master = kcrtc->master;
+-	struct drm_crtc_state *crtc_state = crtc->state;
+ 	struct drm_display_mode *mode = &crtc_state->adjusted_mode;
+-
+-	if (old && old->self_refresh_active) {
+-		drm_dbg_atomic(mdev->drm, "%s self_refresh_active, do nothing.\n", __func__);
+-		drm_crtc_vblank_on(crtc);
+-		linlondp_crtc_do_flush(crtc, old);
+-		return;
+-	}
+-
+-	dev_info(mdev->dev, "%s enter\n", __func__);
++	int __maybe_unused err;
+ 
+ 	if (mdev->enabled_by_gop) {
+ 		mdev->enabled_by_gop = 0;
+@@ -403,6 +398,27 @@ static void linlondp_crtc_atomic_enable(struct drm_crtc *crtc,
+ 			mdelay(1);
+ 		}
+ 	}
++}
++
++static void linlondp_crtc_atomic_enable(struct drm_crtc *crtc,
++					struct drm_atomic_commit *state)
++{
++	int err;
++	struct drm_crtc_state *old = drm_atomic_get_old_crtc_state(state, crtc);
++	struct linlondp_crtc *kcrtc = to_kcrtc(crtc);
++	struct linlondp_dev *mdev = kcrtc->master->mdev;
++	struct drm_crtc_state *crtc_state = crtc->state;
++
++	if (old && old->self_refresh_active) {
++		drm_dbg_atomic(mdev->drm, "%s self_refresh_active, do nothing.\n", __func__);
++		drm_crtc_vblank_on(crtc);
++		linlondp_crtc_do_flush(crtc, old);
++		return;
++	}
++
++	dev_info(mdev->dev, "%s enter\n", __func__);
++
++	linlondp_crtc_take_over_gop(crtc, crtc_state);
+ 
+ 	err = clk_prepare_enable(mdev->aclk);
+ 	if (err)
+diff --git a/drivers/gpu/drm/cix/linlon-dp/linlondp_kms.c b/drivers/gpu/drm/cix/linlon-dp/linlondp_kms.c
+index 3ad9058bff15..98ec9a05c578 100644
+--- a/drivers/gpu/drm/cix/linlon-dp/linlondp_kms.c
++++ b/drivers/gpu/drm/cix/linlon-dp/linlondp_kms.c
+@@ -7,6 +7,7 @@
+ #include <linux/component.h>
+ #include <linux/interrupt.h>
+ #include <linux/iommu.h>
++#include <linux/pm_runtime.h>
+ 
+ #include <drm/drm_atomic.h>
+ #include <drm/drm_atomic_helper.h>
+@@ -317,9 +318,58 @@ static void linlondp_kms_atomic_commit_hw_done(struct drm_atomic_commit *state)
+ 	drm_atomic_helper_commit_hw_done(state);
+ }
+ 
++/*
++ * Runtime-resume the DPUs of the CRTCs this commit turns on before the fence
++ * signalling section starts. Under ACPI the resume powers the DPU's power
++ * resources under their mutex, and that path allocates memory, so it depends
++ * on fs_reclaim, which may wait for fences: a resume inside the section is a
++ * lock cycle with the fences it must signal (lockdep reports it on the first
++ * fbcon modeset). The firmware (GOP) take-over has to come before the resume,
++ * so it moves here too. The enable path then only takes another reference.
++ * Returns the CRTCs that got a reference, for linlondp_kms_put_enabling().
++ */
++static u32 linlondp_kms_get_enabling(struct drm_atomic_commit *state)
++{
++	struct drm_crtc_state *old_st, *new_st;
++	struct drm_crtc *crtc;
++	u32 mask = 0;
++	int i;
++
++	for_each_oldnew_crtc_in_state(state, crtc, old_st, new_st, i) {
++		struct device *dev = to_kcrtc(crtc)->master->mdev->dev;
++
++		if (!new_st->active || !drm_atomic_crtc_needs_modeset(new_st))
++			continue;
++		/* the enable path does nothing on a self-refresh exit */
++		if (old_st->self_refresh_active)
++			continue;
++		/* the enable path waits for runtime PM to be enabled */
++		if (!pm_runtime_enabled(dev))
++			continue;
++		linlondp_crtc_take_over_gop(crtc, new_st);
++		if (pm_runtime_resume_and_get(dev))
++			continue;
++		mask |= drm_crtc_mask(crtc);
++	}
++
++	return mask;
++}
++
++static void linlondp_kms_put_enabling(struct drm_atomic_commit *state, u32 mask)
++{
++	struct drm_crtc_state *new_st;
++	struct drm_crtc *crtc;
++	int i;
++
++	for_each_new_crtc_in_state(state, crtc, new_st, i)
++		if (mask & drm_crtc_mask(crtc))
++			pm_runtime_put(to_kcrtc(crtc)->master->mdev->dev);
++}
++
+ static void linlondp_kms_commit_tail(struct drm_atomic_commit *old_state)
+ {
+ 	struct drm_device *dev = old_state->dev;
++	u32 resumed = linlondp_kms_get_enabling(old_state);
+ 	bool fence_cookie = dma_fence_begin_signalling();
+ 
+ 	drm_atomic_helper_commit_modeset_disables(dev, old_state);
+@@ -335,6 +385,8 @@ static void linlondp_kms_commit_tail(struct drm_atomic_commit *old_state)
+ 
+ 	dma_fence_end_signalling(fence_cookie);
+ 
++	linlondp_kms_put_enabling(old_state, resumed);
++
+ 	drm_atomic_helper_cleanup_planes(dev, old_state);
+ }
+ 
+diff --git a/drivers/gpu/drm/cix/linlon-dp/linlondp_kms.h b/drivers/gpu/drm/cix/linlon-dp/linlondp_kms.h
+index dbe22989a2f9..db8365077acd 100644
+--- a/drivers/gpu/drm/cix/linlon-dp/linlondp_kms.h
++++ b/drivers/gpu/drm/cix/linlon-dp/linlondp_kms.h
+@@ -329,6 +329,7 @@ static inline bool has_flip_h(u32 rot)
+ void linlondp_crtc_get_color_config(struct drm_crtc_state *crtc_st,
+ 				    u32 *color_depths, u32 *color_formats);
+ unsigned long linlondp_crtc_get_aclk(struct linlondp_crtc_state *kcrtc_st);
++void linlondp_crtc_take_over_gop(struct drm_crtc *crtc, struct drm_crtc_state *crtc_state);
+ 
+ int linlondp_kms_setup_crtcs(struct linlondp_kms_dev *kms,
+ 			     struct linlondp_dev **mdevs, unsigned int n_mdevs);

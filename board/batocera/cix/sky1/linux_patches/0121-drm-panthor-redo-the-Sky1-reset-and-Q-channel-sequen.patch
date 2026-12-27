@@ -1,0 +1,217 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:09 +1000
+Subject: [PATCH] drm/panthor: redo the Sky1 reset and Q-channel sequence on
+ system resume
+
+The Sky1 GPU needs its IP reset pulsed and the Q-channel clock gate
+enabled after the power domain comes up. That sequence only ran in
+panthor_device_init(), so after a system suspend the GPU came back with
+the reset and Q-channel state lost and the runtime resume that follows
+talked to a GPU that had not been brought out of reset.
+
+Move the sequence into panthor_device_sky1_hw_power_on() and call it from
+a noirq system-resume callback as well, before pm_runtime_force_resume()
+re-enables the clocks, the way the 6.18 series already does.
+
+Only Sky1 moves to the noirq phase. Every other platform keeps exactly
+what DEFINE_RUNTIME_DEV_PM_OPS() gave it: pm_runtime_force_suspend() and
+pm_runtime_force_resume() in the normal suspend/resume phase; the new
+callbacks return early for the platform they are not meant for.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/gpu/drm/panthor/panthor_device.c | 126 ++++++++++++++++++-----
+ drivers/gpu/drm/panthor/panthor_device.h |   4 +
+ drivers/gpu/drm/panthor/panthor_drv.c    |  15 ++-
+ 3 files changed, 113 insertions(+), 32 deletions(-)
+
+diff --git a/drivers/gpu/drm/panthor/panthor_device.c b/drivers/gpu/drm/panthor/panthor_device.c
+index 65945bbcab3f..ae56f9855625 100644
+--- a/drivers/gpu/drm/panthor/panthor_device.c
++++ b/drivers/gpu/drm/panthor/panthor_device.c
+@@ -400,6 +400,47 @@ static void panthor_device_free_page(struct drm_device *ddev, void *data)
+ 	__free_page(data);
+ }
+ 
++/*
++ * Sky1 steps 3-5 of the power-on sequence, needed whenever the power domain
++ * has come back: at probe and on system resume. The MMIO mappings are set up
++ * once at probe and are only used here.
++ */
++static int panthor_device_sky1_hw_power_on(struct panthor_device *ptdev)
++{
++	int ret;
++
++	if (!panthor_is_sky1(ptdev))
++		return 0;
++
++	if (ptdev->gpu_reset) {
++		ret = reset_control_assert(ptdev->gpu_reset);
++		if (ret) {
++			dev_err(ptdev->base.dev, "GPU reset assert failed: %d\n", ret);
++			return ret;
++		}
++
++		usleep_range(10, 20);
++
++		ret = reset_control_deassert(ptdev->gpu_reset);
++		if (ret) {
++			dev_err(ptdev->base.dev, "GPU reset deassert failed: %d\n", ret);
++			return ret;
++		}
++	}
++
++	if (!IS_ERR_OR_NULL(ptdev->sky1_rcsu_reg)) {
++		u32 pgctrl;
++
++		pgctrl = readl(ptdev->sky1_rcsu_reg + 0x218);
++		pgctrl |= BIT(0);  /* QCHANNEL_CLOCK_GATE_ENABLE */
++		writel(pgctrl, ptdev->sky1_rcsu_reg + 0x218);
++
++		dev_dbg(ptdev->base.dev, "qchannel clock gating enabled\n");
++	}
++
++	return 0;
++}
++
+ int panthor_device_init(struct panthor_device *ptdev)
+ {
+ 	u32 *dummy_page_virt;
+@@ -525,34 +566,9 @@ int panthor_device_init(struct panthor_device *ptdev)
+ 	 * 4. IP Reset de-assert
+ 	 * 5. Qchannel clock gating enable
+ 	 */
+-	if (panthor_is_sky1(ptdev)) {
+-		if (ptdev->gpu_reset) {
+-			ret = reset_control_assert(ptdev->gpu_reset);
+-			if (ret) {
+-				dev_err(ptdev->base.dev, "GPU reset assert failed: %d\n", ret);
+-				goto err_rpm_put;
+-			}
+-
+-			usleep_range(10, 20);
+-
+-			ret = reset_control_deassert(ptdev->gpu_reset);
+-			if (ret) {
+-				dev_err(ptdev->base.dev, "GPU reset deassert failed: %d\n", ret);
+-				goto err_rpm_put;
+-			}
+-
+-		}
+-
+-		if (ptdev->sky1_rcsu_reg) {
+-			u32 pgctrl;
+-
+-			pgctrl = readl(ptdev->sky1_rcsu_reg + 0x218);
+-			pgctrl |= BIT(0);  /* QCHANNEL_CLOCK_GATE_ENABLE */
+-			writel(pgctrl, ptdev->sky1_rcsu_reg + 0x218);
+-
+-			dev_dbg(ptdev->base.dev, "qchannel clock gating enabled\n");
+-		}
+-	}
++	ret = panthor_device_sky1_hw_power_on(ptdev);
++	if (ret)
++		goto err_rpm_put;
+ 
+ 	ret = panthor_hw_init(ptdev);
+ 	if (ret)
+@@ -913,3 +929,57 @@ int panthor_device_suspend(struct device *dev)
+ 	atomic_set(&ptdev->pm.state, PANTHOR_DEVICE_PM_STATE_SUSPENDED);
+ 	return 0;
+ }
++
++/*
++ * System sleep. Sky1 loses the GPU reset and Q-channel state with the power
++ * domain, so it redoes that part of the power-on sequence in the noirq
++ * phase, before the runtime resume re-enables the clocks. Every other
++ * platform keeps the plain pm_runtime_force_{suspend,resume}() in the
++ * normal phase.
++ */
++int panthor_device_pm_suspend(struct device *dev)
++{
++	struct panthor_device *ptdev = dev_get_drvdata(dev);
++
++	if (ptdev->is_sky1)
++		return 0;
++
++	return pm_runtime_force_suspend(dev);
++}
++
++int panthor_device_pm_resume(struct device *dev)
++{
++	struct panthor_device *ptdev = dev_get_drvdata(dev);
++
++	if (ptdev->is_sky1)
++		return 0;
++
++	return pm_runtime_force_resume(dev);
++}
++
++int panthor_device_suspend_noirq(struct device *dev)
++{
++	struct panthor_device *ptdev = dev_get_drvdata(dev);
++
++	if (!ptdev->is_sky1)
++		return 0;
++
++	return pm_runtime_force_suspend(dev);
++}
++
++int panthor_device_resume_noirq(struct device *dev)
++{
++	struct panthor_device *ptdev = dev_get_drvdata(dev);
++	int ret;
++
++	if (!ptdev->is_sky1)
++		return 0;
++
++	if (panthor_device_is_initialized(ptdev)) {
++		ret = panthor_device_sky1_hw_power_on(ptdev);
++		if (ret)
++			return ret;
++	}
++
++	return pm_runtime_force_resume(dev);
++}
+diff --git a/drivers/gpu/drm/panthor/panthor_device.h b/drivers/gpu/drm/panthor/panthor_device.h
+index ac038ad20667..c48d0f138dfd 100644
+--- a/drivers/gpu/drm/panthor/panthor_device.h
++++ b/drivers/gpu/drm/panthor/panthor_device.h
+@@ -433,6 +433,10 @@ int panthor_device_mmap_io(struct panthor_device *ptdev,
+ 
+ int panthor_device_resume(struct device *dev);
+ int panthor_device_suspend(struct device *dev);
++int panthor_device_pm_suspend(struct device *dev);
++int panthor_device_pm_resume(struct device *dev);
++int panthor_device_suspend_noirq(struct device *dev);
++int panthor_device_resume_noirq(struct device *dev);
+ 
+ static inline int panthor_device_resume_and_get(struct panthor_device *ptdev)
+ {
+diff --git a/drivers/gpu/drm/panthor/panthor_drv.c b/drivers/gpu/drm/panthor/panthor_drv.c
+index ea0cc442280d..b6369e1dd565 100644
+--- a/drivers/gpu/drm/panthor/panthor_drv.c
++++ b/drivers/gpu/drm/panthor/panthor_drv.c
+@@ -1896,10 +1896,17 @@ static const struct acpi_device_id panthor_acpi_match[] = {
+ MODULE_DEVICE_TABLE(acpi, panthor_acpi_match);
+ #endif
+ 
+-static DEFINE_RUNTIME_DEV_PM_OPS(panthor_pm_ops,
+-				 panthor_device_suspend,
+-				 panthor_device_resume,
+-				 NULL);
++/*
++ * System sleep forces a runtime suspend/resume, as DEFINE_RUNTIME_DEV_PM_OPS()
++ * would. Sky1 does it in the noirq phase, where it also redoes its reset and
++ * Q-channel sequence (see panthor_device_resume_noirq()).
++ */
++static const struct dev_pm_ops panthor_pm_ops = {
++	SYSTEM_SLEEP_PM_OPS(panthor_device_pm_suspend, panthor_device_pm_resume)
++	NOIRQ_SYSTEM_SLEEP_PM_OPS(panthor_device_suspend_noirq,
++				  panthor_device_resume_noirq)
++	RUNTIME_PM_OPS(panthor_device_suspend, panthor_device_resume, NULL)
++};
+ 
+ static struct platform_driver panthor_driver = {
+ 	.probe = panthor_probe,
