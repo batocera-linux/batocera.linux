@@ -23,6 +23,69 @@ custom_features:
     description: Memory kept for rewinding when Rewind is on. More goes further back. Auto is 128 MB, about 35 seconds.
     preset: sliderauto
     preset_parameters: 32 1024 32 MB
+  keisho_difficulty:
+    group: GAMEPLAY
+    prompt: DIFFICULTY
+    description: Choose the difficulty of the game when supported.
+    choices:
+      Easiest: easiest
+      Easy (Default): easy
+      Normal: normal
+      Hard: hard
+      Hardest: hardest
+  keisho_country:
+    group: GAMEPLAY
+    prompt: COUNTRY
+    description: Choose the region of the game when supported.
+    choices:
+      Japan: japan
+      USA: usa
+      Export (Default): export
+  keisho_rounds:
+    group: GAMEPLAY
+    prompt: ROUNDS TO WIN
+    description: The rounds needed to win a match.
+    choices:
+      '2': 2
+      '3': 3
+      '4': 4
+      '5': 5
+  keisho_vsrounds:
+    group: GAMEPLAY
+    prompt: VS ROUNDS TO WIN
+    description: The rounds needed to win a match against a second player.
+    choices:
+      '2': 2
+      '3': 3
+      '4': 4
+      '5': 5
+  keisho_race_length:
+    group: GAMEPLAY
+    prompt: RACE LENGTH
+    description: The length of a race.
+    choices:
+      Normal: normal
+      Short: short
+      Long: long
+      Longest: longest
+      Grand Prix: grand prix
+      Endurance: endurance
+  keisho_play_mode:
+    group: GAMEPLAY
+    prompt: SPECIAL PLAY MODE
+    description: Grand Prix in Virtua Racing and Virtua Formula, Version 2.1 in Virtua Fighter 2, Christmas in Magical Truck Adventure and Big Heads in Air Walkers.
+    choices:
+      Off (Default): 0
+      'On': 1
+  keisho_blood:
+    group: GAMEPLAY
+    prompt: BLOOD COLOUR
+    description: The colour of the blood in The House of the Dead.
+    choices:
+      Red: red
+      Green: green
+      Blue: blue
+      Purple: purple
   keisho_graphics_backend:
     group: GRAPHICS
     prompt: GRAPHICS API

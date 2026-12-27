@@ -36,7 +36,7 @@ from batocera_launch import Command, Emulator, HotkeysContext, guns_need_crosses
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from batocera_launch import Controller
+    from batocera_launch import Controller, SystemConfig
 
 _logger: Final = logging.getLogger(__name__)
 
@@ -118,6 +118,24 @@ _DEFAULT_KEYS = {
     'key_fast_forward': 'Tab',
     'key_rewind': 'Backspace',
 }
+
+# keisho's test-menu settings by ES option
+_GAME_SETTINGS: Final = {
+    'rounds': 'keisho_rounds',
+    'vsrounds': 'keisho_vsrounds',
+    'laps': 'keisho_race_length',
+    'mode': 'keisho_play_mode',
+    'blood': 'keisho_blood',
+}
+
+
+def _setting_args(config: SystemConfig, /) -> list[str]:
+    return [
+        arg
+        for setting, option in _GAME_SETTINGS.items()
+        if option in config
+        for arg in ('--setting', f'{setting}={config.get_str(option)}')
+    ]
 
 
 def _ini_bool(value: bool) -> str:
@@ -474,6 +492,8 @@ class Keisho(Emulator):
             'brightness': str(round(self.config.get_float('keisho_brightness', 50))),
             'music_volume': str(round(self.config.get_float('keisho_music_volume', 100))),
             'surround': _ini_bool(self.config.get_bool('keisho_surround', False)),
+            'default_difficulty': self.config.get_str('keisho_difficulty', 'easy'),
+            'default_country': self.config.get_str('keisho_country', 'export'),
             'outputs_network': _ini_bool(self.config.get_bool('keisho_outputs_network', False)),
             'outputs_network_port': self.config.get_str('keisho_outputs_network_port', '8000'),
             'crt_enabled': _ini_bool(self.config.get_bool('keisho_crt_enabled', False)),
@@ -494,6 +514,7 @@ class Keisho(Emulator):
                 '--config',
                 self.config_dir,
                 *state_manager(self.config).boot_args,
+                *_setting_args(self.config),
                 self.rom,
             ],
             env={

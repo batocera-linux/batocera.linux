@@ -47,6 +47,7 @@
 - Ikemen GO options for VSync, stretch to screen, scaling filter and match aspect ratio
 - Install Batocera to the internal Android storage from the install menu
 - Internet radio, Plex, Jellyfin and Audius as EmulationStation music sources, with the option to keep the music playing in games at its own volume
+- Keisho game setting options: difficulty, country, rounds to win, race length, special play mode and blood colour
 - Keisho Model 3 emulation, with surround sound and cabinet outputs options
 - KICKPI K3B Wi-Fi and Bluetooth
 - Libretro core options: MelonDS-DS rumble, PS2 multitap, EyeToy, system memory and analog button combo, Hatari floppy sound, drive LEDs and virtual keyboard, Cap32 tape loading speed and 464 DDI / 664 models, PUAE A500 ECS and A600 models, Gearsystem Game Gear link cable, Opera CEL engine speed, PCSX ReARMed width or height only enhanced resolution
@@ -220,7 +221,7 @@
 - Ikemen GO to v1.0.0
 - IOQuake3 to Nov 4, 2026 build
 - Jazz2 to 3.9.0
-- Keisho (formerly SM2-Emu) to v0.9.64
+- Keisho (formerly SM2-Emu) to v0.9.65
 - Libretro-Arduous to Sep 20, 2026 build
 - Libretro-Atari800 to Nov 28, 2026 build
 - Libretro-Beetle-PCE to Nov 22, 2026 build
