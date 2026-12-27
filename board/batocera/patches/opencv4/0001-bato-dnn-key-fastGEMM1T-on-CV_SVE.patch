@@ -1,0 +1,30 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Subject: dnn: key the SVE fastGEMM1T on CV_SVE
+
+CV_CPU_COMPILE_SVE comes from the baseline, so with SVE in the baseline the
+NEON dispatch files (built with -march=armv8.2-a+...) also took the SVE path
+and failed with "svptrue_b32 requires ISA extension sve".
+Use CV_SVE, which follows the flags the file is compiled with.
+
+Upstream: not yet submitted
+---
+--- a/modules/dnn/src/layers/layers_common.simd.hpp
++++ b/modules/dnn/src/layers/layers_common.simd.hpp
+@@ -53,7 +53,7 @@
+                size_t bstep, float* cptr, size_t cstep,
+                int ma, int na, int nb );
+ 
+-#if !defined(CV_CPU_OPTIMIZATION_DECLARATIONS_ONLY) && defined(CV_CPU_COMPILE_SVE)
++#if !defined(CV_CPU_OPTIMIZATION_DECLARATIONS_ONLY) && CV_SVE
+ #include <arm_sve.h>
+ // dst = vec * weights^t + bias
+ 
+@@ -165,7 +165,7 @@
+     }
+ }
+ #endif
+-#if !defined(CV_CPU_OPTIMIZATION_DECLARATIONS_ONLY) && CV_NEON && !defined(CV_CPU_COMPILE_SVE)
++#if !defined(CV_CPU_OPTIMIZATION_DECLARATIONS_ONLY) && CV_NEON && !CV_SVE
+ 
+ static const uint32_t tailMaskArray[7] = {
+     0u, 0u, 0u, 0u,
