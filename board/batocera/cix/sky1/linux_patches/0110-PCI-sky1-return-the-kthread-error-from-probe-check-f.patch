@@ -1,0 +1,59 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:05 +1000
+Subject: [PATCH] PCI: sky1: return the kthread error from probe, check for a
+ missing bus
+
+Two old bugs in the driver:
+
+- When kthread_run() failed in __sky1_pcie_probe(), the error path
+  undid the clocks, the ECAM mapping and the power, but returned the 0
+  left in ret by the last successful call.  The driver core then
+  treated the device as bound, with nothing set up behind it.  Return
+  the error of kthread_run().
+
+- sky1_pcie_get_ep_pci_dev() walked the device list of the bus below
+  the root port without checking that there is one.  With no device
+  behind the port (link down) the list of child buses is empty and the
+  function dereferenced a NULL pointer; the same happens with the root
+  bus itself when an AER interrupt arrives after the interrupts are
+  requested but before the host bridge is registered.  Both callers
+  already handle a NULL return, so return NULL in these cases.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/pci/controller/cadence/pci-sky1.c | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/pci/controller/cadence/pci-sky1.c b/drivers/pci/controller/cadence/pci-sky1.c
+index 3c24095bf983..4af52f049f57 100644
+--- a/drivers/pci/controller/cadence/pci-sky1.c
++++ b/drivers/pci/controller/cadence/pci-sky1.c
+@@ -395,7 +395,8 @@ static struct pci_dev *sky1_pcie_get_ep_pci_dev(struct sky1_pcie *pcie)
+ 	u16 vid = 0, pid = 0;
+ 
+ 	bridge = pci_host_bridge_from_priv(pcie->cdns_pcie_rc);
+-	if (!bridge)
++	/* no root bus before the host bridge is registered */
++	if (!bridge || !bridge->bus)
+ 		return NULL;
+ 
+ 	list_for_each_entry(child, &bridge->bus->children, node) {
+@@ -404,6 +405,9 @@ static struct pci_dev *sky1_pcie_get_ep_pci_dev(struct sky1_pcie *pcie)
+ 			break;
+ 		}
+ 	}
++	/* nothing behind the root port */
++	if (!root_bus)
++		return NULL;
+ 
+ 	list_for_each_entry(pdev, &root_bus->devices, bus_list) {
+ 		if (PCI_SLOT(pdev->devfn) == 0) {
+@@ -3514,6 +3518,7 @@ static int __sky1_pcie_probe(struct platform_device *pdev)
+ 	tsk = kthread_run(sky1_pcie_really_probe, pcie, "sky1-pcie");
+ 	if (IS_ERR(tsk)) {
+ 		dev_err(dev, "start sky1-pcie thread failed\n");
++		ret = PTR_ERR(tsk);
+ 		goto err_th;
+ 	}
+ 

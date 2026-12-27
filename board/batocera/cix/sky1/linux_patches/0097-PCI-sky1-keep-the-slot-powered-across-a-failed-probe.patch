@@ -1,0 +1,257 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:22:57 +1000
+Subject: [PATCH] PCI: sky1: keep the slot powered across a failed probe, trace
+ the link through probe
+
+Under ACPI the board shows one extra power cycle of the M.2 NVMe at every
+sky1 boot: the drive's SMART "Power Cycles" goes up by 2 and "Unsafe
+Shutdowns" by 1, even after a clean nvme shutdown at reboot (Armbian,
+which does not bind this driver, adds 1 and 0). When the NVMe hand-off
+runs, the RCSU status of the NVMe port already shows the LTSSM in
+DETECT_QUIET, and that port probes about 135 ms after the others.
+
+The platform core attaches the ACPI PM domain before ->probe() and, on
+every failed or deferred probe, detaches it with power off, which puts
+the root complex node into D3 (_PS3 and its power resources) while the
+firmware's drive is still running behind it. The next attempt powers it
+back on. Under ACPI, clear dev->power.detach_power_off before probing so
+that a deferred probe keeps the firmware's power state.
+"sky1_pcie_keep_power=0" restores the old behaviour, for A/B tests.
+
+For the board test, log at warning level ("link trace <step>: ...") the
+PERST# GPIO value and the RCSU application strap/status words (LTSSM
+decoded) at probe entry, after parse_mem, after the PHY lookup (or its
+failure), after parse_property, after the bridge allocation, endpoint
+power, endpoint on, refclk_b, pm_runtime_get_sync and the clocks, at
+sky1_pcie_really_probe() entry and on a failed probe's exit, plus the
+companion's ACPI power state at entry. Only the RCSU block and the GPIO
+are read, never the controller (an SError while it is in reset). ACPI
+boots only; "sky1_pcie_link_trace=0" turns the trace off.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/pci/controller/cadence/pci-sky1.c | 135 +++++++++++++++++++++-
+ 1 file changed, 134 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/pci/controller/cadence/pci-sky1.c b/drivers/pci/controller/cadence/pci-sky1.c
+index 5c682a62a397..cf066ba59262 100644
+--- a/drivers/pci/controller/cadence/pci-sky1.c
++++ b/drivers/pci/controller/cadence/pci-sky1.c
+@@ -1419,6 +1419,74 @@ static const struct sky1_pcie_ctrl_desc *
+ 	return desc;
+ }
+ 
++/*
++ * Board-test trace for the NVMe warm-reboot work: find the probe step at
++ * which a link the firmware left up goes down.  Reads only the RCSU
++ * (application strap/status) block and the PERST# GPIO, never the
++ * controller, its ECAM window or anything behind it, so it is safe on a
++ * controller that is still in reset.  The x4/x8 layout is assumed until the
++ * controller id is known; the x2/x1 status words are logged as well.  ACPI
++ * boot only; "sky1_pcie_link_trace=0" turns it off.
++ */
++static bool sky1_pcie_link_trace_on = true;
++
++static int __init sky1_pcie_link_trace_setup(char *str)
++{
++	return kstrtobool(str, &sky1_pcie_link_trace_on) == 0;
++}
++__setup("sky1_pcie_link_trace=", sky1_pcie_link_trace_setup);
++
++static void sky1_pcie_trace_rcsu(struct device *dev, void __iomem *rcsu,
++				 struct gpio_desc *reset, const char *step)
++{
++	void __iomem *st, *sp;
++	u32 s0;
++
++	if (!sky1_pcie_link_trace_on || !ACPI_COMPANION(dev))
++		return;
++	if (!rcsu) {
++		dev_warn(dev, "link trace %s: RCSU not mapped\n", step);
++		return;
++	}
++	st = rcsu + APP_OFFSET_STATUS_REG;
++	sp = rcsu + APP_OFFSET_STRAP_REG;
++	s0 = readl(st + STATUS_REG(0));
++	dev_warn(dev, "link trace %s: PERST# %d, status 0x%08x (LTSSM %u) 0x%08x 0x%08x 0x%08x, phy 0x%08x, x2/x1a/x1b 0x%08x 0x%08x 0x%08x, strap8 0x%08x strap9 0x%08x strap40 0x%08x strap41 0x%08x\n",
++		 step, reset ? gpiod_get_value_cansleep(reset) : -1,
++		 s0, (s0 >> PCIE_LTSSM_STATUS_SHIFT) & 0x3f,
++		 readl(st + STATUS_REG(1)), readl(st + STATUS_REG(2)),
++		 readl(st + STATUS_REG(3)), readl(st + STATUS_REG(8)),
++		 readl(st + APP_SUBOFFSET_STATUS_REG_X2),
++		 readl(st + APP_SUBOFFSET_STATUS_REG_X1A),
++		 readl(st + APP_SUBOFFSET_STATUS_REG_X1B),
++		 readl(sp + STRAP_REG(8)), readl(sp + STRAP_REG(9)),
++		 readl(sp + STRAP_REG(40)), readl(sp + STRAP_REG(41)));
++}
++
++/* the first trace point runs before the driver has mapped anything */
++static void sky1_pcie_trace_early(struct platform_device *pdev,
++				  const char *step)
++{
++	struct device *dev = &pdev->dev;
++	struct resource *res;
++	void __iomem *rcsu;
++
++	if (!sky1_pcie_link_trace_on || !ACPI_COMPANION(dev))
++		return;
++	res = platform_get_resource(pdev, IORESOURCE_MEM, 1);
++	if (!res) {
++		dev_warn(dev, "link trace %s: no RCSU resource\n", step);
++		return;
++	}
++	rcsu = ioremap(res->start, resource_size(res));
++	sky1_pcie_trace_rcsu(dev, rcsu, NULL, step);
++	if (rcsu)
++		iounmap(rcsu);
++}
++
++#define sky1_pcie_trace(pcie, step) \
++	sky1_pcie_trace_rcsu((pcie)->dev, (pcie)->rcsu_base, (pcie)->reset, step)
++
+ static void sky1_pcie_init_bases(struct sky1_pcie *pcie)
+ {
+ 	struct device *dev = pcie->dev;
+@@ -1972,14 +2040,17 @@ static int sky1_pcie_parse_property(struct platform_device *pdev,
+ 	if (ret < 0)
+ 		return ret;
+ 
++	sky1_pcie_trace(pcie, "after parse_mem");
+ 	pcie->pcie_phy = devm_phy_get(pcie->dev, "cdns,pcie-phy");
+ 	if (IS_ERR(pcie->pcie_phy))
+ 		pcie->pcie_phy = devm_phy_ref_get(pcie->dev, "cdns,pcie-phy");
+ 
+ 	if (IS_ERR(pcie->pcie_phy)) {
+ 		dev_err(pcie->dev, "couldn't get pcie phy\n");
++		sky1_pcie_trace(pcie, "phy get failed");
+ 		return PTR_ERR(pcie->pcie_phy);
+ 	}
++	sky1_pcie_trace(pcie, "after phy get");
+ 
+ 	ret = sky1_pcie_parse_local_irq(pcie);
+ 	if (ret < 0)
+@@ -2808,6 +2879,7 @@ static int sky1_pcie_really_probe(void *p)
+ 	struct device *dev = pcie->dev;
+ 	int ret;
+ 
++	sky1_pcie_trace(pcie, "really_probe entry");
+ 	if (ACPI_COMPANION(dev)) {
+ 		sky1_pcie_nvme_handoff(pcie);
+ 		sky1_pcie_reset_ep_assert(pcie);
+@@ -3032,7 +3104,57 @@ static void sky1_pcie_nvme_handoff(struct sky1_pcie *pcie)
+ 	iounmap(cfg);
+ }
+ 
++/*
++ * The platform core attaches the ACPI PM domain before ->probe() and, when
++ * the probe fails or defers, detaches it with power off (device core
++ * device_unbind_cleanup()), which puts the root complex node into D3: _PS3
++ * and its power resources.  The next probe attempt powers it back up.  With
++ * the firmware's NVMe still running behind the port, that is an unclean
++ * power cycle of the M.2 slot (the drive counts one more power cycle and one
++ * more unsafe shutdown at every sky1 boot) before anything in this driver
++ * can shut the drive down.  Under ACPI keep the firmware's power state
++ * across a failed probe; "sky1_pcie_keep_power=0" restores the old
++ * behaviour.
++ */
++static bool sky1_pcie_keep_power_on = true;
++
++static int __init sky1_pcie_keep_power_setup(char *str)
++{
++	return kstrtobool(str, &sky1_pcie_keep_power_on) == 0;
++}
++__setup("sky1_pcie_keep_power=", sky1_pcie_keep_power_setup);
++
++static int __sky1_pcie_probe(struct platform_device *pdev);
++
+ static int sky1_pcie_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	int ret;
++
++#ifdef CONFIG_ACPI
++	struct acpi_device *adev = ACPI_COMPANION(dev);
++
++	if (adev && sky1_pcie_link_trace_on)
++		dev_warn(dev, "link trace: ACPI power %s, manageable %d, power resources %d, pm domain %s, detach power off %d%s\n",
++			 acpi_power_state_string(adev->power.state),
++			 acpi_device_power_manageable(adev),
++			 adev->power.flags.power_resources,
++			 dev->pm_domain ? "set" : "none",
++			 dev->power.detach_power_off,
++			 sky1_pcie_keep_power_on ? " (kept on)" : "");
++	if (adev && sky1_pcie_keep_power_on)
++		dev->power.detach_power_off = false;
++#endif
++	ret = __sky1_pcie_probe(pdev);
++	if (ret < 0 && ACPI_COMPANION(dev)) {
++		dev_warn(dev, "link trace: probe returned %d, slot power %s\n",
++			 ret, dev->power.detach_power_off ? "cut" : "kept");
++		sky1_pcie_trace_early(pdev, "probe exit");
++	}
++	return ret;
++}
++
++static int __sky1_pcie_probe(struct platform_device *pdev)
+ {
+ 	struct device *dev = &pdev->dev;
+ 	struct sky1_pcie_acpi_pdata *acpi_pdata;
+@@ -3046,6 +3168,7 @@ static int sky1_pcie_probe(struct platform_device *pdev)
+ 	int ret;
+ 
+ 	dev_info(dev, "%s starting!\n", __func__);
++	sky1_pcie_trace_early(pdev, "probe entry");
+ 
+ 	/*
+ 	 * ACPI companion is normally set by pci-sky1-acpi.c scan handler
+@@ -3079,8 +3202,12 @@ static int sky1_pcie_probe(struct platform_device *pdev)
+ 	}
+ 
+ 	ret = sky1_pcie_parse_property(pdev, pcie);
+-	if (ret < 0)
++	if (ret < 0) {
++		dev_warn(dev, "link trace: parse_property returned %d\n", ret);
++		sky1_pcie_trace(pcie, "parse_property failed");
+ 		return ret;
++	}
++	sky1_pcie_trace(pcie, "after parse_property");
+ 
+ 	sky1_pcie_debugfs_init(pcie);
+ 
+@@ -3095,15 +3222,19 @@ static int sky1_pcie_probe(struct platform_device *pdev)
+ 	if (!bus)
+ 		return -ENODEV;
+ 
++	sky1_pcie_trace(pcie, "after bridge alloc");
+ 	ret = sky1_pcie_en_ep_power(pcie, true);
+ 	if (ret < 0)
+ 		return -EINVAL;
++	sky1_pcie_trace(pcie, "after ep power");
+ 
+ 	ret = sky1_pcie_en_ep_on(pcie, true);
+ 	if (ret < 0)
+ 		goto err_vsupply_3v3;
+ 
++	sky1_pcie_trace(pcie, "after ep on");
+ 	sky1_pcie_ctrl_set_refclk_b_en(pcie, true);
++	sky1_pcie_trace(pcie, "after refclk_b");
+ 	/* under ACPI, sky1_pcie_really_probe() asserts PERST# after the NVMe hand-off */
+ 	if (!ACPI_COMPANION(dev))
+ 		sky1_pcie_reset_ep_assert(pcie);
+@@ -3114,6 +3245,7 @@ static int sky1_pcie_probe(struct platform_device *pdev)
+ 		dev_err(dev, "pm_runtime_get_sync failed\n");
+ 		goto err_epsupply;
+ 	}
++	sky1_pcie_trace(pcie, "after pm_runtime_get_sync");
+ 
+ 	if (ACPI_COMPANION(dev)) /* conflict in pci_ecam_create */
+ 		remove_resource(pcie->cfg_res);
+@@ -3155,6 +3287,7 @@ static int sky1_pcie_probe(struct platform_device *pdev)
+ 	if (ret < 0)
+ 		goto err_set_clk;
+ 
++	sky1_pcie_trace(pcie, "after clocks");
+ 	tsk = kthread_run(sky1_pcie_really_probe, pcie, "sky1-pcie");
+ 	if (IS_ERR(tsk)) {
+ 		dev_err(dev, "start sky1-pcie thread failed\n");

@@ -1,0 +1,63 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:07 +1000
+Subject: [PATCH] rpmsg: virtio: keep TX callbacks enabled for every device
+
+v7.3 no longer disables the "tx-complete" callback of the send
+virtqueue in rpmsg_probe(): a sender that finds no free TX buffer
+sleeps on sendq and relies on that callback to be woken. The CIX DSP
+quirk patch was written against an older kernel and brought the
+"if (!vrp->cix_dsp_quirk) virtqueue_disable_cb(vrp->svq)" branch and the
+"sleepers" counter back. Every virtio rpmsg device other than the CIX
+DSP then ran with TX callbacks off, and a sender that ran out of
+buffers slept for the full 15 s timeout and failed with -ETIMEDOUT
+instead of continuing when the remote side returned a buffer.
+
+Drop the stale branch and the unused field. The CIX DSP path is not
+changed: its callbacks were on before and stay on.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/rpmsg/virtio_rpmsg_bus.c | 13 +++++--------
+ 1 file changed, 5 insertions(+), 8 deletions(-)
+
+diff --git a/drivers/rpmsg/virtio_rpmsg_bus.c b/drivers/rpmsg/virtio_rpmsg_bus.c
+index d9b058400554..6a08d583ca00 100644
+--- a/drivers/rpmsg/virtio_rpmsg_bus.c
++++ b/drivers/rpmsg/virtio_rpmsg_bus.c
+@@ -74,7 +74,6 @@ struct virtproc_info {
+ 	struct idr endpoints;
+ 	struct mutex endpoints_lock;
+ 	wait_queue_head_t sendq;
+-	atomic_t sleepers;
+ 	/*
+ 	 * For rpmsg-lite compatibility: track avail ring index.
+ 	 * rpmsg-lite puts TX messages in the avail ring instead of used ring.
+@@ -82,8 +81,8 @@ struct virtproc_info {
+ 	u16 rvq_last_avail_idx;
+ 	/*
+ 	 * CIX DSP quirk: DSP firmware writes responses in-place into TX buffers
+-	 * and uses the TX vring bidirectionally. When set, TX callbacks are
+-	 * enabled and TX completions are scanned for DSP-originated messages.
++	 * and uses the TX vring bidirectionally. When set, TX completions are
++	 * scanned for DSP-originated messages.
+ 	 */
+ 	bool cix_dsp_quirk;
+ };
+@@ -1234,13 +1233,11 @@ static int rpmsg_probe(struct virtio_device *vdev)
+ 	}
+ 
+ 	/*
+-	 * Suppress "tx-complete" interrupts for normal operation.
+-	 * For CIX DSP quirk, keep TX callbacks enabled so we can detect
++	 * "tx-complete" callbacks stay enabled (they wake senders waiting
++	 * for a TX buffer); the CIX DSP quirk also uses them to find
+ 	 * DSP-originated messages written in-place to TX buffers.
+ 	 */
+-	if (!vrp->cix_dsp_quirk)
+-		virtqueue_disable_cb(vrp->svq);
+-	else
++	if (vrp->cix_dsp_quirk)
+ 		dev_info(&vdev->dev, "CIX DSP quirk: TX callbacks enabled\n");
+ 
+ 	vdev->priv = vrp;

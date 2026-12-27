@@ -1,0 +1,109 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:09 +1000
+Subject: [PATCH] drm/cix: dptx: retry the cold-plug DPCD read on the errors
+ that occur
+
+trilin_dp_handle_connect() retries the first sink-caps read five times,
+100 ms apart, for a sink that is not ready right after HPD. The loop only
+ran for -ETIMEDOUT, which this path never returns: on an AUX timeout
+trilin_dp_aux_transfer() returns a short count, and the DPCD helper turns
+that into -EPROTO (or -EIO). So the only retries were the 32 back-to-back
+attempts of the DRM core, about 100 ms in total. Since any error from that
+read now reports the connector as disconnected, a monitor or dock that
+needs longer than that after HPD was dropped for good: the connector is
+HPD-driven only, so nothing looked again until HPD toggled.
+
+Run the retry loop for any error, and stop early if HPD goes away.
+
+A port with HPD high and nothing attached fails in exactly the same way,
+so two things keep it from paying for this:
+
+ - the retry message is dev_dbg, so the empty port stays off the console;
+ - the retries are spent once per HPD high period. When they run out,
+   later detects do a single read again until HPD drops or a sink
+   answers.
+
+Timing: one failed read takes about 90 ms (32 tries of the 2 ms AUX reply
+wait plus the helper's 0.4 ms pause). The first detect of a port with HPD
+high and no sink therefore takes about 90 ms + 5 * (100 ms + 90 ms), a
+little over one second, once; every later detect takes about 90 ms as
+before. A sink gets a little over one second from the first detect after
+HPD to answer; one that needs longer is still picked up by the next
+detect userspace asks for, since that reads the DPCD again.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/gpu/drm/cix/dptx/trilin_dptx.c | 21 +++++++++++++++++----
+ drivers/gpu/drm/cix/dptx/trilin_dptx.h |  3 +++
+ 2 files changed, 20 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/gpu/drm/cix/dptx/trilin_dptx.c b/drivers/gpu/drm/cix/dptx/trilin_dptx.c
+index 8c60b88d925c..c7b9014952dc 100644
+--- a/drivers/gpu/drm/cix/dptx/trilin_dptx.c
++++ b/drivers/gpu/drm/cix/dptx/trilin_dptx.c
+@@ -2285,6 +2285,7 @@ static int trinlin_dp_panel_read_sink_caps(struct trilin_dp *dp)
+ 	}
+ 	dp->sink_answered = true;
+ 	dp->no_sink_reported = false;
++	dp->connect_retried = false;
+ 
+ 	/*
+ 	 * DT "edp-panel" may be present on a standard DP port, or no sink may
+@@ -2730,16 +2731,27 @@ int trilin_dp_handle_connect(struct trilin_dp *dp, bool send_notification)
+ 	 * On cold-plug (display connected after boot), the sink may not be
+ 	 * ready for AUX transactions immediately.  The DP spec allows up to
+ 	 * 500ms for a sink to power up, but some bridges/monitors need more.
+-	 * Retry with increasing delays before giving up.
++	 * Retry before giving up.
++	 *
++	 * A sink that is not answering yet does not show up as -ETIMEDOUT
++	 * here: the AUX transfer returns a short count and the DPCD helper
++	 * turns that into -EPROTO/-EIO, so retry on any error.  A port with
++	 * HPD high and nothing behind it fails the same way, so the retries
++	 * are quiet and are only spent once per HPD high period; later
++	 * detects go back to a single read until HPD drops or a sink answers.
+ 	 */
+-	if (rc == -ETIMEDOUT) {
++	if (rc < 0 && !dp->connect_retried) {
+ 		int retries;
+ 
+-		for (retries = 0; retries < 5 && rc == -ETIMEDOUT; retries++) {
+-			DP_INFO("sink not ready, retry %d/5\n", retries + 1);
++		for (retries = 0; retries < 5 && rc < 0 &&
++		     trilin_dp_get_hpd_state(dp); retries++) {
++			dev_dbg(dp->dev, "sink not ready (%d), retry %d/5\n",
++				rc, retries + 1);
+ 			msleep(100);
+ 			rc = trinlin_dp_panel_read_sink_caps(dp);
+ 		}
++		if (rc < 0)
++			dp->connect_retried = true;
+ 	}
+ 	/*
+ 	 * ETIMEDOUT --> cable may have been removed
+@@ -2775,6 +2787,7 @@ int trilin_dp_handle_disconnect(struct trilin_dp *dp, bool send_notification)
+ 	/* HPD went low: the next sink starts unverified, and may be reported again */
+ 	dp->sink_answered = false;
+ 	dp->no_sink_reported = false;
++	dp->connect_retried = false;
+ 
+ 	if (!(dp->state & DP_STATE_CONNECTED)) {
+ 		DP_DEBUG("already disconnect");
+diff --git a/drivers/gpu/drm/cix/dptx/trilin_dptx.h b/drivers/gpu/drm/cix/dptx/trilin_dptx.h
+index cfce912e5412..7f76d3530380 100644
+--- a/drivers/gpu/drm/cix/dptx/trilin_dptx.h
++++ b/drivers/gpu/drm/cix/dptx/trilin_dptx.h
+@@ -454,9 +454,12 @@ struct trilin_dp {
+ 	 * Type-C monitor in DP alt mode) and only logged at debug level.
+ 	 * no_sink_reported: the "no sink on AUX" line was printed for this HPD
+ 	 * high period, so repeated detects don't repeat it.
++	 * connect_retried: the cold-plug retries were used up without an answer
++	 * for this HPD high period, so repeated detects don't wait again.
+ 	 */
+ 	bool sink_answered;
+ 	bool no_sink_reported;
++	bool connect_retried;
+ 	bool enabled;
+ 	bool psr_default_on;
+ 	bool psr_config_on;

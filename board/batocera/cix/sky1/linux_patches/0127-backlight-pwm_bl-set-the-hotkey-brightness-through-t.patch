@@ -1,0 +1,64 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:13 +1000
+Subject: [PATCH] backlight: pwm_bl: set the hotkey brightness through the
+ backlight core
+
+The ACPI brightness hotkey handler wrote bl->props.brightness directly,
+outside the backlight ops lock, so it raced with a write to the sysfs
+brightness file. It also never called the update_status operation:
+backlight_force_update() only reads the brightness back and sends the
+uevent, so the new value showed up in sysfs while the PWM kept its old
+duty cycle until something else updated the backlight.
+
+Use backlight_device_set_brightness(), which stores the value under the
+ops lock and applies it. The hotkey uevent is still sent.
+
+The step was a fixed 25, about a tenth of a 0..255 range but far too
+coarse, or nothing at all, for a brightness-levels table of another
+size. Step by a tenth of max_brightness, at least 1.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/video/backlight/pwm_bl.c | 13 +++++++++----
+ 1 file changed, 9 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/video/backlight/pwm_bl.c b/drivers/video/backlight/pwm_bl.c
+index 4d13598b57e8..4fdb42642aad 100644
+--- a/drivers/video/backlight/pwm_bl.c
++++ b/drivers/video/backlight/pwm_bl.c
+@@ -459,25 +459,30 @@ static void pwm_backlight_acpi_notify(acpi_handle handle, u32 event, void *data)
+ {
+ 	struct platform_device *pdev = data;
+ 	struct backlight_device *bl = platform_get_drvdata(pdev);
+-	int brightness;
++	int brightness, step;
+ 
+ 	if (!bl)
+ 		return;
+ 
++	/* a tenth of the range per key press, whatever the range is */
++	step = max(bl->props.max_brightness / 10, 1);
++
+ 	brightness = backlight_get_brightness(bl);
+ 	switch (event) {
+ 	case ACPI_VIDEO_NOTIFY_INC_BRIGHTNESS:
+-		brightness += 25;
++		brightness += step;
+ 		break;
+ 	case ACPI_VIDEO_NOTIFY_DEC_BRIGHTNESS:
+-		brightness -= 25;
++		brightness -= step;
+ 		break;
+ 	default:
+ 		acpi_handle_debug(handle, "Unsupported event [0x%x]\n", event);
+ 		return;
+ 	}
+ 
+-	bl->props.brightness = clamp(brightness, 0, bl->props.max_brightness);
++	/* sets props.brightness under the ops lock and applies it */
++	backlight_device_set_brightness(bl, clamp(brightness, 0,
++						  bl->props.max_brightness));
+ 	backlight_force_update(bl, BACKLIGHT_UPDATE_HOTKEY);
+ }
+ #endif

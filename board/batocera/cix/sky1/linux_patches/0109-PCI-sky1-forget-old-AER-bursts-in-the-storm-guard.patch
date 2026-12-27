@@ -1,0 +1,65 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:05 +1000
+Subject: [PATCH] PCI: sky1: forget old AER bursts in the storm guard
+
+The guard switches an AER line off after 64 interrupts in a row with
+no error status and back on 2 s later, at most five times; after that
+the line stays off.  The count of re-enables was never reset, so five
+short bursts spread over any uptime (one at each link retrain or
+resume, for example) used it up, and the sixth one disabled that error
+class until the next boot although no storm was going on.
+
+Start the count again when the previous re-enable was more than ten
+minutes ago.  A line that really storms still reaches the limit within
+seconds and is switched off for good as before.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/pci/controller/cadence/pci-sky1.c | 10 ++++++++++
+ drivers/pci/controller/cadence/pci-sky1.h |  1 +
+ 2 files changed, 11 insertions(+)
+
+diff --git a/drivers/pci/controller/cadence/pci-sky1.c b/drivers/pci/controller/cadence/pci-sky1.c
+index f714268e1bd6..3c24095bf983 100644
+--- a/drivers/pci/controller/cadence/pci-sky1.c
++++ b/drivers/pci/controller/cadence/pci-sky1.c
+@@ -827,6 +827,12 @@ static void sky1_pcie_aer_dump(struct sky1_pcie *pcie, int irq)
+  */
+ #define SKY1_AER_REARM_DELAY_MS		2000
+ #define SKY1_AER_REARM_MAX		5
++/*
++ * Bursts that are this far apart are not one storm: start counting the
++ * re-enables again, or a line that sees a burst now and then (a link
++ * retrain, a resume) would be lost for good after the sixth one of an uptime.
++ */
++#define SKY1_AER_REARM_FORGET		(10 * 60 * HZ)
+ 
+ static struct sky1_aer_guard *sky1_pcie_aer_guard(struct sky1_pcie *pcie, int irq)
+ {
+@@ -962,9 +968,13 @@ static irqreturn_t sky1_pcie_aer_irq_handler(int irq, void *arg)
+ 		if (n >= SKY1_AER_SPURIOUS_LIMIT && !g->off) {
+ 			cut = true;
+ 			g->off = true;
++			if (g->rearms &&
++			    time_after(jiffies, g->last_rearm + SKY1_AER_REARM_FORGET))
++				g->rearms = 0;
+ 			rearm = g->rearms < SKY1_AER_REARM_MAX;
+ 			if (rearm) {
+ 				g->rearms++;
++				g->last_rearm = jiffies;
+ 				g->rearm_pending = true;
+ 			}
+ 		}
+diff --git a/drivers/pci/controller/cadence/pci-sky1.h b/drivers/pci/controller/cadence/pci-sky1.h
+index addb4eef9ab3..ee5dae1b9ce8 100644
+--- a/drivers/pci/controller/cadence/pci-sky1.h
++++ b/drivers/pci/controller/cadence/pci-sky1.h
+@@ -159,6 +159,7 @@ struct sky1_pcie {
+ 		unsigned int spurious;	/* interrupts in a row with no error status */
+ 		unsigned long last;	/* jiffies of the last one */
+ 		unsigned int rearms;	/* times the line was switched back on */
++		unsigned long last_rearm;	/* jiffies of the last time */
+ 		bool off;		/* switched off by the guard */
+ 		bool rearm_pending;	/* rearm_work will switch it back on */
+ 		bool requested;		/* the interrupt was requested */

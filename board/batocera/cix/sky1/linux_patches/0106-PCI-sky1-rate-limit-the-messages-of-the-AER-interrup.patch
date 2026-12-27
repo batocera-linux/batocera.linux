@@ -1,0 +1,107 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:03 +1000
+Subject: [PATCH] PCI: sky1: rate-limit the messages of the AER interrupt
+ handlers
+
+The storm guard only counts AER interrupts that find no error status.
+An interrupt that does find one goes on to
+sky1_pcie_handle_rp_aer_irq() or sky1_pcie_handle_ep_aer_irq(), which
+print the status registers, the endpoint's vendor and device id and
+the "no capability" errors with plain dev_info()/dev_err(), all of it
+under aer_lock with interrupts off.  A marginal link that produces a
+steady stream of correctable errors therefore prints two or three
+lines on the serial console per interrupt with interrupts disabled,
+which is the lock-up the guard was added to prevent.
+
+Rate-limit those messages.  The first ones of a burst are still
+printed, and the summary line at the end of the handler, which was
+already rate-limited, carries the same status values.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/pci/controller/cadence/pci-sky1.c | 20 ++++++++++----------
+ 1 file changed, 10 insertions(+), 10 deletions(-)
+
+diff --git a/drivers/pci/controller/cadence/pci-sky1.c b/drivers/pci/controller/cadence/pci-sky1.c
+index efd0d9b20c78..24c5b5bb99ea 100644
+--- a/drivers/pci/controller/cadence/pci-sky1.c
++++ b/drivers/pci/controller/cadence/pci-sky1.c
+@@ -409,7 +409,7 @@ static struct pci_dev *sky1_pcie_get_ep_pci_dev(struct sky1_pcie *pcie)
+ 		if (PCI_SLOT(pdev->devfn) == 0) {
+ 			pci_read_config_word(pdev, PCI_VENDOR_ID, &vid);
+ 			pci_read_config_word(pdev, PCI_DEVICE_ID, &pid);
+-			dev_info(dev, "ep vid = 0x%04x, pid = 0x%04x\n", vid, pid);
++			dev_info_ratelimited(dev, "ep vid = 0x%04x, pid = 0x%04x\n", vid, pid);
+ 			ep_pdev = pdev;
+ 		}
+ 	}
+@@ -604,13 +604,13 @@ static void sky1_pcie_handle_rp_aer_irq(struct sky1_pcie *pcie)
+ 	aer_offset =
+ 		sky1_pcie_find_ext_capability(reg_base, PCI_EXT_CAP_ID_ERR);
+ 	if (!aer_offset) {
+-		dev_err(dev, "RC no aer capability\n");
++		dev_err_ratelimited(dev, "RC no aer capability\n");
+ 		return;
+ 	}
+ 
+ 	offset = sky1_pcie_find_capability(reg_base, PCI_CAP_ID_EXP);
+ 	if (!offset) {
+-		dev_err(dev, "RC no pci capability\n");
++		dev_err_ratelimited(dev, "RC no pci capability\n");
+ 		return;
+ 	}
+ 
+@@ -619,7 +619,7 @@ static void sky1_pcie_handle_rp_aer_irq(struct sky1_pcie *pcie)
+ 	dev_sts = readl(reg_base + offset + PCI_EXP_DEVCTL);
+ 	dev_dbg(dev, "RC's dev_sts: 0x%08x\n", dev_sts);
+ 	if (uncorr_val) {
+-		dev_err(dev, "RC's PCI_ERR_UNCOR_STATUS: 0x%x\n", uncorr_val);
++		dev_err_ratelimited(dev, "RC's PCI_ERR_UNCOR_STATUS: 0x%x\n", uncorr_val);
+ 		if (!pcie->aer_uncor_dump) {
+ 			/* if happend uncorrectable error, dump once phy registers */
+ 			pcie->aer_uncor_dump = true;
+@@ -628,7 +628,7 @@ static void sky1_pcie_handle_rp_aer_irq(struct sky1_pcie *pcie)
+ 			panic("sky1: PCIe occured uncorrectable error\n");
+ 	}
+ 	if (corr_val)
+-		dev_info(dev, "RC's PCI_ERR_COR_STATUS: 0x%x\n", corr_val);
++		dev_info_ratelimited(dev, "RC's PCI_ERR_COR_STATUS: 0x%x\n", corr_val);
+ 
+ 	if (dev_sts & (PCI_EXP_DEVSTA_FED << 16))
+ 		aer_stats->rp_total_fatal_errs++;
+@@ -671,19 +671,19 @@ static void sky1_pcie_handle_ep_aer_irq(struct sky1_pcie *pcie)
+ 
+ 	ep_pdev = sky1_pcie_get_ep_pci_dev(pcie);
+ 	if (!ep_pdev) {
+-		dev_err(dev, "can't find ep pci_dev\n");
++		dev_err_ratelimited(dev, "can't find ep pci_dev\n");
+ 		return;
+ 	}
+ 
+ 	aer_offset = pci_find_ext_capability(ep_pdev, PCI_EXT_CAP_ID_ERR);
+ 	if (!aer_offset) {
+-		dev_err(dev, "EP no aer capability\n");
++		dev_err_ratelimited(dev, "EP no aer capability\n");
+ 		return;
+ 	}
+ 
+ 	offset = pci_find_capability(ep_pdev, PCI_CAP_ID_EXP);
+ 	if (!offset) {
+-		dev_err(dev, "EP no pci capability\n");
++		dev_err_ratelimited(dev, "EP no pci capability\n");
+ 		return;
+ 	}
+ 
+@@ -694,9 +694,9 @@ static void sky1_pcie_handle_ep_aer_irq(struct sky1_pcie *pcie)
+ 	pci_read_config_dword(ep_pdev, offset + PCI_EXP_DEVCTL, &dev_sts);
+ 	dev_dbg(dev, "EP's dev_sts: 0x%08x\n", dev_sts);
+ 	if (uncorr_val)
+-		dev_err(dev, "EP's PCI_ERR_UNCOR_STATUS: 0x%x\n", uncorr_val);
++		dev_err_ratelimited(dev, "EP's PCI_ERR_UNCOR_STATUS: 0x%x\n", uncorr_val);
+ 	if (corr_val)
+-		dev_info(dev, "EP's PCI_ERR_COR_STATUS: 0x%x\n", corr_val);
++		dev_info_ratelimited(dev, "EP's PCI_ERR_COR_STATUS: 0x%x\n", corr_val);
+ 
+ 	if (dev_sts & (PCI_EXP_DEVSTA_FED << 16))
+ 		aer_stats->ep_total_fatal_errs++;

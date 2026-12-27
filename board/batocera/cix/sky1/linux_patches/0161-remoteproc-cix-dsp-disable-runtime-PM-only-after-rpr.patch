@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:31 +1000
+Subject: [PATCH] remoteproc: cix-dsp: disable runtime PM only after
+ rproc_del()
+
+remove() disables runtime PM and then calls rproc_del(). With the DSP
+running, rproc_del() shuts it down, and the unprepare step drops the
+runtime PM reference with pm_runtime_put_sync(). Runtime PM is already
+off, so the runtime suspend never runs: the mailbox channels stay
+bound, the six clocks stay on and the watchdog IRQ stays enabled.
+rproc_free() then frees the private data that holds the mailbox client
+the mailbox core still points to, so a later mailbox interrupt calls a
+freed client, and loading the module again fails to get the channels.
+
+Call rproc_del() first and disable runtime PM after it.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/remoteproc/cix_dsp_rproc.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/remoteproc/cix_dsp_rproc.c b/drivers/remoteproc/cix_dsp_rproc.c
+index 085152ff67fa..9b213d19adc2 100644
+--- a/drivers/remoteproc/cix_dsp_rproc.c
++++ b/drivers/remoteproc/cix_dsp_rproc.c
+@@ -998,8 +998,14 @@ static void cix_dsp_rproc_remove(struct platform_device *pdev)
+ 	struct rproc *rproc = platform_get_drvdata(pdev);
+ 	struct cix_dsp_rproc *rproc_priv = rproc->priv;
+ 
+-	pm_runtime_disable(&pdev->dev);
++	/*
++	 * rproc_del() shuts a running DSP down, and its unprepare drops the
++	 * runtime PM reference so runtime suspend frees the mailbox channels
++	 * and gates the clocks. Disable runtime PM only after that, or the
++	 * channels stay bound to a client that rproc_free() frees.
++	 */
+ 	rproc_del(rproc);
++	pm_runtime_disable(&pdev->dev);
+ 	destroy_workqueue(rproc_priv->workqueue);
+ 	rproc_free(rproc);
+ }

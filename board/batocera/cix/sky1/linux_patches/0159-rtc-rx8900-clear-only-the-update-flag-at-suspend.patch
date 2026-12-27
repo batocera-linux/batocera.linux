@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:31 +1000
+Subject: [PATCH] rtc: rx8900: clear only the update flag at suspend
+
+0160 clears an update flag latched before the suspend by reading the
+flag register and writing it back without UF. The flags are cleared by
+writing 0 and kept by writing 1, so that write also clears any flag that
+was 0 when read and set before the write. An alarm that fires in those
+few microseconds between the two I2C transfers loses its AF flag, and
+with it the alarm interrupt.
+
+Write 1 to every bit but UF instead, so the write clears UF and leaves
+every other flag as the chip has it at that moment.
+
+Reported by CodeRabbit in review.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/rtc/rtc-rx8900.c | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/rtc/rtc-rx8900.c b/drivers/rtc/rtc-rx8900.c
+index 509dc6de29f1..6ccb05ae0d26 100644
+--- a/drivers/rtc/rtc-rx8900.c
++++ b/drivers/rtc/rtc-rx8900.c
+@@ -1031,11 +1031,15 @@ static int __rx8900_suspend(struct device *dev)
+ 			if (!err)
+ 				rx8900->ctrlreg &= ~RX8900_BTC_CTRL_UIE;
+ 		}
+-		/* writing 0 clears a flag, 1 leaves it */
++		/*
++		 * Writing 0 clears a flag and writing 1 leaves it, so write 1
++		 * to every other bit: a flag set after the read (an alarm
++		 * that fires now) must not be cleared with UF.
++		 */
+ 		if (!err && !rx8900_read_reg(client, RX8900_BTC_FLAG, &flagreg) &&
+ 		    (flagreg & RX8900_BTC_FLAG_UF))
+ 			rx8900_write_reg(client, RX8900_BTC_FLAG,
+-					 flagreg & ~RX8900_BTC_FLAG_UF);
++					 (u8)~RX8900_BTC_FLAG_UF);
+ 		err = 0;
+ 	}
+ 	mutex_unlock(&rx8900->rtc->ops_lock);

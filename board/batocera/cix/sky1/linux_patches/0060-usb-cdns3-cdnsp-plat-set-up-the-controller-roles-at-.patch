@@ -1,0 +1,72 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:22:36 +1000
+Subject: [PATCH] usb: cdns3: cdnsp-plat: set up the controller roles at probe
+
+Since 7.x, cdns_init() no longer calls cdns_core_init_role(); each glue
+driver calls it after cdns_init() (cdns3-plat.c does). The Sky1 USBSSP
+platform driver was forward-ported from 6.18, where cdns_init() still did
+it, so on 7.3 cdns->roles[] was never filled in: no xHCI host was created
+on any Sky1 USB controller (0 USB buses on every 7.3.5 boot, 12 on 6.18.64),
+and the first usb_role_switch_set_role() (from the RTS5453 Type-C driver)
+oopsed in cdns_role_stop() on roles[USB_ROLE_NONE] == NULL.
+
+Set host_init and call cdns_core_init_role(), as cixtech/cix-linux-main
+patches-7.3/0025 (commit 3d5f823) does, and export cdns_host_init() so the
+glue still links when built as a module. 7.3 track only: 6.18's cdns_init()
+does this itself.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/usb/cdns3/cdnsp-plat.c | 14 ++++++++++++++
+ drivers/usb/cdns3/host.c       |  1 +
+ 2 files changed, 15 insertions(+)
+
+diff --git a/drivers/usb/cdns3/cdnsp-plat.c b/drivers/usb/cdns3/cdnsp-plat.c
+index b58cc37cf097..42b3179a65e6 100644
+--- a/drivers/usb/cdns3/cdnsp-plat.c
++++ b/drivers/usb/cdns3/cdnsp-plat.c
+@@ -25,6 +25,7 @@
+ 
+ #include "core.h"
+ #include "gadget-export.h"
++#include "host-export.h"
+ #include "drd.h"
+ 
+ /*
+@@ -229,6 +230,16 @@ static int cdnsp_plat_probe(struct platform_device *pdev)
+ 	if (ret)
+ 		goto err_cdns_init;
+ 
++	/*
++	 * Since 7.x, cdns_init() no longer sets up the roles: the glue driver must call cdns_core_init_role() itself
++	 * (as cdns3-plat.c does). Without it cdns->roles[] stays NULL, no xHCI host is ever created, and the first
++	 * usb_role_switch_set_role() oopses in cdns_role_stop().
++	 */
++	cdns->host_init = cdns_host_init;
++	ret = cdns_core_init_role(cdns);
++	if (ret)
++		goto err_cdns_init_role;
++
+ 	device_set_wakeup_capable(dev, true);
+ 	pm_runtime_set_active(dev);
+ 	pm_runtime_enable(dev);
+@@ -248,6 +259,9 @@ static int cdnsp_plat_probe(struct platform_device *pdev)
+ 
+ 	return 0;
+ 
++err_cdns_init_role:
++	if (cdns->role_sw)
++		usb_role_switch_unregister(cdns->role_sw);
+ err_cdns_init:
+ 	set_phy_power_off(cdns);
+ err_phy_power_on:
+diff --git a/drivers/usb/cdns3/host.c b/drivers/usb/cdns3/host.c
+index e01264dc625d..61531b494e9b 100644
+--- a/drivers/usb/cdns3/host.c
++++ b/drivers/usb/cdns3/host.c
+@@ -166,3 +166,4 @@ int cdns_host_init(struct cdns *cdns)
+ 
+ 	return 0;
+ }
++EXPORT_SYMBOL_GPL(cdns_host_init);

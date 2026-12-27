@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:22:36 +1000
+Subject: [PATCH] i2c: cadence: let ACPI enumerate devices on the bus
+
+The adapter only inherited the platform device's of_node, so in ACPI mode it
+had no ACPI companion and i2c_acpi_register_devices() returned at once: no
+device described under the controller in the DSDT/SSDT was ever created. On
+the Orange Pi 6 that left the RA8900CE RTC (RX008900 at 0x32 on I2C3)
+without a device, so there was no rtc0 at all.
+
+Use device_set_node() with the platform device's fwnode, which covers both
+DT and ACPI.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/i2c/busses/i2c-cadence.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/i2c/busses/i2c-cadence.c b/drivers/i2c/busses/i2c-cadence.c
+index 7b93ce32dc9c..010710f12352 100644
+--- a/drivers/i2c/busses/i2c-cadence.c
++++ b/drivers/i2c/busses/i2c-cadence.c
+@@ -1540,7 +1540,7 @@ static int cdns_i2c_probe(struct platform_device *pdev)
+ 		return irq;
+ 
+ 	id->adap.owner = THIS_MODULE;
+-	id->adap.dev.of_node = pdev->dev.of_node;
++	device_set_node(&id->adap.dev, dev_fwnode(&pdev->dev));
+ 	id->adap.algo = &cdns_i2c_algo;
+ 	id->adap.timeout = CDNS_I2C_TIMEOUT;
+ 	id->adap.retries = 3;		/* Default retry value. */

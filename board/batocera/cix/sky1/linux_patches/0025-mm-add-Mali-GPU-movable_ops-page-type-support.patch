@@ -1,0 +1,73 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Entrpi <entrpi@proton.me>
+Date: Tue, 24 Feb 2026 14:13:51 +1100
+Subject: [PATCH] mm: add Mali GPU movable_ops page type support
+
+[Sky1-Linux linux-sky1 57e018a patches-next, unchanged; applies to v7.3.5 by 3-way merge]
+---
+ include/linux/page-flags.h | 4 +++-
+ mm/migrate.c               | 8 ++++++++
+ 2 files changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/include/linux/page-flags.h b/include/linux/page-flags.h
+index b0ddc652e76c..8a7ea2108b12 100644
+--- a/include/linux/page-flags.h
++++ b/include/linux/page-flags.h
+@@ -914,6 +914,7 @@ enum pagetype {
+ 	PGTY_zsmalloc		= 0xf6,
+ 	PGTY_unaccepted		= 0xf7,
+ 	PGTY_large_kmalloc	= 0xf8,
++	PGTY_mali_gpu		= 0xf9,
+ 
+ 	PGTY_mapcount_underflow = 0xff
+ };
+@@ -1045,6 +1046,7 @@ PAGE_TYPE_OPS(Zsmalloc, zsmalloc, zsmalloc)
+  */
+ PAGE_TYPE_OPS(Unaccepted, unaccepted, unaccepted)
+ PAGE_TYPE_OPS(LargeKmalloc, large_kmalloc, large_kmalloc)
++PAGE_TYPE_OPS(MaliGpu, mali_gpu, mali_gpu)
+ 
+ /**
+  * PageHuge - Determine if the page belongs to hugetlbfs
+@@ -1127,7 +1129,7 @@ PAGEFLAG_FALSE(MovableOpsIsolated, movable_ops_isolated);
+ static inline bool page_has_movable_ops(const struct page *page)
+ {
+ 	return PageMovableOps(page) &&
+-	       (PageOffline(page) || PageZsmalloc(page));
++	       (PageOffline(page) || PageZsmalloc(page) || PageMaliGpu(page));
+ }
+ 
+ static __always_inline int PageAnonExclusive(const struct page *page)
+diff --git a/mm/migrate.c b/mm/migrate.c
+index 7841968dd1f5..e5ffe053f387 100644
+--- a/mm/migrate.c
++++ b/mm/migrate.c
+@@ -54,6 +54,7 @@
+ 
+ static const struct movable_operations *offline_movable_ops;
+ static const struct movable_operations *zsmalloc_movable_ops;
++static const struct movable_operations *mali_gpu_movable_ops;
+ 
+ int set_movable_ops(const struct movable_operations *ops, enum pagetype type)
+ {
+@@ -72,6 +73,11 @@ int set_movable_ops(const struct movable_operations *ops, enum pagetype type)
+ 			return -EBUSY;
+ 		zsmalloc_movable_ops = ops;
+ 		break;
++	case PGTY_mali_gpu:
++		if (mali_gpu_movable_ops && ops)
++			return -EBUSY;
++		mali_gpu_movable_ops = ops;
++		break;
+ 	default:
+ 		return -EINVAL;
+ 	}
+@@ -93,6 +99,8 @@ static const struct movable_operations *page_movable_ops(struct page *page)
+ 		return offline_movable_ops;
+ 	if (PageZsmalloc(page))
+ 		return zsmalloc_movable_ops;
++	if (PageMaliGpu(page))
++		return mali_gpu_movable_ops;
+ 
+ 	return NULL;
+ }

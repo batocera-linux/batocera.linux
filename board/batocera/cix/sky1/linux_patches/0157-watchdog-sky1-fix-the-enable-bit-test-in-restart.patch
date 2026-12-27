@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:28 +1000
+Subject: [PATCH] watchdog: sky1: fix the enable-bit test in restart
+
+sky1_wdt_restart() means to set the enable bit when it is clear, but
+"!wcs_val & SKY1_WDT_WCS_ENABLE" is "(!wcs_val) & 1", true only when the
+whole register is 0. With other bits set and the watchdog disabled,
+restart writes a zero offset to a disabled watchdog and waits 500 ms
+for a reset that never comes.
+
+  sky1_wdt.c:78: warning: logical not is only applied to the left hand
+  side of this bitwise operator [-Wlogical-not-parentheses]
+
+The Orange Pi 6 firmware has no CIXH1005 device (it uses the SBSA
+generic watchdog), so this is latent on my board.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/watchdog/sky1_wdt.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/watchdog/sky1_wdt.c b/drivers/watchdog/sky1_wdt.c
+index 0c40e2b5c787..7976c0c0cf44 100644
+--- a/drivers/watchdog/sky1_wdt.c
++++ b/drivers/watchdog/sky1_wdt.c
+@@ -75,7 +75,7 @@ static int sky1_wdt_restart(struct watchdog_device *wdd,
+ 	u32 wcs_val;
+ 
+ 	regmap_read(wdt->regmap_ctrl, SKY1_WDT_WCS_RW, &wcs_val);
+-	if (!wcs_val & SKY1_WDT_WCS_ENABLE) {
++	if (!(wcs_val & SKY1_WDT_WCS_ENABLE)) {
+ 		wcs_val |= SKY1_WDT_WCS_ENABLE;
+ 		regmap_write(wdt->regmap_ctrl, SKY1_WDT_WCS_RW, wcs_val);
+ 	}

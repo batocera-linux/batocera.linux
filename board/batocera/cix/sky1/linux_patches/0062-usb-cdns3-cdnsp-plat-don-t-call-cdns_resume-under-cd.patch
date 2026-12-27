@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:22:37 +1000
+Subject: [PATCH] usb: cdns3: cdnsp-plat: don't call cdns_resume() under
+ cdns->lock
+
+cdns_resume() may sleep (it talks to the controller and the PHY), and the
+Sky1 USBSSP ports use runtime PM, so this path also runs at every runtime
+resume. CIX's 7.3 tree folds this change into the patch that creates
+cdnsp-plat.c (cixtech/cix-linux-main patches-7.3/0025 and 0029, commit
+3d5f823); the 6.18 track gets it from CIX's 6.18 0029.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/usb/cdns3/cdnsp-plat.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/usb/cdns3/cdnsp-plat.c b/drivers/usb/cdns3/cdnsp-plat.c
+index 42b3179a65e6..d9385d07a0ed 100644
+--- a/drivers/usb/cdns3/cdnsp-plat.c
++++ b/drivers/usb/cdns3/cdnsp-plat.c
+@@ -355,8 +355,10 @@ static int cdnsp_controller_resume(struct device *dev, pm_message_t msg)
+ 
+ 	cdnsp_set_platform_suspend(cdns->dev, false, false);
+ 
+-	spin_lock_irqsave(&cdns->lock, flags);
++	/* cdns_resume() may sleep; do not invoke it under cdns->lock. */
+ 	cdns_resume(cdns);
++
++	spin_lock_irqsave(&cdns->lock, flags);
+ 	cdns->in_lpm = false;
+ 	spin_unlock_irqrestore(&cdns->lock, flags);
+ 	cdns_set_active(cdns, !PMSG_IS_AUTO(msg));

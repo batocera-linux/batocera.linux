@@ -1,0 +1,49 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:11 +1000
+Subject: [PATCH] drm/cix: dptx: turn the streams off on HPD disconnect
+
+trilin_dp_handle_disconnect() tears the core down, clears
+DP_STATE_ENABLED and zeroes active_stream_cnt. The disable that the
+compositor issues afterwards then returns early in trilin_dp_disable()
+("not enabled"), so trilin_dp_ctrl_stream_off() never runs for a stream
+that was on when the cable was pulled. The clk_prepare_enable() of the
+stream's video clock from stream_on is never balanced, one more enable
+leaks on every unplug and the clock can no longer be gated, and
+active_panels[] keeps a stale pointer to the panel.
+
+Run the stream-off teardown for every active panel in the disconnect
+path, before the core is turned off, which is the order the normal
+disable path uses. stream_off clears the panel's active_panels[] slot
+and drops the stream count, and trilin_dp_stream_disable() checks that
+slot, so a disable that does reach the driver afterwards cannot disable
+the clock a second time.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/gpu/drm/cix/dptx/trilin_dptx.c | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/drivers/gpu/drm/cix/dptx/trilin_dptx.c b/drivers/gpu/drm/cix/dptx/trilin_dptx.c
+index c7b9014952dc..1271d0a4284a 100644
+--- a/drivers/gpu/drm/cix/dptx/trilin_dptx.c
++++ b/drivers/gpu/drm/cix/dptx/trilin_dptx.c
+@@ -2811,7 +2811,18 @@ int trilin_dp_handle_disconnect(struct trilin_dp *dp, bool send_notification)
+ 	 * DP_STATE_READY is cleared regardless of compositor timing.
+ 	 * core_off is idempotent (checks DP_STATE_READY), so the later
+ 	 * encoder_disable path harmlessly no-ops.
++	 *
++	 * Clearing DP_STATE_ENABLED below also makes the later
++	 * trilin_dp_disable() return early, so the streams have to be turned
++	 * off here: otherwise the video clock enabled by stream_on is never
++	 * disabled and active_panels[] keeps pointing at the panel.  stream_off
++	 * clears the panel's slot, so a disable that does get through finds
++	 * nothing left to do.
+ 	 */
++	for (i = 0; i < DP_STREAM_MAX; i++) {
++		if (dp->active_panels[i])
++			trilin_dp_ctrl_stream_off(dp, dp->active_panels[i]);
++	}
+ 	trilin_dp_core_off(dp);
+ 	dp->state &= ~DP_STATE_ENABLED;
+ 	dp->active_stream_cnt = 0;

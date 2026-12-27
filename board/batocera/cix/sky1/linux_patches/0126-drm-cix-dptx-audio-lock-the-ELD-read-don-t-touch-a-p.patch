@@ -1,0 +1,81 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:11 +1000
+Subject: [PATCH] drm/cix: dptx: audio: lock the ELD read, don't touch a
+ powered-down core
+
+dptx_audio_get_eld() copied connector->eld without holding
+connector->eld_mutex. The DRM core rewrites the ELD under that mutex on
+every EDID update, so a stream opened while a hotplug was being processed
+could be handed a half-written ELD. Take the mutex around the check and
+the copy.
+
+dptx_audio_shutdown() cleared the audio enable register unconditionally.
+The comment says the register block stays accessible after core_off,
+which is true, but not after trilin_dp_host_deinit(): that turns the APB
+clock off (suspend with no active stream), and a stream closed after that
+wrote to an unclocked block. Do the write only while the host is
+initialised, under the session lock that guards that state. Nothing is
+lost when it is skipped: the core is reset by the next host init.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/gpu/drm/cix/dptx/trilin_dptx_audio.c | 30 ++++++++++++++------
+ 1 file changed, 22 insertions(+), 8 deletions(-)
+
+diff --git a/drivers/gpu/drm/cix/dptx/trilin_dptx_audio.c b/drivers/gpu/drm/cix/dptx/trilin_dptx_audio.c
+index 0119509f017f..b26ad92a10b4 100644
+--- a/drivers/gpu/drm/cix/dptx/trilin_dptx_audio.c
++++ b/drivers/gpu/drm/cix/dptx/trilin_dptx_audio.c
+@@ -122,20 +122,28 @@ static int dptx_audio_get_eld(struct device *dev, void *data,
+ 			      uint8_t *buf, size_t len)
+ {
+ 	struct trilin_dp *dp = data;
++	struct drm_connector *connector = &dp->connector.base;
++	int ret = 0;
++
++	if (!dp->plugin)
++		return -ENODEV;
+ 
+ 	/* Only copy the ELD if the sink is connected AND the ELD has
+ 	 * been populated from EDID (baseline_eld_len > 0).  At boot
+ 	 * the plugged callback fires before EDID is read, so the
+ 	 * connector ELD is still all-zeros — returning that causes
+ 	 * noisy "Unknown ELD version 0" warnings from snd_parse_eld.
++	 *
++	 * The ELD is rewritten under eld_mutex on every EDID update.
+ 	 */
+-	if (!dp->plugin || !dp->connector.base.eld[DRM_ELD_BASELINE_ELD_LEN])
+-		return -ENODEV;
+-
+-	memcpy(buf, dp->connector.base.eld,
+-	       min(sizeof(dp->connector.base.eld), len));
+-
+-	return 0;
++	mutex_lock(&connector->eld_mutex);
++	if (connector->eld[DRM_ELD_BASELINE_ELD_LEN])
++		memcpy(buf, connector->eld, min(sizeof(connector->eld), len));
++	else
++		ret = -ENODEV;
++	mutex_unlock(&connector->eld_mutex);
++
++	return ret;
+ }
+ 
+ static int dptx_audio_startup(struct device *dev, void *data)
+@@ -163,8 +171,14 @@ static void dptx_audio_shutdown(struct device *dev, void *data)
+ 	/* Disable audio packets in hardware.  If the sink was already
+ 	 * unplugged, core_off has powered down the PHY but this write
+ 	 * is still safe (MMIO register block remains accessible).
++	 *
++	 * That only holds while the host is initialised: host_deinit
++	 * turns the APB clock off, and the register block with it.
+ 	 */
+-	trilin_dp_write(dp, TRILIN_DPTX_SEC0_AUDIO_ENABLE, 0);
++	mutex_lock(&dp->session_lock);
++	if (dp->state & DP_STATE_INITIALIZED)
++		trilin_dp_write(dp, TRILIN_DPTX_SEC0_AUDIO_ENABLE, 0);
++	mutex_unlock(&dp->session_lock);
+ }
+ 
+ static int dptx_audio_hw_params(struct device *dev, void *data,

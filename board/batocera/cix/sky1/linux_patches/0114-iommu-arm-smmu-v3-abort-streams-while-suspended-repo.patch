@@ -1,0 +1,172 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:06 +1000
+Subject: [PATCH] iommu/arm-smmu-v3: abort streams while suspended, report a
+ failed resume
+
+arm_smmu_suspend() cleared CR0 and nothing else. With SMMUEN clear the
+SMMU follows GBPA, and with GBPA.ABORT clear every stream bypasses
+translation: a device that does DMA between the SMMU's suspend and its
+resume uses its IOVAs as physical addresses. arm_smmu_resume() ignored
+the result of arm_smmu_device_reset() and returned 0, so after a failed
+reset that state lasted for good and nobody was told.
+
+Set GBPA.ABORT before clearing CR0, as the reset path does when it finds
+the SMMU enabled, so that transactions are terminated while the SMMU is
+off. GBPA has no effect once SMMUEN is set again. Return the error of
+the reset from the resume hook.
+
+The resume path does not allocate the MSIs again and assumed that the
+SMMU keeps the *_IRQ_CFG registers. If the SMMU loses power in suspend
+and uses MSIs, they come back as zero and no event or error interrupt
+is delivered any more. Keep the last message the MSI core wrote for each
+interrupt and write it back on resume, while IRQ_CTRL is still clear.
+With wired interrupts nothing is cached and nothing is written; if the
+registers were retained the same values are written again.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/iommu/arm/arm-smmu-v3/arm-smmu-v3.c | 56 +++++++++++++++------
+ drivers/iommu/arm/arm-smmu-v3/arm-smmu-v3.h | 12 +++++
+ 2 files changed, 54 insertions(+), 14 deletions(-)
+
+diff --git a/drivers/iommu/arm/arm-smmu-v3/arm-smmu-v3.c b/drivers/iommu/arm/arm-smmu-v3/arm-smmu-v3.c
+index ae830ddfa828..9e3987f4dc15 100644
+--- a/drivers/iommu/arm/arm-smmu-v3/arm-smmu-v3.c
++++ b/drivers/iommu/arm/arm-smmu-v3/arm-smmu-v3.c
+@@ -56,13 +56,6 @@ static struct iommu_dirty_ops arm_smmu_dirty_ops;
+  */
+ static DEFINE_STATIC_KEY_FALSE(arm_smmu_erratum_repeat_tlbi_cfgi_key);
+ 
+-enum arm_smmu_msi_index {
+-	EVTQ_MSI_INDEX,
+-	GERROR_MSI_INDEX,
+-	PRIQ_MSI_INDEX,
+-	ARM_SMMU_MAX_MSIS,
+-};
+-
+ #define NUM_ENTRY_QWORDS 8
+ static_assert(sizeof(struct arm_smmu_ste) == NUM_ENTRY_QWORDS * sizeof(u64));
+ static_assert(sizeof(struct arm_smmu_cd) == NUM_ENTRY_QWORDS * sizeof(u64));
+@@ -4979,6 +4972,10 @@ static void arm_smmu_write_msi_msg(struct msi_desc *desc, struct msi_msg *msg)
+ 	struct arm_smmu_device *smmu = dev_get_drvdata(dev);
+ 	phys_addr_t *cfg = arm_smmu_msi_cfg[desc->msi_index];
+ 
++	/* Kept for arm_smmu_restore_msis() */
++	smmu->msi_msg[desc->msi_index] = *msg;
++	smmu->msi_msg_valid |= BIT(desc->msi_index);
++
+ 	doorbell = (((u64)msg->address_hi) << 32) | msg->address_lo;
+ 	doorbell &= MSI_CFG0_ADDR_MASK;
+ 
+@@ -4987,6 +4984,31 @@ static void arm_smmu_write_msi_msg(struct msi_desc *desc, struct msi_msg *msg)
+ 	writel_relaxed(ARM_SMMU_MEMATTR_DEVICE_nGnRE, smmu->base + cfg[2]);
+ }
+ 
++/*
++ * The MSIs stay allocated across system suspend, but the SMMU may have lost
++ * the *_IRQ_CFG registers. Write back what the MSI core programmed last.
++ */
++static void arm_smmu_restore_msis(struct arm_smmu_device *smmu)
++{
++	int i;
++
++	for (i = 0; i < ARM_SMMU_MAX_MSIS; i++) {
++		struct msi_msg *msg = &smmu->msi_msg[i];
++		phys_addr_t *cfg = arm_smmu_msi_cfg[i];
++		phys_addr_t doorbell;
++
++		if (!(smmu->msi_msg_valid & BIT(i)))
++			continue;
++
++		doorbell = (((u64)msg->address_hi) << 32) | msg->address_lo;
++		doorbell &= MSI_CFG0_ADDR_MASK;
++
++		writeq_relaxed(doorbell, smmu->base + cfg[0]);
++		writel_relaxed(msg->data, smmu->base + cfg[1]);
++		writel_relaxed(ARM_SMMU_MEMATTR_DEVICE_nGnRE, smmu->base + cfg[2]);
++	}
++}
++
+ static void arm_smmu_setup_msis(struct arm_smmu_device *smmu)
+ {
+ 	int ret, nvec = ARM_SMMU_MAX_MSIS;
+@@ -5089,11 +5111,13 @@ static int arm_smmu_setup_irqs(struct arm_smmu_device *smmu, bool resume)
+ 	 * the Linux IRQs and re-running MSI allocation; otherwise request_irq()
+ 	 * hits the still-registered handler (-EBUSY) and arm_smmu_setup_msis()
+ 	 * clobbers the *_IRQ_CFG0 registers when the MSI domain is transiently
+-	 * absent (ITS not resumed yet). The SMMU was not power-cycled, so the
+-	 * MSI address/data programmed at probe are still valid - just re-enable
+-	 * IRQ_CTRL below.
++	 * absent (ITS not resumed yet). The MSI address/data are written back
++	 * from the copy taken when they were programmed, in case the SMMU lost
++	 * them, then IRQ_CTRL is re-enabled below.
+ 	 */
+-	if (!resume) {
++	if (resume) {
++		arm_smmu_restore_msis(smmu);
++	} else {
+ 		irq = smmu->combined_irq;
+ 		if (irq) {
+ 			/*
+@@ -5981,6 +6005,12 @@ static int __maybe_unused arm_smmu_suspend(struct device *dev)
+ {
+ 	struct arm_smmu_device *smmu = dev_get_drvdata(dev);
+ 
++	/*
++	 * With SMMUEN clear the SMMU obeys GBPA: make it abort incoming
++	 * transactions rather than let them bypass translation until resume.
++	 */
++	arm_smmu_update_gbpa(smmu, GBPA_ABORT, 0);
++
+ 	/* disable smmu to clear CR0 */
+ 	arm_smmu_device_disable(smmu);
+ 
+@@ -5991,9 +6021,7 @@ static int __maybe_unused arm_smmu_resume(struct device *dev)
+ {
+ 	struct arm_smmu_device *smmu = dev_get_drvdata(dev);
+ 
+-	arm_smmu_device_reset(smmu, true);
+-
+-	return 0;
++	return arm_smmu_device_reset(smmu, true);
+ }
+ 
+ static int arm_smmu_device_probe(struct platform_device *pdev)
+diff --git a/drivers/iommu/arm/arm-smmu-v3/arm-smmu-v3.h b/drivers/iommu/arm/arm-smmu-v3/arm-smmu-v3.h
+index 838ef92524ea..13e4cdfb9a81 100644
+--- a/drivers/iommu/arm/arm-smmu-v3/arm-smmu-v3.h
++++ b/drivers/iommu/arm/arm-smmu-v3/arm-smmu-v3.h
+@@ -13,6 +13,7 @@
+ #include <linux/iommufd.h>
+ #include <linux/kernel.h>
+ #include <linux/mmzone.h>
++#include <linux/msi.h>
+ #include <linux/sizes.h>
+ 
+ struct arm_smmu_device;
+@@ -938,6 +939,13 @@ struct arm_smmu_impl_ops {
+ 			  const struct iommu_user_data *user_data);
+ };
+ 
++enum arm_smmu_msi_index {
++	EVTQ_MSI_INDEX,
++	GERROR_MSI_INDEX,
++	PRIQ_MSI_INDEX,
++	ARM_SMMU_MAX_MSIS,
++};
++
+ /* An SMMUv3 instance */
+ struct arm_smmu_device {
+ 	struct device			*dev;
+@@ -1018,6 +1026,10 @@ struct arm_smmu_device {
+ 	struct rb_root			streams;
+ 	struct mutex			streams_mutex;
+ 
++	/* Last MSI messages written, to restore *_IRQ_CFG on resume */
++	struct msi_msg			msi_msg[ARM_SMMU_MAX_MSIS];
++	unsigned int			msi_msg_valid;
++
+ 	/* Per-SID event suppression for noisy streams (e.g. PCIe DTI ATS) */
+ #define SMMU_EVT_SUPPRESS_SLOTS		8
+ #define SMMU_EVT_SUPPRESS_THRESHOLD	3

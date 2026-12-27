@@ -1,0 +1,115 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:07 +1000
+Subject: [PATCH] dmaengine: arm-dma350: reset and restore only on system
+ resume
+
+The suspend-to-RAM support put the DMAC reset pulse, the link attribute
+restore and d350_restore_ap_irq_all() into d350_runtime_resume(). The
+state they repair is lost only across system suspend (S3 / AUDSS NOC
+reset), but a runtime resume callback also runs for every ordinary
+runtime PM resume: a reset there would wipe the registers of channels
+with a transfer set up. It does not happen today only because probe
+keeps a runtime PM reference for the lifetime of the device.
+
+d350_restore_ap_irq_all() also set the AUDSS AP_IRQ bit of every
+channel of the controller, including channels no client has requested
+here, which takes their interrupt away from whoever else uses them.
+
+Leave only the clock in the runtime resume callback and do the reset
+and the restore in d350_system_resume(), after
+pm_runtime_force_resume() has turned the clock back on, in the same
+order as before. Route the interrupt only for channels that have a
+client; a channel requested later is routed in
+d350_alloc_chan_resources(), and every device_config and cyclic prep
+re-arms its own channel as before.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/dma/arm-dma350.c | 47 ++++++++++++++++++++++++----------------
+ 1 file changed, 28 insertions(+), 19 deletions(-)
+
+diff --git a/drivers/dma/arm-dma350.c b/drivers/dma/arm-dma350.c
+index 63772afa3682..84cb508bdd7e 100644
+--- a/drivers/dma/arm-dma350.c
++++ b/drivers/dma/arm-dma350.c
+@@ -314,6 +314,10 @@ static void d350_enable_ap_irq(struct d350 *dmac, int chan_id)
+ 			   BIT(chan_id), BIT(chan_id));
+ }
+ 
++/*
++ * Only channels that have a client here: the IRQ of any other channel may be
++ * routed elsewhere by its owner, and is routed to the AP when it is allocated.
++ */
+ static void d350_restore_ap_irq_all(struct d350 *dmac)
+ {
+ 	int i;
+@@ -321,8 +325,10 @@ static void d350_restore_ap_irq_all(struct d350 *dmac)
+ 	if (!dmac->remote_ctrl)
+ 		return;
+ 
+-	for (i = 0; i < dmac->nchan; i++)
+-		d350_enable_ap_irq(dmac, i);
++	for (i = 0; i < dmac->nchan; i++) {
++		if (dmac->channels[i].vc.chan.client_count)
++			d350_enable_ap_irq(dmac, i);
++	}
+ }
+ 
+ static void d350_restore_linkattr_all(struct d350 *dmac)
+@@ -1631,18 +1637,31 @@ static int __maybe_unused d350_runtime_suspend(struct device *dev)
+ }
+ 
+ static int __maybe_unused d350_runtime_resume(struct device *dev)
++{
++	struct d350 *dmac = dev_get_drvdata(dev);
++
++	if (dmac && dmac->clk)
++		return clk_prepare_enable(dmac->clk);
++	return 0;
++}
++
++static int __maybe_unused d350_system_suspend(struct device *dev)
++{
++	return pm_runtime_force_suspend(dev);
++}
++
++static int __maybe_unused d350_system_resume(struct device *dev)
+ {
+ 	struct d350 *dmac = dev_get_drvdata(dev);
+ 	int ret;
+ 
+-	if (!dmac)
+-		return 0;
++	ret = pm_runtime_force_resume(dev);
++	if (ret)
++		return ret;
+ 
+-	if (dmac->clk) {
+-		ret = clk_prepare_enable(dmac->clk);
+-		if (ret)
+-			return ret;
+-	}
++	/* Left suspended: nothing to restore, and no clock to do it with */
++	if (!dmac || pm_runtime_status_suspended(dev))
++		return 0;
+ 
+ 	/*
+ 	 * After S3 / AUDSS NOC reset the DMAC HW state is lost. Only
+@@ -1667,16 +1686,6 @@ static int __maybe_unused d350_runtime_resume(struct device *dev)
+ 	return 0;
+ }
+ 
+-static int __maybe_unused d350_system_suspend(struct device *dev)
+-{
+-	return pm_runtime_force_suspend(dev);
+-}
+-
+-static int __maybe_unused d350_system_resume(struct device *dev)
+-{
+-	return pm_runtime_force_resume(dev);
+-}
+-
+ static const struct dev_pm_ops d350_pm_ops = {
+ 	SET_SYSTEM_SLEEP_PM_OPS(d350_system_suspend, d350_system_resume)
+ 	SET_RUNTIME_PM_OPS(d350_runtime_suspend, d350_runtime_resume, NULL)

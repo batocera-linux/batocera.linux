@@ -1,0 +1,341 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:14 +1000
+Subject: [PATCH] misc: armchina-npu: restrict /dev/aipu and fix unsafe ioctl
+ paths
+
+/dev/aipu was created with mode 0666, and several ioctls any opener can
+reach were memory-unsafe:
+
+- is_user_job_valid() copied the __u32 partition_id and core_id into
+  ints and only checked the upper bound, so 0xffffffff passed and
+  indexed partitions[-1].
+- dma_buf_get(), dma_buf_attach() and dma_buf_map_attachment() return an
+  ERR_PTR, never NULL; the "!ptr" tests let an error pointer through, so
+  AIPU_IOCTL_GET_DMA_BUF_INFO, _ATTACH_DMA_BUF or _FREE_DMA_BUF with any
+  fd that is not a dma-buf oopsed.
+- GET_DMA_BUF_INFO and FREE_DMA_BUF read dmabuf->priv as struct
+  aipu_dma_buf_priv without checking that this driver exported the
+  dma-buf (another exporter's priv was leaked or freed).
+- FREE_DMA_BUF freed the backing pages and priv while the dma-buf fd
+  stayed open, and the release callback was empty: a later mmap() or
+  import of the fd used freed memory, and a process that exited without
+  the ioctl leaked the buffer. Free in the release callback instead; the
+  ioctl now only validates the fd (libaipudrv closes it right after).
+- The V3 FREE_BUF path looked a buffer up, dropped buffer_mutex, then
+  freed it, so two concurrent frees of one PA freed it twice, and any
+  file could free another file's buffer. Find and unlink in one step,
+  and only for the file that allocated it.
+
+Create the node 0660 so that only root, or a group a udev rule assigns,
+can open it. AIPU_IOCTL_REQ_IO (raw register access) stays: libaipudrv
+uses it in normal operation.
+
+Not changed here: aipu_mm_mmap_buf() still maps a buffer by PA without
+an owner check or a reference held across the lookup.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/misc/armchina-npu/aipu_dma_buf.c     | 106 ++++++++++++-------
+ drivers/misc/armchina-npu/aipu_job_manager.c |   7 +-
+ drivers/misc/armchina-npu/aipu_mm.c          |  53 +++++++++-
+ drivers/misc/armchina-npu/aipu_priv.c        |   6 +-
+ 4 files changed, 126 insertions(+), 46 deletions(-)
+
+diff --git a/drivers/misc/armchina-npu/aipu_dma_buf.c b/drivers/misc/armchina-npu/aipu_dma_buf.c
+index 72f4f4e46d7a..8d6f600618b2 100644
+--- a/drivers/misc/armchina-npu/aipu_dma_buf.c
++++ b/drivers/misc/armchina-npu/aipu_dma_buf.c
+@@ -107,8 +107,30 @@ static void aipu_dma_vunmap(struct dma_buf *dmabuf, struct iosys_map *map)
+ {
+ }
+ 
++/*
++ * The last reference to the dma-buf is gone (every fd closed, every importer
++ * detached): only now may the backing memory go. AIPU_IOCTL_FREE_DMA_BUF used
++ * to free it while the fd was still open, so a later mmap() or import of that
++ * fd used freed pages.
++ */
+ static void aipu_dma_release(struct dma_buf *dmabuf)
+ {
++	struct aipu_dma_buf_priv *priv = dmabuf->priv;
++	struct aipu_memory_manager *mm = priv->mm;
++	struct aipu_buf_desc buf;
++
++	memset(&buf, 0, sizeof(buf));
++	buf.pa = priv->dev_pa;
++	buf.dev_offset = priv->dev_pa;
++	buf.bytes = priv->bytes;
++	buf.region = AIPU_BUF_REGION_DEFAULT;
++	buf.asid = AIPU_BUF_ASID_0;
++#if !AIPU_USE_STANDARD_DMA_API_FOR_V3_2
++	if (mm->has_iommu && mm->version >= AIPU_ISA_VERSION_ZHOUYI_V3_2)
++		buf.exec_id = DMA_BUF_EXEC_ID;
++#endif
++	aipu_free_dma_iova_phy(mm, &buf, NULL);
++	kfree(priv);
+ }
+ 
+ #if ((KERNEL_VERSION(5, 6, 0) > LINUX_VERSION_CODE) && \
+@@ -127,7 +149,7 @@ void *aipu_dma_map_atomic(struct dma_buf *dmabuf, unsigned long page_num)
+ }
+ #endif
+ 
+-static struct dma_buf_ops aipu_dma_buf_ops = {
++static const struct dma_buf_ops aipu_dma_buf_ops = {
+ 	.attach = aipu_dma_buf_attach,
+ 	.detach = aipu_dma_buf_detach,
+ 	.map_dma_buf = aipu_map_dma_buf,
+@@ -219,7 +241,7 @@ int aipu_alloc_dma_buf(struct aipu_memory_manager *mm, struct aipu_dma_buf_reque
+ 		}
+ 	}
+ 
+-	priv = devm_kzalloc(mm->dev, sizeof(*priv), GFP_KERNEL);
++	priv = kzalloc(sizeof(*priv), GFP_KERNEL);
+ 	if (!priv) {
+ 		ret = -ENOMEM;
+ 		goto fail;
+@@ -248,12 +270,17 @@ int aipu_alloc_dma_buf(struct aipu_memory_manager *mm, struct aipu_dma_buf_reque
+ 
+ 	if(mm->version >= AIPU_ISA_VERSION_ZHOUYI_V3_2)
+ 		block->dmabuf = dmabuf;
+-	request->fd = dma_buf_fd(dmabuf, exp.flags);
++	ret = dma_buf_fd(dmabuf, exp.flags);
++	if (ret < 0) {
++		/* drops the only reference: aipu_dma_release() frees it all */
++		dma_buf_put(dmabuf);
++		return ret;
++	}
++	request->fd = ret;
+ 	return 0;
+ 
+ fail:
+-	if (priv)
+-		devm_kfree(mm->dev, priv);
++	kfree(priv);
+ 	if(mm->version >= AIPU_ISA_VERSION_ZHOUYI_V3_2)
+ 		aipu_free_dma_iova_phy(mm, &inter_req.desc, NULL);
+ 	else
+@@ -261,44 +288,44 @@ int aipu_alloc_dma_buf(struct aipu_memory_manager *mm, struct aipu_dma_buf_reque
+ 	return ret;
+ }
+ 
++/*
++ * A dma-buf fd from user space: it must be a dma-buf, and one of ours, before
++ * its priv is read as struct aipu_dma_buf_priv. dma_buf_get() returns an
++ * ERR_PTR, never NULL.
++ */
++static struct dma_buf *aipu_dma_buf_get_own(int fd)
++{
++	struct dma_buf *dmabuf = dma_buf_get(fd);
++
++	if (IS_ERR(dmabuf))
++		return dmabuf;
++	if (dmabuf->ops != &aipu_dma_buf_ops) {
++		dma_buf_put(dmabuf);
++		return ERR_PTR(-EINVAL);
++	}
++	return dmabuf;
++}
++
++/*
++ * AIPU_IOCTL_FREE_DMA_BUF: the memory is freed by aipu_dma_release() when the
++ * last reference goes, which for libaipudrv is the close() of the fd right
++ * after this ioctl. Here the fd is only checked.
++ */
+ int aipu_free_dma_buf(struct aipu_memory_manager *mm, int fd)
+ {
+-	int ret = 0;
+-	struct aipu_buf_desc buf;
+ 	struct dma_buf *dmabuf = NULL;
+-	struct aipu_dma_buf_priv *priv = NULL;
+ 
+ 	if (!mm || fd <= 0)
+ 		return -EINVAL;
+ 
+-	dmabuf = dma_buf_get(fd);
+-	if (!dmabuf) {
++	dmabuf = aipu_dma_buf_get_own(fd);
++	if (IS_ERR(dmabuf)) {
+ 		dev_err(mm->dev, "can't get dmabuf by fd.\n");
+ 		return -EINVAL;
+ 	}
+ 
+-	priv = (struct aipu_dma_buf_priv *)dmabuf->priv;
+-
+-	buf.pa = priv->dev_pa;
+-	buf.dev_offset = priv->dev_pa;
+-	buf.bytes = priv->bytes;
+-	buf.region = AIPU_BUF_REGION_DEFAULT;
+-	buf.asid = AIPU_BUF_ASID_0;
+-	if(mm->has_iommu && mm->version >= AIPU_ISA_VERSION_ZHOUYI_V3_2) {
+-#if AIPU_USE_STANDARD_DMA_API_FOR_V3_2
+-		buf.exec_id = 0;
+-#else
+-		buf.exec_id = DMA_BUF_EXEC_ID;
+-#endif
+-	} else {
+-		buf.exec_id = 0;
+-	}
+-
+-	ret = aipu_free_dma_iova_phy(mm, &buf, NULL);
+-
+-	devm_kfree(mm->dev, priv);
+ 	dma_buf_put(dmabuf);
+-	return ret;
++	return 0;
+ }
+ 
+ int aipu_get_dma_buf_info(struct aipu_dma_buf *dmabuf_info)
+@@ -309,8 +336,8 @@ int aipu_get_dma_buf_info(struct aipu_dma_buf *dmabuf_info)
+ 	if (!dmabuf_info || dmabuf_info->fd <= 0)
+ 		return -EINVAL;
+ 
+-	dmabuf = dma_buf_get(dmabuf_info->fd);
+-	if (!dmabuf)
++	dmabuf = aipu_dma_buf_get_own(dmabuf_info->fd);
++	if (IS_ERR(dmabuf))
+ 		return -EINVAL;
+ 
+ 	priv = (struct aipu_dma_buf_priv *)dmabuf->priv;
+@@ -333,17 +360,22 @@ int aipu_attach_dma_buf(struct aipu_memory_manager *mm, struct aipu_dma_buf *dma
+ 	if (!mm || !dmabuf_info || dmabuf_info->fd <= 0)
+ 		return -EINVAL;
+ 
++	/* any exporter's dma-buf may be imported; all three return ERR_PTR */
+ 	dmabuf = dma_buf_get(dmabuf_info->fd);
+-	if (!dmabuf)
+-		return -EINVAL;
++	if (IS_ERR(dmabuf))
++		return PTR_ERR(dmabuf);
+ 
+ 	attach = dma_buf_attach(dmabuf, mm->dev);
+-	if (!attach)
++	if (IS_ERR(attach)) {
++		ret = PTR_ERR(attach);
+ 		goto err_put;
++	}
+ 
+ 	table = dma_buf_map_attachment(attach, DMA_BIDIRECTIONAL);
+-	if (!table)
++	if (IS_ERR(table)) {
++		ret = PTR_ERR(table);
+ 		goto err_detach;
++	}
+ 
+ 	im_buf = devm_kzalloc(mm->dev, sizeof(*im_buf), GFP_KERNEL);
+ 	if (!im_buf) {
+diff --git a/drivers/misc/armchina-npu/aipu_job_manager.c b/drivers/misc/armchina-npu/aipu_job_manager.c
+index 000da78ed9af..88ce9db59266 100644
+--- a/drivers/misc/armchina-npu/aipu_job_manager.c
++++ b/drivers/misc/armchina-npu/aipu_job_manager.c
+@@ -253,9 +253,10 @@ inline bool is_job_ok_for_core(struct aipu_partition *core, struct aipu_job_desc
+ 
+ static bool is_user_job_valid(struct aipu_job_manager *manager, struct aipu_job_desc *user_job)
+ {
+-	int partition_id = user_job->partition_id;
+-	int core_id = user_job->core_id;
+-	int core_cnt = 0;
++	/* unsigned as in the uAPI: a negative int would pass the range checks */
++	u32 partition_id = user_job->partition_id;
++	u32 core_id = user_job->core_id;
++	u32 core_cnt = 0;
+ 	struct aipu_partition *partition = NULL;
+ 	struct aipu_partition *core = NULL;
+ 
+diff --git a/drivers/misc/armchina-npu/aipu_mm.c b/drivers/misc/armchina-npu/aipu_mm.c
+index 4a33a401a990..73dfc60af8c1 100644
+--- a/drivers/misc/armchina-npu/aipu_mm.c
++++ b/drivers/misc/armchina-npu/aipu_mm.c
+@@ -3893,6 +3893,37 @@ static struct aipu_iova_buffer *aipu_mm_v3_find_buffer_by_iova(struct aipu_memor
+ 	return NULL;
+ }
+ 
++/*
++ * aipu_mm_v3_claim_buffer_by_iova - find a buffer and unlink it for freeing
++ *
++ * Returns the buffer, off buffer_list (aipu_mm_v3_destroy_buffer_now() copes
++ * with that), NULL when there is none, or ERR_PTR(-EPERM) when @filp is set
++ * and did not allocate it.
++ */
++static struct aipu_iova_buffer *aipu_mm_v3_claim_buffer_by_iova(struct aipu_memory_manager *mm,
++							       u64 iova, struct file *filp)
++{
++	struct aipu_iova_buffer *buffer, *found = NULL;
++
++	mutex_lock(&mm->buffer_mutex);
++	list_for_each_entry(buffer, &mm->buffer_list, node) {
++		if (iova >= buffer->iova_start &&
++		    iova < buffer->iova_start + buffer->iova_size) {
++			found = buffer;
++			break;
++		}
++	}
++	if (found && filp && found->filp != filp) {
++		found = ERR_PTR(-EPERM);
++	} else if (found) {
++		list_del_init(&found->node);
++		mm->buffer_count--;
++	}
++	mutex_unlock(&mm->buffer_mutex);
++
++	return found;
++}
++
+ /**
+  * aipu_mm_v3_find_tcb_buf_no_lock - Find TCB buffer by NPU view PA in V3 custom IOVA list
+  * @mm: memory manager
+@@ -3949,8 +3980,18 @@ int aipu_free_dma_iova_phy(struct aipu_memory_manager *mm, struct aipu_buf_desc
+ 			return -EINVAL;
+ 		}
+ 		
+-		// Find and free buffer
+-		buffer = aipu_mm_v3_find_buffer_by_iova(mm, iova);
++		/*
++		 * Find the buffer and take it off buffer_list in one step, so
++		 * that two frees of one PA cannot both get it (a double free),
++		 * and only for the file that allocated it. Kernel callers
++		 * (filp == NULL, the dma-buf release) free buffers they own.
++		 */
++		buffer = aipu_mm_v3_claim_buffer_by_iova(mm, iova, filp);
++		if (IS_ERR(buffer)) {
++			dev_err(mm->dev, "V3: buffer for IOVA 0x%llx (PA 0x%llx, ASID %d) belongs to another file\n",
++				iova, desc->pa, desc->asid);
++			return PTR_ERR(buffer);
++		}
+ 		if (!buffer) {
+ 			dev_err(mm->dev, "V3: can't find buffer for IOVA 0x%llx (PA 0x%llx, ASID %d)\n",
+ 				iova, desc->pa, desc->asid);
+@@ -5213,10 +5254,12 @@ void aipu_mm_v3_destroy_buffer_now(struct aipu_memory_manager *mm,
+ 	/* Free IOVA from domain */
+ 	free_iova(iovad, buffer->iova_start >> PAGE_SHIFT);
+ 
+-	/* Remove from buffer list */
++	/* Remove from buffer list, unless the free path already claimed it */
+ 	mutex_lock(&mm->buffer_mutex);
+-	list_del(&buffer->node);
+-	mm->buffer_count--;
++	if (!list_empty(&buffer->node)) {
++		list_del_init(&buffer->node);
++		mm->buffer_count--;
++	}
+ 	mutex_unlock(&mm->buffer_mutex);
+ 
+ 	dev_dbg(mm->dev, "V3: freed buffer IOVA 0x%llx size 0x%llx ASID %d\n",
+diff --git a/drivers/misc/armchina-npu/aipu_priv.c b/drivers/misc/armchina-npu/aipu_priv.c
+index 1f29f70870ea..e6200c2540a3 100644
+--- a/drivers/misc/armchina-npu/aipu_priv.c
++++ b/drivers/misc/armchina-npu/aipu_priv.c
+@@ -15,7 +15,11 @@ static int init_misc_dev(struct aipu_priv *aipu)
+ 	aipu->misc.minor = MISC_DYNAMIC_MINOR;
+ 	aipu->misc.name = "aipu";
+ 	aipu->misc.fops = aipu->aipu_fops;
+-	aipu->misc.mode = 0666;
++	/*
++	 * The ioctls give raw access to the NPU registers and to DMA memory:
++	 * not for every local user. A udev rule can hand the node to a group.
++	 */
++	aipu->misc.mode = 0660;
+ 	return misc_register(&aipu->misc);
+ }
+ 

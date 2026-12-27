@@ -1,0 +1,142 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:16 +1000
+Subject: [PATCH] PCI: sky1: take the controller clocks by their ACPI name
+
+Deep suspend under ACPI got through suspend, but at resume no PCIe link
+trained ("link not up after resume" on all three controllers, PHY ready
+each time) and the first config read of a root port stalled the CPU
+until the hard-lockup detector fired.
+
+Under ACPI this driver binds to a platform device named
+"sky1-pcie.N.auto" (pci-sky1-acpi.c), while the Sky1 ACPI clock driver
+registers the CLKT clocks with clkdev under the ACPI device name
+("CIXH2020:02"). devm_clk_get_optional() looks them up by dev_name(),
+finds nothing and returns NULL, so axi_clk, apb_clk and refclk_b were
+NULL and every clk_prepare_enable()/clk_disable_unprepare() in this
+driver did nothing. At boot the firmware leaves the clocks running, so
+nothing showed. Across deep suspend the controller's AXI and APB clocks
+are off at resume and the driver never asked the firmware to turn them
+back on. The CIX vendor driver (sky1-pcie-cix, whose deep suspend
+resumes cleanly on the same board and firmware) takes the same clocks
+with clk_get_sys() and the ACPI device name. Do the same; a clock with
+no CLKT entry stays NULL as before, with a warning.
+
+Also, when a link is still down after the host restore, mark the
+devices behind the root port disconnected, so that their own noirq
+resume gets an error instead of stalling the CPU in a config read over
+a dead link.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/pci/controller/cadence/pci-sky1.c | 70 +++++++++++++++++++----
+ 1 file changed, 59 insertions(+), 11 deletions(-)
+
+diff --git a/drivers/pci/controller/cadence/pci-sky1.c b/drivers/pci/controller/cadence/pci-sky1.c
+index 936ef5e7a085..f438f03304ee 100644
+--- a/drivers/pci/controller/cadence/pci-sky1.c
++++ b/drivers/pci/controller/cadence/pci-sky1.c
+@@ -1669,6 +1669,41 @@ static int sky1_pcie_parse_max_payload(struct sky1_pcie *pcie)
+ 	return ret;
+ }
+ 
++static void sky1_pcie_clk_release(void *data)
++{
++	clk_put(data);
++}
++
++/*
++ * Under ACPI this driver binds to a platform device named "sky1-pcie.N.auto"
++ * (pci-sky1-acpi.c), while the Sky1 ACPI clock driver registers the CLKT
++ * clocks under the ACPI device name ("CIXH2020:02"). clk_get() looks them
++ * up by dev_name() and finds nothing, so the clocks were NULL and every
++ * clk_prepare_enable() here did nothing. That is harmless at boot, where the
++ * firmware leaves the clocks running, but across deep suspend the AXI and
++ * APB clocks of the controller are off at resume and nothing turned them
++ * back on: the link never trained and the first config read of the root
++ * port stalled the CPU. Look them up by the ACPI name, as the CIX vendor
++ * driver does. A clock without a CLKT entry stays NULL as before.
++ */
++static struct clk *sky1_pcie_get_acpi_clk(struct device *dev, const char *con_id)
++{
++	struct clk *clk;
++	int ret;
++
++	clk = clk_get_sys(acpi_dev_name(ACPI_COMPANION(dev)), con_id);
++	if (IS_ERR(clk)) {
++		dev_warn(dev, "no ACPI clock %s (%ld)\n", con_id, PTR_ERR(clk));
++		return NULL;
++	}
++
++	ret = devm_add_action_or_reset(dev, sky1_pcie_clk_release, clk);
++	if (ret)
++		return NULL;
++
++	return clk;
++}
++
+ static int sky1_pcie_parse_clocks(struct sky1_pcie *pcie)
+ {
+ 	struct device *dev = pcie->dev;
+@@ -1676,21 +1711,21 @@ static int sky1_pcie_parse_clocks(struct sky1_pcie *pcie)
+ 	struct clk *axi_clk, *apb_clk, *refclk;
+ 	int ret = 0;
+ 
+-	/* Under ACPI, firmware manages clocks (always enabled) */
+-	if (is_acpi)
+-		axi_clk = devm_clk_get_optional(dev, "axi_clk");
+-	else
+-		axi_clk = devm_clk_get(dev, "axi_clk");
++	if (is_acpi) {
++		pcie->pcie_axi_clk = sky1_pcie_get_acpi_clk(dev, "axi_clk");
++		pcie->pcie_apb_clk = sky1_pcie_get_acpi_clk(dev, "apb_clk");
++		pcie->pcie_refclk_b = sky1_pcie_get_acpi_clk(dev, "refclk_b");
++		return 0;
++	}
++
++	axi_clk = devm_clk_get(dev, "axi_clk");
+ 	if (IS_ERR(axi_clk)) {
+ 		ret = PTR_ERR(axi_clk);
+ 		dev_err(dev, "Failed to get axi_clk\n");
+ 	}
+ 	pcie->pcie_axi_clk = axi_clk;
+ 
+-	if (is_acpi)
+-		apb_clk = devm_clk_get_optional(dev, "apb_clk");
+-	else
+-		apb_clk = devm_clk_get(dev, "apb_clk");
++	apb_clk = devm_clk_get(dev, "apb_clk");
+ 	if (IS_ERR(apb_clk)) {
+ 		ret = PTR_ERR(apb_clk);
+ 		dev_err(dev, "Failed to get apb_clk\n");
+@@ -3651,6 +3686,14 @@ static int sky1_pcie_power_check(struct device *dev)
+ 	return 0;
+ }
+ 
++/* no config access below a root port whose link did not come back */
++static int sky1_pcie_set_disconnected(struct pci_dev *pdev, void *unused)
++{
++	if (!pci_is_root_bus(pdev->bus))
++		pci_dev_set_disconnected(pdev, NULL);
++	return 0;
++}
++
+ static int sky1_pcie_resume_noirq(struct device *dev)
+ {
+ 	struct sky1_pcie *pcie = dev_get_drvdata(dev);
+@@ -3683,8 +3726,13 @@ static int sky1_pcie_resume_noirq(struct device *dev)
+ 	pcie->pm_perst_untouched = false;
+ 	if (ret < 0)
+ 		dev_err(dev, "sky1_pcie_host_restore err, err=%d\n", ret);
+-	else if (!cdns_pcie_link_up(pcie->cdns_pcie))
+-		dev_warn(dev, "link not up after resume\n");
++	else if (!cdns_pcie_link_up(pcie->cdns_pcie)) {
++		struct pci_host_bridge *bridge = pci_host_bridge_from_priv(rc);
++
++		dev_err(dev, "link not up after resume, devices behind it marked disconnected\n");
++		if (bridge->bus)
++			pci_walk_bus(bridge->bus, sky1_pcie_set_disconnected, NULL);
++	}
+ 
+ 	sky1_pcie_enable_irq(pcie, true);
+ 	dev_info(dev, "%s end\n", __func__);

@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:01 +1000
+Subject: [PATCH] regulator: fixed: let ACPI devices probe again
+
+Stable 7.3.6 (upstream f7396c2dbbc1, "regulator: fixed: reject
+incompatible platform devices") makes reg_fixed_voltage_probe() return
+-ENODEV for any device without a DT node whose name is not
+"reg-fixed-voltage". The Sky1 fixed regulators are ACPI PRP0001 devices
+(compatible "regulator-fixed", config from fwnode properties, 0018), so
+they have no of_node and are named "PRP0001:NN": every one of them would
+be rejected, and the drivers that need their supplies would defer or
+fail.
+
+Also accept devices with an ACPI companion. They take their config from
+fwnode properties, never from platform_data, so the case the upstream
+check guards against (unrelated platform_data read as a
+fixed_voltage_config) does not arise for them. Armbian's cix-7.3 0033
+carries the same check.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/regulator/fixed.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/regulator/fixed.c b/drivers/regulator/fixed.c
+index f80207cc7ce7..15901f01f0ce 100644
+--- a/drivers/regulator/fixed.c
++++ b/drivers/regulator/fixed.c
+@@ -30,6 +30,7 @@
+ #include <linux/clk.h>
+ #include <linux/string.h>
+ #include <linux/property.h>
++#include <linux/acpi.h>
+ 
+ struct fixed_voltage_data {
+ 	struct regulator_desc desc;
+@@ -277,7 +278,8 @@ static int reg_fixed_voltage_probe(struct platform_device *pdev)
+ 	enum gpiod_flags gflags;
+ 	int ret;
+ 
+-	if (!pdev->dev.of_node && strcmp(pdev->name, "reg-fixed-voltage"))
++	if (!pdev->dev.of_node && !has_acpi_companion(&pdev->dev) &&
++	    strcmp(pdev->name, "reg-fixed-voltage"))
+ 		return -ENODEV;
+ 
+ 	drvdata = devm_kzalloc_obj(&pdev->dev, struct fixed_voltage_data);

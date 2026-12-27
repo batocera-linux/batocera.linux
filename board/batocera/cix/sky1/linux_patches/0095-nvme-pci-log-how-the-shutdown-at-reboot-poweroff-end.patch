@@ -1,0 +1,49 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:22:56 +1000
+Subject: [PATCH] nvme-pci: log how the shutdown at reboot/poweroff ended
+
+nvme_shutdown() is silent when the controller reports its shutdown
+complete, so a reboot log can't tell a clean shutdown from one that
+never ran. On the Orange Pi 6 the drive's SMART "Unsafe Shutdowns"
+counter goes up on every warm reboot, and the board test needs to know
+which side that comes from. Print one line with the result and the time
+it took, at warning level: "shutdown complete in N ms", or "shutdown not
+complete" with CSTS. (At a console loglevel of 4 the serial console
+shows only errors; raise it with "dmesg -n 5" before the reboot.)
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/nvme/host/pci.c | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
+
+diff --git a/drivers/nvme/host/pci.c b/drivers/nvme/host/pci.c
+index 6353e7160d94..1e6ea05ea1e3 100644
+--- a/drivers/nvme/host/pci.c
++++ b/drivers/nvme/host/pci.c
+@@ -4144,8 +4144,25 @@ static void nvme_reset_done(struct pci_dev *pdev)
+ static void nvme_shutdown(struct pci_dev *pdev)
+ {
+ 	struct nvme_dev *dev = pci_get_drvdata(pdev);
++	ktime_t t0 = ktime_get();
++	u32 csts;
+ 
+ 	nvme_disable_prepare_reset(dev, true);
++
++	/*
++	 * Say how the shutdown ended: it is silent on success, so a reboot
++	 * log cannot otherwise tell a completed shutdown from one that never
++	 * ran (Sky1 boards count an unsafe shutdown on every warm reboot).
++	 */
++	csts = readl(dev->bar + NVME_REG_CSTS);
++	if (csts != ~0U &&
++	    (csts & NVME_CSTS_SHST_MASK) == NVME_CSTS_SHST_CMPLT)
++		dev_warn(dev->ctrl.device, "shutdown complete in %lld ms\n",
++			 ktime_ms_delta(ktime_get(), t0));
++	else
++		dev_warn(dev->ctrl.device,
++			 "shutdown not complete after %lld ms (CSTS 0x%x)\n",
++			 ktime_ms_delta(ktime_get(), t0), csts);
+ }
+ 
+ /*

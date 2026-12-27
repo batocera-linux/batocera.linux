@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:22:55 +1000
+Subject: [PATCH] drm/cix: dptx: defer the probe while the DP-to-HDMI bridge
+ GPIO is not ready
+
+The pdb (bridge power-down) GPIO error was only logged, so a probe that ran
+before the GPIO provider kept an error pointer and never drove the bridge.
+Return -EPROBE_DEFER in that case. Any other error is logged and the GPIO
+is ignored, as before.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/gpu/drm/cix/dptx/trilin_dptx_cix.c | 11 ++++++++---
+ 1 file changed, 8 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/gpu/drm/cix/dptx/trilin_dptx_cix.c b/drivers/gpu/drm/cix/dptx/trilin_dptx_cix.c
+index d1553b65a14d..261735898803 100644
+--- a/drivers/gpu/drm/cix/dptx/trilin_dptx_cix.c
++++ b/drivers/gpu/drm/cix/dptx/trilin_dptx_cix.c
+@@ -229,10 +229,15 @@ static int trilin_dptx_cix_probe(struct platform_device *pdev)
+ 	if (!device_property_read_string(&pdev->dev, "dp_to_hdmi", &str_prop) &&
+ 	    !strcmp(str_prop, "yes")) {
+ 		dptx_dev->pdb_gpiod = devm_gpiod_get_optional(&pdev->dev, "pdb", GPIOD_OUT_HIGH);
+-		if (IS_ERR(dptx_dev->pdb_gpiod))
+-			dev_dbg(&pdev->dev, "failed to get pdb gpio\n");
+-		else
++		if (IS_ERR(dptx_dev->pdb_gpiod)) {
++			if (PTR_ERR(dptx_dev->pdb_gpiod) == -EPROBE_DEFER)
++				return -EPROBE_DEFER;
++			dev_warn(&pdev->dev, "failed to get pdb gpio: %ld\n",
++				 PTR_ERR(dptx_dev->pdb_gpiod));
++			dptx_dev->pdb_gpiod = NULL;
++		} else {
+ 			msleep(10);
++		}
+ 		dptx_dev->dp_to_hdmi = true;
+ 	}
+ 

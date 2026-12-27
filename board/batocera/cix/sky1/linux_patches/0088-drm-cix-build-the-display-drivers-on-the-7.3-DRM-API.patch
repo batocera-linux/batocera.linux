@@ -1,0 +1,422 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:22:52 +1000
+Subject: [PATCH] drm/cix: build the display drivers on the 7.3 DRM API
+
+The CIX display drivers (linlon-dp DPU, cix eDP panel) were written against
+the 6.x DRM API and do not build on 7.3, so track 7 shipped with DRM_CIX
+disabled and the board had no display. Three API changes are involved:
+
+- drm_atomic_private_obj_init() no longer takes an initial state. Each
+  private object type now gets an .atomic_create_state hook that allocates
+  its state, calls __drm_atomic_helper_private_obj_create_state() and sets
+  the back-pointer to its component (or pipeline); the *_obj_add() helpers
+  just register the object and return the init result. This is the same
+  conversion mainline did for komeda in komeda_private_obj.c.
+- drm_panel_init() on an embedded drm_panel is replaced by
+  devm_drm_panel_alloc(), which allocates the cix_edp_panel and initialises
+  its drm_panel in one step.
+- of_drm_get_panel_orientation() is now drm_of_get_panel_orientation(),
+  declared in <drm/drm_of.h>.
+
+With DRM_CIX, DRM_CIX_EDP_PANEL and DRM_TRILIN_DP_CIX built in and
+DRM_LINLONDP as a module, 7.3.5 builds with no warnings in drivers/gpu/drm/cix
+and creates the same DRM devices as 6.18.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/gpu/drm/cix/dptx/cix_edp_panel.c      |  12 +-
+ .../drm/cix/linlon-dp/linlondp_private_obj.c  | 223 +++++++++++-------
+ 2 files changed, 142 insertions(+), 93 deletions(-)
+
+diff --git a/drivers/gpu/drm/cix/dptx/cix_edp_panel.c b/drivers/gpu/drm/cix/dptx/cix_edp_panel.c
+index 6081aa19cdf3..3e47593d5441 100644
+--- a/drivers/gpu/drm/cix/dptx/cix_edp_panel.c
++++ b/drivers/gpu/drm/cix/dptx/cix_edp_panel.c
+@@ -38,6 +38,7 @@
+ 
+ #include <drm/drm_crtc.h>
+ #include <drm/drm_device.h>
++#include <drm/drm_of.h>
+ #include <drm/drm_panel.h>
+ #include <linux/acpi.h>
+ #include <linux/backlight.h>
+@@ -627,9 +628,10 @@ static int cix_edp_panel_probe(struct device *dev, const struct panel_desc *desc
+ 
+ 	dev_info(dev, "%s, begin\n", __func__);
+ 
+-	panel = devm_kzalloc(dev, sizeof(*panel), GFP_KERNEL);
+-	if (!panel)
+-		return -ENOMEM;
++	panel = devm_drm_panel_alloc(dev, struct cix_edp_panel, base,
++				     &cix_edp_panel_funcs, DRM_MODE_CONNECTOR_eDP);
++	if (IS_ERR(panel))
++		return PTR_ERR(panel);
+ 
+ 	panel->enabled = false;
+ 	panel->prepared = false;
+@@ -669,7 +671,7 @@ static int cix_edp_panel_probe(struct device *dev, const struct panel_desc *desc
+ 	if (has_acpi_companion(dev)) {
+ 		err = acpi_drm_get_panel_orientation(dev, &panel->orientation);
+ 	} else {
+-		err = of_drm_get_panel_orientation(dev->of_node, &panel->orientation);
++		err = drm_of_get_panel_orientation(dev->of_node, &panel->orientation);
+ 	}
+ 	
+ 	if (err) {
+@@ -689,8 +691,6 @@ static int cix_edp_panel_probe(struct device *dev, const struct panel_desc *desc
+ 	if (desc->bpc != 6 && desc->bpc != 8)
+ 		dev_warn(dev, "Expected bpc in {6,8} but got: %u\n", desc->bpc);
+ 
+-	drm_panel_init(&panel->base, dev, &cix_edp_panel_funcs,
+-		       DRM_MODE_CONNECTOR_eDP);
+ 
+ 	if (has_acpi_companion(dev)) {
+ 		err = drm_panel_acpi_backlight(&panel->base);
+diff --git a/drivers/gpu/drm/cix/linlon-dp/linlondp_private_obj.c b/drivers/gpu/drm/cix/linlon-dp/linlondp_private_obj.c
+index 04625f362c47..1d2705fcae68 100644
+--- a/drivers/gpu/drm/cix/linlon-dp/linlondp_private_obj.c
++++ b/drivers/gpu/drm/cix/linlon-dp/linlondp_private_obj.c
+@@ -42,7 +42,23 @@ static void linlondp_layer_atomic_destroy_state(struct drm_private_obj *obj,
+ 	kfree(st);
+ }
+ 
++static struct drm_private_state *
++linlondp_layer_atomic_create_state(struct drm_private_obj *obj)
++{
++	struct linlondp_layer_state *st;
++
++	st = kzalloc(sizeof(*st), GFP_KERNEL);
++	if (!st)
++		return ERR_PTR(-ENOMEM);
++
++	__drm_atomic_helper_private_obj_create_state(obj, &st->base.obj);
++	st->base.component = container_of(obj, struct linlondp_component, obj);
++
++	return &st->base.obj;
++}
++
+ static const struct drm_private_state_funcs linlondp_layer_obj_funcs = {
++	.atomic_create_state = linlondp_layer_atomic_create_state,
+ 	.atomic_duplicate_state = linlondp_layer_atomic_duplicate_state,
+ 	.atomic_destroy_state = linlondp_layer_atomic_destroy_state,
+ };
+@@ -50,16 +66,7 @@ static const struct drm_private_state_funcs linlondp_layer_obj_funcs = {
+ static int linlondp_layer_obj_add(struct linlondp_kms_dev *kms,
+ 				  struct linlondp_layer *layer)
+ {
+-	struct linlondp_layer_state *st;
+-
+-	st = kzalloc(sizeof(*st), GFP_KERNEL);
+-	if (!st)
+-		return -ENOMEM;
+-
+-	st->base.component = &layer->base;
+-	drm_atomic_private_obj_init(&kms->base, &layer->base.obj, &st->base.obj,
+-				    &linlondp_layer_obj_funcs);
+-	return 0;
++	return drm_atomic_private_obj_init(&kms->base, &layer->base.obj, &linlondp_layer_obj_funcs);
+ }
+ 
+ static struct drm_private_state *
+@@ -84,7 +91,23 @@ linlondp_scaler_atomic_destroy_state(struct drm_private_obj *obj,
+ 	kfree(to_scaler_st(priv_to_comp_st(state)));
+ }
+ 
++static struct drm_private_state *
++linlondp_scaler_atomic_create_state(struct drm_private_obj *obj)
++{
++	struct linlondp_scaler_state *st;
++
++	st = kzalloc(sizeof(*st), GFP_KERNEL);
++	if (!st)
++		return ERR_PTR(-ENOMEM);
++
++	__drm_atomic_helper_private_obj_create_state(obj, &st->base.obj);
++	st->base.component = container_of(obj, struct linlondp_component, obj);
++
++	return &st->base.obj;
++}
++
+ static const struct drm_private_state_funcs linlondp_scaler_obj_funcs = {
++	.atomic_create_state = linlondp_scaler_atomic_create_state,
+ 	.atomic_duplicate_state = linlondp_scaler_atomic_duplicate_state,
+ 	.atomic_destroy_state = linlondp_scaler_atomic_destroy_state,
+ };
+@@ -92,16 +115,7 @@ static const struct drm_private_state_funcs linlondp_scaler_obj_funcs = {
+ static int linlondp_scaler_obj_add(struct linlondp_kms_dev *kms,
+ 				   struct linlondp_scaler *scaler)
+ {
+-	struct linlondp_scaler_state *st;
+-
+-	st = kzalloc(sizeof(*st), GFP_KERNEL);
+-	if (!st)
+-		return -ENOMEM;
+-
+-	st->base.component = &scaler->base;
+-	drm_atomic_private_obj_init(&kms->base, &scaler->base.obj,
+-				    &st->base.obj, &linlondp_scaler_obj_funcs);
+-	return 0;
++	return drm_atomic_private_obj_init(&kms->base, &scaler->base.obj, &linlondp_scaler_obj_funcs);
+ }
+ 
+ static struct drm_private_state *
+@@ -126,7 +140,23 @@ linlondp_compiz_atomic_destroy_state(struct drm_private_obj *obj,
+ 	kfree(to_compiz_st(priv_to_comp_st(state)));
+ }
+ 
++static struct drm_private_state *
++linlondp_compiz_atomic_create_state(struct drm_private_obj *obj)
++{
++	struct linlondp_compiz_state *st;
++
++	st = kzalloc(sizeof(*st), GFP_KERNEL);
++	if (!st)
++		return ERR_PTR(-ENOMEM);
++
++	__drm_atomic_helper_private_obj_create_state(obj, &st->base.obj);
++	st->base.component = container_of(obj, struct linlondp_component, obj);
++
++	return &st->base.obj;
++}
++
+ static const struct drm_private_state_funcs linlondp_compiz_obj_funcs = {
++	.atomic_create_state = linlondp_compiz_atomic_create_state,
+ 	.atomic_duplicate_state = linlondp_compiz_atomic_duplicate_state,
+ 	.atomic_destroy_state = linlondp_compiz_atomic_destroy_state,
+ };
+@@ -134,17 +164,7 @@ static const struct drm_private_state_funcs linlondp_compiz_obj_funcs = {
+ static int linlondp_compiz_obj_add(struct linlondp_kms_dev *kms,
+ 				   struct linlondp_compiz *compiz)
+ {
+-	struct linlondp_compiz_state *st;
+-
+-	st = kzalloc(sizeof(*st), GFP_KERNEL);
+-	if (!st)
+-		return -ENOMEM;
+-
+-	st->base.component = &compiz->base;
+-	drm_atomic_private_obj_init(&kms->base, &compiz->base.obj,
+-				    &st->base.obj, &linlondp_compiz_obj_funcs);
+-
+-	return 0;
++	return drm_atomic_private_obj_init(&kms->base, &compiz->base.obj, &linlondp_compiz_obj_funcs);
+ }
+ 
+ static struct drm_private_state *
+@@ -169,7 +189,23 @@ linlondp_splitter_atomic_destroy_state(struct drm_private_obj *obj,
+ 	kfree(to_splitter_st(priv_to_comp_st(state)));
+ }
+ 
++static struct drm_private_state *
++linlondp_splitter_atomic_create_state(struct drm_private_obj *obj)
++{
++	struct linlondp_splitter_state *st;
++
++	st = kzalloc(sizeof(*st), GFP_KERNEL);
++	if (!st)
++		return ERR_PTR(-ENOMEM);
++
++	__drm_atomic_helper_private_obj_create_state(obj, &st->base.obj);
++	st->base.component = container_of(obj, struct linlondp_component, obj);
++
++	return &st->base.obj;
++}
++
+ static const struct drm_private_state_funcs linlondp_splitter_obj_funcs = {
++	.atomic_create_state = linlondp_splitter_atomic_create_state,
+ 	.atomic_duplicate_state = linlondp_splitter_atomic_duplicate_state,
+ 	.atomic_destroy_state = linlondp_splitter_atomic_destroy_state,
+ };
+@@ -177,18 +213,7 @@ static const struct drm_private_state_funcs linlondp_splitter_obj_funcs = {
+ static int linlondp_splitter_obj_add(struct linlondp_kms_dev *kms,
+ 				     struct linlondp_splitter *splitter)
+ {
+-	struct linlondp_splitter_state *st;
+-
+-	st = kzalloc(sizeof(*st), GFP_KERNEL);
+-	if (!st)
+-		return -ENOMEM;
+-
+-	st->base.component = &splitter->base;
+-	drm_atomic_private_obj_init(&kms->base, &splitter->base.obj,
+-				    &st->base.obj,
+-				    &linlondp_splitter_obj_funcs);
+-
+-	return 0;
++	return drm_atomic_private_obj_init(&kms->base, &splitter->base.obj, &linlondp_splitter_obj_funcs);
+ }
+ 
+ static struct drm_private_state *
+@@ -213,7 +238,23 @@ linlondp_merger_atomic_destroy_state(struct drm_private_obj *obj,
+ 	kfree(to_merger_st(priv_to_comp_st(state)));
+ }
+ 
++static struct drm_private_state *
++linlondp_merger_atomic_create_state(struct drm_private_obj *obj)
++{
++	struct linlondp_merger_state *st;
++
++	st = kzalloc(sizeof(*st), GFP_KERNEL);
++	if (!st)
++		return ERR_PTR(-ENOMEM);
++
++	__drm_atomic_helper_private_obj_create_state(obj, &st->base.obj);
++	st->base.component = container_of(obj, struct linlondp_component, obj);
++
++	return &st->base.obj;
++}
++
+ static const struct drm_private_state_funcs linlondp_merger_obj_funcs = {
++	.atomic_create_state = linlondp_merger_atomic_create_state,
+ 	.atomic_duplicate_state = linlondp_merger_atomic_duplicate_state,
+ 	.atomic_destroy_state = linlondp_merger_atomic_destroy_state,
+ };
+@@ -221,17 +262,7 @@ static const struct drm_private_state_funcs linlondp_merger_obj_funcs = {
+ static int linlondp_merger_obj_add(struct linlondp_kms_dev *kms,
+ 				   struct linlondp_merger *merger)
+ {
+-	struct linlondp_merger_state *st;
+-
+-	st = kzalloc(sizeof(*st), GFP_KERNEL);
+-	if (!st)
+-		return -ENOMEM;
+-
+-	st->base.component = &merger->base;
+-	drm_atomic_private_obj_init(&kms->base, &merger->base.obj,
+-				    &st->base.obj, &linlondp_merger_obj_funcs);
+-
+-	return 0;
++	return drm_atomic_private_obj_init(&kms->base, &merger->base.obj, &linlondp_merger_obj_funcs);
+ }
+ 
+ static struct drm_private_state *
+@@ -256,7 +287,23 @@ linlondp_improc_atomic_destroy_state(struct drm_private_obj *obj,
+ 	kfree(to_improc_st(priv_to_comp_st(state)));
+ }
+ 
++static struct drm_private_state *
++linlondp_improc_atomic_create_state(struct drm_private_obj *obj)
++{
++	struct linlondp_improc_state *st;
++
++	st = kzalloc(sizeof(*st), GFP_KERNEL);
++	if (!st)
++		return ERR_PTR(-ENOMEM);
++
++	__drm_atomic_helper_private_obj_create_state(obj, &st->base.obj);
++	st->base.component = container_of(obj, struct linlondp_component, obj);
++
++	return &st->base.obj;
++}
++
+ static const struct drm_private_state_funcs linlondp_improc_obj_funcs = {
++	.atomic_create_state = linlondp_improc_atomic_create_state,
+ 	.atomic_duplicate_state = linlondp_improc_atomic_duplicate_state,
+ 	.atomic_destroy_state = linlondp_improc_atomic_destroy_state,
+ };
+@@ -264,17 +311,7 @@ static const struct drm_private_state_funcs linlondp_improc_obj_funcs = {
+ static int linlondp_improc_obj_add(struct linlondp_kms_dev *kms,
+ 				   struct linlondp_improc *improc)
+ {
+-	struct linlondp_improc_state *st;
+-
+-	st = kzalloc(sizeof(*st), GFP_KERNEL);
+-	if (!st)
+-		return -ENOMEM;
+-
+-	st->base.component = &improc->base;
+-	drm_atomic_private_obj_init(&kms->base, &improc->base.obj,
+-				    &st->base.obj, &linlondp_improc_obj_funcs);
+-
+-	return 0;
++	return drm_atomic_private_obj_init(&kms->base, &improc->base.obj, &linlondp_improc_obj_funcs);
+ }
+ 
+ static struct drm_private_state *
+@@ -299,7 +336,23 @@ linlondp_timing_ctrlr_atomic_destroy_state(struct drm_private_obj *obj,
+ 	kfree(to_ctrlr_st(priv_to_comp_st(state)));
+ }
+ 
++static struct drm_private_state *
++linlondp_timing_ctrlr_atomic_create_state(struct drm_private_obj *obj)
++{
++	struct linlondp_compiz_state *st;
++
++	st = kzalloc(sizeof(*st), GFP_KERNEL);
++	if (!st)
++		return ERR_PTR(-ENOMEM);
++
++	__drm_atomic_helper_private_obj_create_state(obj, &st->base.obj);
++	st->base.component = container_of(obj, struct linlondp_component, obj);
++
++	return &st->base.obj;
++}
++
+ static const struct drm_private_state_funcs linlondp_timing_ctrlr_obj_funcs = {
++	.atomic_create_state = linlondp_timing_ctrlr_atomic_create_state,
+ 	.atomic_duplicate_state = linlondp_timing_ctrlr_atomic_duplicate_state,
+ 	.atomic_destroy_state = linlondp_timing_ctrlr_atomic_destroy_state,
+ };
+@@ -307,17 +360,7 @@ static const struct drm_private_state_funcs linlondp_timing_ctrlr_obj_funcs = {
+ static int linlondp_timing_ctrlr_obj_add(struct linlondp_kms_dev *kms,
+ 					 struct linlondp_timing_ctrlr *ctrlr)
+ {
+-	struct linlondp_compiz_state *st;
+-
+-	st = kzalloc(sizeof(*st), GFP_KERNEL);
+-	if (!st)
+-		return -ENOMEM;
+-
+-	st->base.component = &ctrlr->base;
+-	drm_atomic_private_obj_init(&kms->base, &ctrlr->base.obj, &st->base.obj,
+-				    &linlondp_timing_ctrlr_obj_funcs);
+-
+-	return 0;
++	return drm_atomic_private_obj_init(&kms->base, &ctrlr->base.obj, &linlondp_timing_ctrlr_obj_funcs);
+ }
+ 
+ static struct drm_private_state *
+@@ -343,7 +386,23 @@ linlondp_pipeline_atomic_destroy_state(struct drm_private_obj *obj,
+ 	kfree(priv_to_pipe_st(state));
+ }
+ 
++static struct drm_private_state *
++linlondp_pipeline_atomic_create_state(struct drm_private_obj *obj)
++{
++	struct linlondp_pipeline_state *st;
++
++	st = kzalloc(sizeof(*st), GFP_KERNEL);
++	if (!st)
++		return ERR_PTR(-ENOMEM);
++
++	__drm_atomic_helper_private_obj_create_state(obj, &st->obj);
++	st->pipe = container_of(obj, struct linlondp_pipeline, obj);
++
++	return &st->obj;
++}
++
+ static const struct drm_private_state_funcs linlondp_pipeline_obj_funcs = {
++	.atomic_create_state = linlondp_pipeline_atomic_create_state,
+ 	.atomic_duplicate_state = linlondp_pipeline_atomic_duplicate_state,
+ 	.atomic_destroy_state = linlondp_pipeline_atomic_destroy_state,
+ };
+@@ -351,17 +410,7 @@ static const struct drm_private_state_funcs linlondp_pipeline_obj_funcs = {
+ static int linlondp_pipeline_obj_add(struct linlondp_kms_dev *kms,
+ 				     struct linlondp_pipeline *pipe)
+ {
+-	struct linlondp_pipeline_state *st;
+-
+-	st = kzalloc(sizeof(*st), GFP_KERNEL);
+-	if (!st)
+-		return -ENOMEM;
+-
+-	st->pipe = pipe;
+-	drm_atomic_private_obj_init(&kms->base, &pipe->obj, &st->obj,
+-				    &linlondp_pipeline_obj_funcs);
+-
+-	return 0;
++	return drm_atomic_private_obj_init(&kms->base, &pipe->obj, &linlondp_pipeline_obj_funcs);
+ }
+ 
+ int linlondp_kms_add_private_objs(struct linlondp_kms_dev *kms,

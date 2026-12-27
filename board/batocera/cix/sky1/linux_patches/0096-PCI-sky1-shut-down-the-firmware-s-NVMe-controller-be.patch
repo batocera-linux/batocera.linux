@@ -1,0 +1,282 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:22:57 +1000
+Subject: [PATCH] PCI: sky1: shut down the firmware's NVMe controller before
+ resetting it
+
+The firmware boots from the NVMe drive and leaves its controller enabled
+at ExitBootServices. The sky1 probe then asserts PERST# (already when it
+takes the GPIO, GPIOD_OUT_LOW) and resets the PCIe controller and PHY,
+which stops the drive without a normal shutdown. On the Orange Pi 6
+(Kingston NV3) the SMART "Unsafe Shutdowns" counter goes up on every
+warm reboot, about 2% of boots the drive then needs ~17 s to become
+ready, and in half of those it never answers Set Features (Host Memory
+Buffer): probe fails and the boot falls back to Armbian.
+
+Under ACPI:
+- take the PERST# GPIO as it is (GPIOD_ASIS) and assert it in
+  sky1_pcie_really_probe(), after the hand-off, instead of in the probe
+  (sky1_pcie_reset_ep_assert() now sets the direction itself). It is
+  still asserted before sky1_pcie_reset() and held for its >=100 ms.
+- hand-off, first thing in sky1_pcie_really_probe(): touch the controller
+  only if the firmware left its link up, checked without going through
+  it: the LTSSM in L0, L0s or L1 (RCSU status register, the block the
+  probe already writes before the reset). A controller the firmware never
+  brought up is still in reset, and reading its registers is an SError
+  (seen on the first version of this patch, which read the link status
+  in sky1_pcie_probe() on every controller). A second version also
+  required the PERST# GPIO to read high and logged nothing; on the board
+  it never shut anything down, so PERST# is now only logged. Then, if
+  the device on the root port's secondary bus is an NVMe controller with
+  memory decoding on, map its BAR0 through the firmware's config space
+  and the host bridge windows, and if the controller is enabled and
+  ready, request a normal shutdown (CC.SHN) and wait up to 10 s for
+  CSTS.SHST complete.
+- every decision is logged at warning level ("nvme hand-off: PERST# gpio
+  ..., RCSU status ..., LTSSM ...", then "skipped, <why>" or "firmware's
+  controller shut down in N ms"), one or two lines per controller.
+
+Device-tree boots are unchanged. "sky1_pcie_nvme_handoff=0" on the
+command line turns the hand-off off, for A/B tests.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/pci/controller/cadence/pci-sky1.c | 190 +++++++++++++++++++++-
+ 1 file changed, 187 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/pci/controller/cadence/pci-sky1.c b/drivers/pci/controller/cadence/pci-sky1.c
+index 828eceed6895..5c682a62a397 100644
+--- a/drivers/pci/controller/cadence/pci-sky1.c
++++ b/drivers/pci/controller/cadence/pci-sky1.c
+@@ -1706,7 +1706,16 @@ static int sky1_pcie_parse_reset_gpio(struct sky1_pcie *pcie)
+ 		acpi_dev_add_driver_gpios(ACPI_COMPANION(dev),
+ 					  sky1_gpio_mappings);
+ 
+-	gpiodesc = devm_gpiod_get_optional(dev, "reset", GPIOD_OUT_LOW);
++	/*
++	 * Under ACPI the firmware has trained the link and used the endpoint
++	 * (it boots from the NVMe), so take PERST# as it is: asserting it here
++	 * would reset a running drive before sky1_pcie_nvme_handoff() can shut
++	 * it down.  sky1_pcie_reset_ep_assert() sets the direction when it
++	 * asserts PERST#.
++	 */
++	gpiodesc = devm_gpiod_get_optional(dev, "reset",
++					   ACPI_COMPANION(dev) ? GPIOD_ASIS :
++								 GPIOD_OUT_LOW);
+ 	if (IS_ERR(gpiodesc)) {
+ 		dev_err(dev, "Failed to get reset gpio\n");
+ 		return PTR_ERR(gpiodesc);
+@@ -1803,7 +1812,7 @@ static void sky1_pcie_reset_ep_assert(struct sky1_pcie *pcie)
+ 	if (pcie->reset == NULL)
+ 		return;
+ 
+-	gpiod_set_value_cansleep(pcie->reset, 0);
++	gpiod_direction_output(pcie->reset, 0);
+ 	usleep_range(PERST_DELAY_US, PERST_DELAY_US + 500);
+ }
+ 
+@@ -2789,6 +2798,8 @@ static int sky1_cdns_pcie_host_setup(struct cdns_pcie_rc *rc)
+ 	return sky1_pci_host_probe(bridge);
+ }
+ 
++static void sky1_pcie_nvme_handoff(struct sky1_pcie *pcie);
++
+ static int sky1_pcie_really_probe(void *p)
+ {
+ 	struct sky1_pcie *pcie = p;
+@@ -2797,6 +2808,10 @@ static int sky1_pcie_really_probe(void *p)
+ 	struct device *dev = pcie->dev;
+ 	int ret;
+ 
++	if (ACPI_COMPANION(dev)) {
++		sky1_pcie_nvme_handoff(pcie);
++		sky1_pcie_reset_ep_assert(pcie);
++	}
+ 	sky1_pcie_clear_macro_pwr_en(pcie);
+ 	sky1_pcie_x211_enum_lock(pcie, true);
+ 	ret = sky1_pcie_reset(pcie);
+@@ -2850,6 +2865,173 @@ static int sky1_pcie_really_probe(void *p)
+ 	return ret;
+ }
+ 
++/*
++ * NVMe hand-off from the firmware.
++ *
++ * The firmware boots from the NVMe drive and leaves its controller enabled
++ * at ExitBootServices.  The probe below then asserts PERST# and resets the
++ * PCIe controller and PHY, which stops the drive without a normal shutdown:
++ * the drive counts an unsafe shutdown on every boot, and some boots it
++ * spends ~17 s recovering at the next enable and then hangs at Set Features
++ * (Host Memory Buffer).  Shut such a controller down (CC.SHN normal, wait
++ * for CSTS.SHST complete) through the firmware's own config space and BAR
++ * before anything resets it.  ACPI boot only; "sky1_pcie_nvme_handoff=0"
++ * turns it off.
++ */
++static bool sky1_pcie_nvme_handoff_on = true;
++
++static int __init sky1_pcie_nvme_handoff_setup(char *str)
++{
++	return kstrtobool(str, &sky1_pcie_nvme_handoff_on) == 0;
++}
++__setup("sky1_pcie_nvme_handoff=", sky1_pcie_nvme_handoff_setup);
++
++#define SKY1_NVME_REG_CC		0x14
++#define SKY1_NVME_REG_CSTS		0x1c
++#define SKY1_NVME_CC_ENABLE		BIT(0)
++#define SKY1_NVME_CC_SHN_MASK		(3 << 14)
++#define SKY1_NVME_CC_SHN_NORMAL		(1 << 14)
++#define SKY1_NVME_CSTS_RDY		BIT(0)
++#define SKY1_NVME_CSTS_SHST_MASK	(3 << 2)
++#define SKY1_NVME_CSTS_SHST_CMPLT	(2 << 2)
++#define SKY1_NVME_HANDOFF_TIMEOUT_US	(10 * USEC_PER_SEC)
++#define SKY1_LTSSM_L0			16	/* "L0" in sky1_ltssm_sts_name() */
++#define SKY1_LTSSM_L1_IDLE		24	/* "L1_IDLE"; 16-24 = L0, L0s, L1 */
++
++static void sky1_pcie_nvme_handoff(struct sky1_pcie *pcie)
++{
++	struct device *dev = pcie->dev;
++	struct pci_host_bridge *bridge;
++	struct resource_entry *win, *bus;
++	struct resource *busr;
++	void __iomem *cfg, *bar;
++	u64 bus_addr, cpu_addr = 0;
++	u32 lo, hi, cc, csts, ltssm, raw, link, id, class;
++	u16 cmd;
++	int perst;
++	u8 sec;
++	ktime_t t0;
++	int ret;
++
++	if (!sky1_pcie_nvme_handoff_on || !ACPI_COMPANION(dev) ||
++	    !pcie->reg_base || !pcie->cfg_res || !pcie->status_base ||
++	    !pcie->cdns_pcie_rc)
++		return;
++	bridge = pci_host_bridge_from_priv(pcie->cdns_pcie_rc);
++	bus = resource_list_first_type(&bridge->windows, IORESOURCE_BUS);
++	if (!bus)
++		return;
++	busr = bus->res;
++
++	/*
++	 * Touch nothing behind the controller unless the firmware left it
++	 * running: a controller the firmware did not bring up is still in
++	 * reset, and any access to its registers, its ECAM window or a BAR
++	 * behind it is an SError.  The gate never goes through the
++	 * controller: the LTSSM in L0, L0s or L1 (the RCSU status register,
++	 * which the probe reads and writes before it resets the controller
++	 * anyway).  A link that is up implies PERST# is released; the PERST#
++	 * GPIO value is only logged.  Every decision is logged at warning
++	 * level for the board test.
++	 */
++	raw = readl(pcie->status_base + STATUS_REG(0));
++	ltssm = (raw >> PCIE_LTSSM_STATUS_SHIFT) & 0x3f;
++	perst = pcie->reset ? gpiod_get_value_cansleep(pcie->reset) : -1;
++	dev_warn(dev, "nvme hand-off: PERST# gpio %s %d, RCSU status 0x%08x, LTSSM %u (%s)\n",
++		 pcie->reset ? "value" : "none", perst, raw, ltssm,
++		 sky1_ltssm_sts_name(ltssm));
++	if (ltssm < SKY1_LTSSM_L0 || ltssm > SKY1_LTSSM_L1_IDLE) {
++		dev_warn(dev, "nvme hand-off: skipped, link not up\n");
++		return;
++	}
++	/* the controller is up: its own link status must agree */
++	link = readl(pcie->reg_base + IP_REG_I_DBG_STS_0);
++	if (!(link & LINK_COMPLETE)) {
++		dev_warn(dev, "nvme hand-off: skipped, controller link status 0x%08x\n",
++			 link);
++		return;
++	}
++
++	/* the root port's config space is in the controller registers */
++	sec = readb(pcie->reg_base + PCI_SECONDARY_BUS);
++	if (sec <= busr->start || sec > busr->end ||
++	    pcie->cfg_res->start + (((u64)(sec - busr->start) + 1) << 20) - 1 >
++	    pcie->cfg_res->end) {
++		dev_warn(dev, "nvme hand-off: skipped, secondary bus %u outside %pR / %pR\n",
++			 sec, busr, pcie->cfg_res);
++		return;
++	}
++
++	cfg = ioremap(pcie->cfg_res->start + ((u64)(sec - busr->start) << 20),
++		      SZ_4K);
++	if (!cfg)
++		return;
++	id = readl(cfg + PCI_VENDOR_ID);
++	class = readl(cfg + PCI_CLASS_REVISION) >> 8;
++	cmd = readw(cfg + PCI_COMMAND);
++	if (id == ~0U || class != PCI_CLASS_STORAGE_EXPRESS ||
++	    !(cmd & PCI_COMMAND_MEMORY)) {
++		dev_warn(dev, "nvme hand-off: skipped, bus %u device %08x class %06x command %04x\n",
++			 sec, id, class, cmd);
++		goto out_cfg;
++	}
++
++	lo = readl(cfg + PCI_BASE_ADDRESS_0);
++	if (lo & PCI_BASE_ADDRESS_SPACE_IO)
++		goto out_cfg;
++	hi = (lo & PCI_BASE_ADDRESS_MEM_TYPE_MASK) == PCI_BASE_ADDRESS_MEM_TYPE_64 ?
++	     readl(cfg + PCI_BASE_ADDRESS_1) : 0;
++	bus_addr = ((u64)hi << 32) | (lo & PCI_BASE_ADDRESS_MEM_MASK);
++
++	/* the BAR as the firmware set it, through the host bridge windows */
++	resource_list_for_each_entry(win, &bridge->windows) {
++		u64 a = bus_addr + win->offset;
++
++		if (resource_type(win->res) == IORESOURCE_MEM &&
++		    a >= win->res->start && a + SZ_4K - 1 <= win->res->end) {
++			cpu_addr = a;
++			break;
++		}
++	}
++	if (!cpu_addr) {
++		dev_warn(dev, "nvme hand-off: skipped, BAR 0x%llx outside the bridge windows\n",
++			 bus_addr);
++		goto out_cfg;
++	}
++
++	bar = ioremap(cpu_addr, SZ_4K);
++	if (!bar)
++		goto out_cfg;
++	cc = readl(bar + SKY1_NVME_REG_CC);
++	csts = readl(bar + SKY1_NVME_REG_CSTS);
++	if (csts == ~0U || !(cc & SKY1_NVME_CC_ENABLE) ||
++	    !(csts & SKY1_NVME_CSTS_RDY) ||
++	    (csts & SKY1_NVME_CSTS_SHST_MASK) == SKY1_NVME_CSTS_SHST_CMPLT) {
++		dev_warn(dev, "nvme hand-off: skipped, controller not running (CC 0x%x, CSTS 0x%x)\n",
++			 cc, csts);
++		goto out_bar;
++	}
++
++	t0 = ktime_get();
++	writel((cc & ~SKY1_NVME_CC_SHN_MASK) | SKY1_NVME_CC_SHN_NORMAL,
++	       bar + SKY1_NVME_REG_CC);
++	ret = readl_poll_timeout(bar + SKY1_NVME_REG_CSTS, csts,
++				 csts == ~0U ||
++				 (csts & SKY1_NVME_CSTS_SHST_MASK) ==
++					SKY1_NVME_CSTS_SHST_CMPLT,
++				 1000, SKY1_NVME_HANDOFF_TIMEOUT_US);
++	if (ret || csts == ~0U)
++		dev_warn(dev, "nvme hand-off: shutdown of the firmware's controller did not complete in %lld ms (CSTS 0x%x)\n",
++			 ktime_ms_delta(ktime_get(), t0), csts);
++	else
++		dev_warn(dev, "nvme hand-off: firmware's controller shut down in %lld ms\n",
++			 ktime_ms_delta(ktime_get(), t0));
++out_bar:
++	iounmap(bar);
++out_cfg:
++	iounmap(cfg);
++}
++
+ static int sky1_pcie_probe(struct platform_device *pdev)
+ {
+ 	struct device *dev = &pdev->dev;
+@@ -2922,7 +3104,9 @@ static int sky1_pcie_probe(struct platform_device *pdev)
+ 		goto err_vsupply_3v3;
+ 
+ 	sky1_pcie_ctrl_set_refclk_b_en(pcie, true);
+-	sky1_pcie_reset_ep_assert(pcie);
++	/* under ACPI, sky1_pcie_really_probe() asserts PERST# after the NVMe hand-off */
++	if (!ACPI_COMPANION(dev))
++		sky1_pcie_reset_ep_assert(pcie);
+ 
+ 	pm_runtime_enable(dev);
+ 	ret = pm_runtime_get_sync(dev);

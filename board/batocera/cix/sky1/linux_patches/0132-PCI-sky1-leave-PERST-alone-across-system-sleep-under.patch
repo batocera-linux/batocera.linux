@@ -1,0 +1,98 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:16 +1000
+Subject: [PATCH] PCI: sky1: leave PERST# alone across system sleep under ACPI
+
+With the pinctrl suspend Oops fixed, deep suspend (rtcwake -m mem) got
+through suspend under ACPI but resume hung: every controller's noirq
+resume returned 0, yet no link trained ("Link up" never appeared for
+the NVMe or the two NICs), and the noirq resume of the PCI devices
+below them never returned. Config reads over a link that is down
+stalled the CPUs until the hard-lockup detector fired.
+
+PERST# is a line of a cdns-gpio controller. Under ACPI this driver
+maps it with acpi_dev_add_driver_gpios(), asserts it in
+sky1_pcie_suspend_noirq() and deasserts it from sky1_pcie_start_link()
+in sky1_pcie_resume_noirq(). cdns-gpio saves its registers and gates
+its clock in the late suspend phase and restores them only in the
+early resume phase, which runs after the noirq phase. So the deassert
+in noirq resume went to a GPIO controller that was not restored yet,
+and the endpoints stayed in reset while the link was trained.
+
+The CIX vendor driver (sky1-pcie-cix, used by Armbian, whose deep
+suspend resumes cleanly on the same board and firmware) never takes
+the PERST# GPIO in ACPI mode, so it never drives PERST# across system
+sleep. Do the same: under ACPI, leave PERST# as it is in noirq suspend
+and skip the deassert of the following start_link. The device-tree
+path is unchanged. Also warn when the link is not up after the host
+restore: cdns_pcie_host_link_setup() returns 0 when the link never
+comes up, so that was silent before.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/pci/controller/cadence/pci-sky1.c | 23 +++++++++++++++++++++--
+ drivers/pci/controller/cadence/pci-sky1.h |  1 +
+ 2 files changed, 22 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/pci/controller/cadence/pci-sky1.c b/drivers/pci/controller/cadence/pci-sky1.c
+index 157af7c13a79..936ef5e7a085 100644
+--- a/drivers/pci/controller/cadence/pci-sky1.c
++++ b/drivers/pci/controller/cadence/pci-sky1.c
+@@ -2573,7 +2573,9 @@ static int sky1_pcie_start_link(struct cdns_pcie *cdns_pcie)
+ 	struct sky1_pcie *pcie = dev_get_drvdata(cdns_pcie->dev);
+ 	u32 strap_value;
+ 
+-	sky1_pcie_reset_ep_deassert(pcie);
++	/* not across system sleep under ACPI, see sky1_pcie_suspend_noirq() */
++	if (!pcie->pm_perst_untouched)
++		sky1_pcie_reset_ep_deassert(pcie);
+ 	strap_value = readl(pcie->strap_base + STRAP_REG(1));
+ 	strap_value |= LINK_TRAINING_ENABLE;
+ 	writel(strap_value, pcie->strap_base + STRAP_REG(1));
+@@ -3579,7 +3581,21 @@ static int sky1_pcie_suspend_noirq(struct device *dev)
+ 	sky1_pcie_pme_turn_off(pcie);
+ 	sky1_pcie_stop_link(pcie->cdns_pcie);
+ 	sky1_pcie_set_link_disable(pcie);
+-	sky1_pcie_reset_ep_assert(pcie);
++	/*
++	 * Under ACPI, leave PERST# alone across system sleep, as the CIX
++	 * vendor driver does (it never takes the GPIO in ACPI mode). PERST# is
++	 * a line of a cdns-gpio controller, which saves its registers and
++	 * stops its clock in the late suspend phase and restores them only in
++	 * the early resume phase, after our noirq resume. With PERST# asserted
++	 * here, no link trained in sky1_pcie_resume_noirq() (the deassert went
++	 * to a GPIO controller not restored yet), and the config reads of the
++	 * PCI devices' own noirq resume stalled the CPUs until the hard-lockup
++	 * detector fired.
++	 */
++	if (ACPI_COMPANION(dev))
++		pcie->pm_perst_untouched = true;
++	else
++		sky1_pcie_reset_ep_assert(pcie);
+ 	phy_power_off(pcie->pcie_phy);
+ 	phy_exit(pcie->pcie_phy);
+ 	sky1_pcie_ctrl_set_axi_clk_en(pcie, false);
+@@ -3664,8 +3680,11 @@ static int sky1_pcie_resume_noirq(struct device *dev)
+ 	sky1_pcie_set_linksta_slc(pcie);
+ 
+ 	ret = sky1_pcie_host_restore(rc);
++	pcie->pm_perst_untouched = false;
+ 	if (ret < 0)
+ 		dev_err(dev, "sky1_pcie_host_restore err, err=%d\n", ret);
++	else if (!cdns_pcie_link_up(pcie->cdns_pcie))
++		dev_warn(dev, "link not up after resume\n");
+ 
+ 	sky1_pcie_enable_irq(pcie, true);
+ 	dev_info(dev, "%s end\n", __func__);
+diff --git a/drivers/pci/controller/cadence/pci-sky1.h b/drivers/pci/controller/cadence/pci-sky1.h
+index ee5dae1b9ce8..1c7460ffdf50 100644
+--- a/drivers/pci/controller/cadence/pci-sky1.h
++++ b/drivers/pci/controller/cadence/pci-sky1.h
+@@ -170,6 +170,7 @@ struct sky1_pcie {
+ 	struct workqueue_struct *wk;
+ 	struct delayed_work wk_handler;
+ 	bool is_probe;
++	bool pm_perst_untouched;	/* PERST# left as it was over system sleep */
+ };
+ 
+ enum esky1_lpwr {

@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:22:56 +1000
+Subject: [PATCH] nvme-pci: let max_host_mem_size_mb be changed at run time
+
+About 1 in 40 warm reboots on the Orange Pi 6 (Kingston NV3, a DRAM-less
+drive that asks for a 64 MiB Host Memory Buffer) the controller never
+answers the Set Features (Host Memory Buffer) command that probe sends
+right after allocating the buffer. The admin timeout (60 s) then
+disables the controller, probe fails with -EINTR and the board has no
+root file system.
+
+The initramfs retry (initramfs/local-block-sky1-nvme-retry) binds the
+driver again. For its second attempt it turns the HMB off, which needs
+this parameter to be writable. A new value takes effect at the next
+probe, reset or resume of a controller; nothing else reads it, and a
+running controller keeps the buffer it has.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/nvme/host/pci.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/nvme/host/pci.c b/drivers/nvme/host/pci.c
+index f58fe6e63f7d..6353e7160d94 100644
+--- a/drivers/nvme/host/pci.c
++++ b/drivers/nvme/host/pci.c
+@@ -89,7 +89,7 @@ module_param(use_cmb_sqes, bool, 0444);
+ MODULE_PARM_DESC(use_cmb_sqes, "use controller's memory buffer for I/O SQes");
+ 
+ static unsigned int max_host_mem_size_mb = 128;
+-module_param(max_host_mem_size_mb, uint, 0444);
++module_param(max_host_mem_size_mb, uint, 0644);
+ MODULE_PARM_DESC(max_host_mem_size_mb,
+ 	"Maximum Host Memory Buffer (HMB) size per controller (in MiB)");
+ 

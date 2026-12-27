@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:33 +1000
+Subject: [PATCH] drm/cix: linlon-dp: don't put the ACPI pixel clock twice
+
+Under ACPI the pipeline's pixel clock is taken with devm_clk_get() on
+the display controller device, but linlondp_pipeline_destroy() also
+puts it with clk_put(), as it must for the DT clock from
+of_clk_get_by_name(). The devres release that follows puts the same
+clock again and faults on the poisoned list entry (paging request at
+dead000000000122 in __clk_put()).
+
+It shows on every teardown of the display controller. On my board an
+unbind of the firmware's backlight device took the eDP panel and a DP
+component down with it through device links, component_del() took the
+aggregate display device down, and the kernel oopsed in clk_put() from
+devm_clk_release().
+
+Take the ACPI clock with clk_get(), so the explicit put in
+linlondp_pipeline_destroy() is the only one, as on DT.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/gpu/drm/cix/linlon-dp/linlondp_dev.c | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/gpu/drm/cix/linlon-dp/linlondp_dev.c b/drivers/gpu/drm/cix/linlon-dp/linlondp_dev.c
+index 1f0bdc949e03..44d1e76ad974 100644
+--- a/drivers/gpu/drm/cix/linlon-dp/linlondp_dev.c
++++ b/drivers/gpu/drm/cix/linlon-dp/linlondp_dev.c
+@@ -492,8 +492,12 @@ static int linlondp_parse_pipe_acpi(struct linlondp_pipeline *pipe)
+     struct fwnode_handle *np = pipe->fwnode;
+ #if !IS_ENABLED(CONFIG_DRM_LINLONDP_CLOCK_FIXED)
+     struct clk *clk;
+-    clk = devm_clk_get(to_acpi_data_node(pipe->fwnode)->parent->dev,
+-		       pipe->fwnode->ops->get_name(pipe->fwnode));
++    /*
++     * Not devm: linlondp_pipeline_destroy() puts this clock itself, as it
++     * does the DT one, and a devres put on top of that frees it twice.
++     */
++    clk = clk_get(to_acpi_data_node(pipe->fwnode)->parent->dev,
++		  pipe->fwnode->ops->get_name(pipe->fwnode));
+     if (IS_ERR(clk)) {
+         DRM_ERROR("get pxclk for pipeline %d failed!\n", pipe->id);
+         return PTR_ERR(clk);

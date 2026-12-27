@@ -1,0 +1,858 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Entrpi <entrpi@proton.me>
+Date: Mon, 16 Feb 2026 17:28:45 +1100
+Subject: [PATCH] reset: Add Sky1 reset controllers and lookup table API
+
+Add Sky1 reset controller, audio subsystem reset controller,
+and restore the reset lookup table API for ACPI consumers.
+
+[Forward-ported from Sky1-Linux linux-sky1 57e018a patches-next (base v7.0-rc1)
+ to v7.3.5: reset lookup-table API re-added on top of the 7.x fwnode reset core: lookups are taken under rcdev->lock, and __reset_control_get() falls back to the lookup table when an ACPI fwnode has no reset description; Sky1 reset drivers replace the mainline ones; duplicate Kconfig/Makefile entries removed.]
+---
+ drivers/reset/Kconfig            |  37 +++---
+ drivers/reset/core.c             | 111 ++++++++++++++++-
+ drivers/reset/reset-sky1-audss.c | 207 +++++++++++++++++++++----------
+ drivers/reset/reset-sky1.c       | 196 ++++++++++++++++++-----------
+ include/linux/reset-controller.h |  25 ++++
+ 5 files changed, 414 insertions(+), 162 deletions(-)
+
+diff --git a/drivers/reset/Kconfig b/drivers/reset/Kconfig
+index eda9c698a95f..0ce1d05256d7 100644
+--- a/drivers/reset/Kconfig
++++ b/drivers/reset/Kconfig
+@@ -314,26 +314,6 @@ config RESET_SIMPLE
+ 	   - SiFive FU740 SoCs
+ 	   - Sophgo SoCs
+ 
+-config RESET_SKY1
+-	bool "Cix Sky1 reset controller"
+-	depends on ARCH_CIX || COMPILE_TEST
+-	select REGMAP_MMIO
+-	help
+-	  This enables the reset controller for Cix Sky1.
+-
+-config RESET_SKY1_AUDSS
+-	tristate "Cix Sky1 Audio Subsystem reset controller"
+-	depends on ARCH_CIX || COMPILE_TEST
+-	select AUXILIARY_BUS
+-	default CLK_SKY1_AUDSS
+-	help
+-	  Support for block-level software reset lines in the Cix Sky1
+-	  Audio Subsystem (AUDSS) Clock and Reset Unit. Sixteen reset
+-	  outputs for audio peripherals are controlled through the CRU
+-	  register map. The driver binds as an auxiliary device from
+-	  the AUDSS clock driver. Say M or Y here if you want to build
+-	  this driver.
+-
+ config RESET_SOCFPGA
+ 	bool "SoCFPGA Reset Driver" if COMPILE_TEST && (!ARM || !ARCH_INTEL_SOCFPGA)
+ 	default ARM && ARCH_INTEL_SOCFPGA
+@@ -457,4 +437,21 @@ source "drivers/reset/starfive/Kconfig"
+ source "drivers/reset/sti/Kconfig"
+ source "drivers/reset/tegra/Kconfig"
+ 
++config RESET_SKY1
++	bool "CIX Sky1 Reset Controller"
++	depends on ARCH_CIX || COMPILE_TEST
++	default ARCH_CIX
++	help
++	  This enables the reset controller driver for CIX Sky1 SoCs.
++
++config RESET_SKY1_AUDSS
++	tristate "CIX Sky1 Audio Subsystem Reset Controller"
++	depends on ARCH_CIX || COMPILE_TEST
++	depends on MFD_SYSCON
++	default ARCH_CIX
++	help
++	  This enables the audio subsystem reset controller for CIX Sky1
++	  SoCs. This is required for the audio subsystem including I2S
++	  controllers and DSP.
++
+ endif
+diff --git a/drivers/reset/core.c b/drivers/reset/core.c
+index 1ae7ca1e8552..92ba06283aec 100644
+--- a/drivers/reset/core.c
++++ b/drivers/reset/core.c
+@@ -30,6 +30,9 @@
+ static DEFINE_MUTEX(reset_list_mutex);
+ static LIST_HEAD(reset_controller_list);
+ 
++static DEFINE_MUTEX(reset_lookup_mutex);
++static LIST_HEAD(reset_lookup_list);
++
+ /* Protects reset_gpio_lookup_list */
+ static DEFINE_MUTEX(reset_gpio_lookup_mutex);
+ static LIST_HEAD(reset_gpio_lookup_list);
+@@ -1268,21 +1271,121 @@ __fwnode_reset_control_get(struct fwnode_handle *fwnode, const char *id, int ind
+ }
+ EXPORT_SYMBOL_GPL(__fwnode_reset_control_get);
+ 
++/**
++ * reset_controller_add_lookup - register a set of lookup entries
++ * @lookup: array of reset lookup entries
++ * @num_entries: number of entries in the lookup array
++ */
++void reset_controller_add_lookup(struct reset_control_lookup *lookup,
++				 unsigned int num_entries)
++{
++	struct reset_control_lookup *entry;
++	unsigned int i;
++
++	mutex_lock(&reset_lookup_mutex);
++	for (i = 0; i < num_entries; i++) {
++		entry = &lookup[i];
++
++		if (!entry->dev_id || !entry->provider) {
++			pr_warn("%s(): reset lookup entry badly specified, skipping\n",
++				__func__);
++			continue;
++		}
++
++		list_add_tail(&entry->list, &reset_lookup_list);
++	}
++	mutex_unlock(&reset_lookup_mutex);
++}
++EXPORT_SYMBOL_GPL(reset_controller_add_lookup);
++
++static struct reset_controller_dev *
++__reset_controller_by_name(const char *name)
++{
++	struct reset_controller_dev *rcdev;
++
++	lockdep_assert_held(&reset_list_mutex);
++
++	list_for_each_entry(rcdev, &reset_controller_list, list) {
++		if (!rcdev->dev)
++			continue;
++
++		if (!strcmp(name, dev_name(rcdev->dev)))
++			return rcdev;
++	}
++
++	return NULL;
++}
++
++static struct reset_control *
++__reset_control_get_from_lookup(struct device *dev, const char *con_id,
++				enum reset_control_flags flags)
++{
++	bool optional = flags & RESET_CONTROL_FLAGS_BIT_OPTIONAL;
++	const struct reset_control_lookup *lookup;
++	struct reset_controller_dev *rcdev;
++	const char *dev_id = dev_name(dev);
++	struct reset_control *rstc = NULL;
++
++	mutex_lock(&reset_lookup_mutex);
++
++	list_for_each_entry(lookup, &reset_lookup_list, list) {
++		if (strcmp(lookup->dev_id, dev_id))
++			continue;
++
++		if ((!con_id && !lookup->con_id) ||
++		    ((con_id && lookup->con_id) &&
++		     !strcmp(con_id, lookup->con_id))) {
++			mutex_lock(&reset_list_mutex);
++			rcdev = __reset_controller_by_name(lookup->provider);
++			if (!rcdev) {
++				mutex_unlock(&reset_list_mutex);
++				mutex_unlock(&reset_lookup_mutex);
++				/* Reset provider may not be ready yet. */
++				return ERR_PTR(-EPROBE_DEFER);
++			}
++
++			flags &= ~RESET_CONTROL_FLAGS_BIT_OPTIONAL;
++
++			scoped_guard(mutex, &rcdev->lock)
++				rstc = __reset_control_get_internal(rcdev,
++								    lookup->index,
++								    flags);
++			mutex_unlock(&reset_list_mutex);
++			break;
++		}
++	}
++
++	mutex_unlock(&reset_lookup_mutex);
++
++	if (!rstc)
++		return optional ? NULL : ERR_PTR(-ENOENT);
++
++	return rstc;
++}
++
+ struct reset_control *__reset_control_get(struct device *dev, const char *id,
+ 					  int index, enum reset_control_flags flags)
+ {
+ 	bool shared = flags & RESET_CONTROL_FLAGS_BIT_SHARED;
+ 	bool acquired = flags & RESET_CONTROL_FLAGS_BIT_ACQUIRED;
+-	bool optional = flags & RESET_CONTROL_FLAGS_BIT_OPTIONAL;
+ 	struct fwnode_handle *fwnode = dev_fwnode(dev);
++	struct reset_control *rstc;
+ 
+ 	if (WARN_ON(shared && acquired))
+ 		return ERR_PTR(-EINVAL);
+ 
+-	if (fwnode)
+-		return __fwnode_reset_control_get(fwnode, id, index, flags);
++	if (fwnode) {
++		rstc = __fwnode_reset_control_get(fwnode, id, index, flags);
++		/*
++		 * ACPI firmware (e.g. CIX Sky1) does not describe resets in the
++		 * namespace; fall back to the board lookup table there.
++		 */
++		if (is_of_node(fwnode) ||
++		    (rstc && (!IS_ERR(rstc) || PTR_ERR(rstc) != -ENOENT)))
++			return rstc;
++	}
+ 
+-	return optional ? NULL : ERR_PTR(-ENOENT);
++	return __reset_control_get_from_lookup(dev, id, flags);
+ }
+ EXPORT_SYMBOL_GPL(__reset_control_get);
+ 
+diff --git a/drivers/reset/reset-sky1-audss.c b/drivers/reset/reset-sky1-audss.c
+index fbdb818ab4c0..eaf507c0d397 100644
+--- a/drivers/reset/reset-sky1-audss.c
++++ b/drivers/reset/reset-sky1-audss.c
+@@ -1,127 +1,200 @@
+ // SPDX-License-Identifier: GPL-2.0-only
+ /*
+- * Cix Sky1 Audio Subsystem reset controller driver
++ * CIX Sky1 Audio Subsystem Reset Controller
+  *
+- * Copyright 2026 Cix Technology Group Co., Ltd.
++ * Copyright 2024 Cix Technology Group Co., Ltd.
+  */
+ 
+-#include <dt-bindings/reset/cix,sky1-audss-cru.h>
+-
+-#include <linux/auxiliary_bus.h>
++#include <linux/acpi.h>
+ #include <linux/delay.h>
+-#include <linux/device.h>
++#include <linux/device/bus.h>
++#include <linux/mfd/syscon.h>
+ #include <linux/module.h>
++#include <linux/of.h>
++#include <linux/platform_device.h>
++#include <linux/property.h>
+ #include <linux/regmap.h>
+ #include <linux/reset-controller.h>
+ 
+-#define SKY1_RESET_SLEEP_US			50
++#include <dt-bindings/reset/sky1-reset-audss.h>
+ 
+-#define AUDSS_SW_RST			0x78
++#define SKY1_AUDSS_SW_RST		0x78
+ 
+-struct sky1_audss_reset_map {
+-	unsigned int offset;
+-	unsigned int mask;
+-};
++#define SKY1_RESET_SLEEP_US		10000
+ 
+ struct sky1_audss_reset {
+ 	struct reset_controller_dev rcdev;
+ 	struct regmap *regmap;
+-	const struct sky1_audss_reset_map *map;
+-};
+-
+-static const struct sky1_audss_reset_map sky1_audss_reset_map[] = {
+-	[AUDSS_I2S0_SW_RST]   = { AUDSS_SW_RST, BIT(0) },
+-	[AUDSS_I2S1_SW_RST]   = { AUDSS_SW_RST, BIT(1) },
+-	[AUDSS_I2S2_SW_RST]   = { AUDSS_SW_RST, BIT(2) },
+-	[AUDSS_I2S3_SW_RST]   = { AUDSS_SW_RST, BIT(3) },
+-	[AUDSS_I2S4_SW_RST]   = { AUDSS_SW_RST, BIT(4) },
+-	[AUDSS_I2S5_SW_RST]   = { AUDSS_SW_RST, BIT(5) },
+-	[AUDSS_I2S6_SW_RST]   = { AUDSS_SW_RST, BIT(6) },
+-	[AUDSS_I2S7_SW_RST]   = { AUDSS_SW_RST, BIT(7) },
+-	[AUDSS_I2S8_SW_RST]   = { AUDSS_SW_RST, BIT(8) },
+-	[AUDSS_I2S9_SW_RST]   = { AUDSS_SW_RST, BIT(9) },
+-	[AUDSS_WDT_SW_RST]    = { AUDSS_SW_RST, BIT(10) },
+-	[AUDSS_TIMER_SW_RST]  = { AUDSS_SW_RST, BIT(11) },
+-	[AUDSS_MB0_SW_RST]    = { AUDSS_SW_RST, BIT(12) },
+-	[AUDSS_MB1_SW_RST]    = { AUDSS_SW_RST, BIT(13) },
+-	[AUDSS_HDA_SW_RST]    = { AUDSS_SW_RST, BIT(14) },
+-	[AUDSS_DMAC_SW_RST]   = { AUDSS_SW_RST, BIT(15) },
+ };
+ 
+-static struct sky1_audss_reset *to_sky1_audss_reset(struct reset_controller_dev *rcdev)
++static int sky1_audss_reset_update(struct sky1_audss_reset *rst,
++				   unsigned long id, bool assert)
+ {
+-	return container_of(rcdev, struct sky1_audss_reset, rcdev);
++	unsigned int bit = BIT(id);
++	unsigned int val = assert ? 0 : bit;
++
++	return regmap_update_bits(rst->regmap, SKY1_AUDSS_SW_RST, bit, val);
+ }
+ 
+-static int sky1_audss_reset_set(struct reset_controller_dev *rcdev,
+-				unsigned long id, bool assert)
++static int sky1_audss_reset(struct reset_controller_dev *rcdev,
++			    unsigned long id)
+ {
+-	struct sky1_audss_reset *priv = to_sky1_audss_reset(rcdev);
+-	const struct sky1_audss_reset_map *signal = &priv->map[id];
++	struct sky1_audss_reset *rst = container_of(rcdev, struct sky1_audss_reset, rcdev);
+ 	int ret;
+ 
+-	ret = regmap_assign_bits(priv->regmap, signal->offset,
+-				 signal->mask, !assert);
++	ret = sky1_audss_reset_update(rst, id, true);
+ 	if (ret)
+ 		return ret;
+ 
+-	fsleep(SKY1_RESET_SLEEP_US);
++	usleep_range(SKY1_RESET_SLEEP_US, SKY1_RESET_SLEEP_US * 2);
++
++	ret = sky1_audss_reset_update(rst, id, false);
++	if (ret)
++		return ret;
++
++	/* Ensure component is ready after reset release */
++	usleep_range(SKY1_RESET_SLEEP_US, SKY1_RESET_SLEEP_US * 2);
++
+ 	return 0;
+ }
+ 
+ static int sky1_audss_reset_assert(struct reset_controller_dev *rcdev,
+ 				   unsigned long id)
+ {
+-	return sky1_audss_reset_set(rcdev, id, true);
++	struct sky1_audss_reset *rst = container_of(rcdev, struct sky1_audss_reset, rcdev);
++
++	return sky1_audss_reset_update(rst, id, true);
+ }
+ 
+ static int sky1_audss_reset_deassert(struct reset_controller_dev *rcdev,
+ 				     unsigned long id)
+ {
+-	return sky1_audss_reset_set(rcdev, id, false);
++	struct sky1_audss_reset *rst = container_of(rcdev, struct sky1_audss_reset, rcdev);
++
++	return sky1_audss_reset_update(rst, id, false);
++}
++
++static int sky1_audss_reset_status(struct reset_controller_dev *rcdev,
++				   unsigned long id)
++{
++	struct sky1_audss_reset *rst = container_of(rcdev, struct sky1_audss_reset, rcdev);
++	unsigned int val;
++	int ret;
++
++	ret = regmap_read(rst->regmap, SKY1_AUDSS_SW_RST, &val);
++	if (ret)
++		return ret;
++
++	/* Reset is active-low: bit=0 means in reset */
++	return !(val & BIT(id));
+ }
+ 
+ static const struct reset_control_ops sky1_audss_reset_ops = {
+-	.assert   = sky1_audss_reset_assert,
++	.reset = sky1_audss_reset,
++	.assert = sky1_audss_reset_assert,
+ 	.deassert = sky1_audss_reset_deassert,
++	.status = sky1_audss_reset_status,
+ };
+ 
+-static int sky1_audss_reset_probe(struct auxiliary_device *adev,
+-				  const struct auxiliary_device_id *id)
++static int sky1_audss_reset_probe(struct platform_device *pdev)
+ {
+-	struct sky1_audss_reset *priv;
+-	struct device *dev = &adev->dev;
++	struct device *dev = &pdev->dev;
++	struct device_node *parent_np;
++	struct sky1_audss_reset *rst;
++	struct regmap *regmap;
++	int ret;
+ 
+-	priv = devm_kzalloc_obj(dev, *priv);
+-	if (!priv)
++	parent_np = of_get_parent(dev->of_node);
++	regmap = syscon_node_to_regmap(parent_np);
++	of_node_put(parent_np);
++
++	if (IS_ERR(regmap) && has_acpi_companion(dev)) {
++		struct fwnode_handle *fw;
++		struct device *syscon_dev;
++
++		fw = fwnode_find_reference(dev_fwnode(dev), "audss_cru", 0);
++		if (!IS_ERR(fw)) {
++			syscon_dev = bus_find_device_by_fwnode(
++					&platform_bus_type, fw);
++			fwnode_handle_put(fw);
++			if (syscon_dev) {
++				regmap = dev_get_regmap(syscon_dev, NULL);
++				put_device(syscon_dev);
++				if (!regmap)
++					regmap = ERR_PTR(-EPROBE_DEFER);
++			}
++		}
++	}
++
++	if (IS_ERR(regmap))
++		return dev_err_probe(dev, PTR_ERR(regmap),
++				     "failed to get parent regmap\n");
++
++	rst = devm_kzalloc_obj(dev, *rst);
++	if (!rst)
+ 		return -ENOMEM;
+ 
+-	priv->regmap = dev_get_regmap(dev->parent, NULL);
+-	if (!priv->regmap)
+-		return dev_err_probe(dev, -ENODEV, "failed to get parent regmap\n");
++	rst->regmap = regmap;
++	rst->rcdev.owner = THIS_MODULE;
++	rst->rcdev.nr_resets = SKY1_AUDSS_SW_RESET_NUM;
++	rst->rcdev.ops = &sky1_audss_reset_ops;
++	rst->rcdev.of_node = dev->of_node;
++	rst->rcdev.dev = dev;
++
++	ret = devm_reset_controller_register(dev, &rst->rcdev);
++	if (ret)
++		return ret;
+ 
+-	priv->map = sky1_audss_reset_map;
+-	priv->rcdev.owner = THIS_MODULE;
+-	priv->rcdev.nr_resets = ARRAY_SIZE(sky1_audss_reset_map);
+-	priv->rcdev.ops = &sky1_audss_reset_ops;
+-	priv->rcdev.of_node = dev->of_node;
+-	priv->rcdev.dev = dev;
++	/* Allow DLKL consumers (DMA, I2S, etc.) to enumerate now */
++	if (has_acpi_companion(dev))
++		acpi_dev_clear_dependencies(ACPI_COMPANION(dev));
++
++	/*
++	 * Under ACPI, consumers find reset lines via lookup table
++	 * (equivalent of DT phandle references).  Entries derived
++	 * from vendor DSDT RSTL objects on each consumer device.
++	 */
++	if (has_acpi_companion(dev)) {
++		static struct reset_control_lookup lookups[] = {
++			{ .index = 15, .dev_id = "CIXH1006:00",
++			  .con_id = "dma_reset" },
++			{ .index = 14, .dev_id = "CIXH6020:00",
++			  .con_id = "hda" },
++		};
++		int i;
++
++		for (i = 0; i < ARRAY_SIZE(lookups); i++)
++			lookups[i].provider = dev_name(dev);
++		reset_controller_add_lookup(lookups, ARRAY_SIZE(lookups));
++	}
+ 
+-	return devm_reset_controller_register(dev, &priv->rcdev);
++	return 0;
+ }
+ 
+-static const struct auxiliary_device_id sky1_audss_reset_ids[] = {
+-	{ .name = "clk_sky1_audss.reset" },
++static const struct of_device_id sky1_audss_reset_of_match[] = {
++	{ .compatible = "cix,sky1-audss-reset" },
++	{ /* sentinel */ }
++};
++MODULE_DEVICE_TABLE(of, sky1_audss_reset_of_match);
++
++#ifdef CONFIG_ACPI
++static const struct acpi_device_id sky1_audss_reset_acpi_match[] = {
++	{ "CIXH6062", 0 },
+ 	{ }
+ };
+-MODULE_DEVICE_TABLE(auxiliary, sky1_audss_reset_ids);
++MODULE_DEVICE_TABLE(acpi, sky1_audss_reset_acpi_match);
++#endif
+ 
+-static struct auxiliary_driver sky1_audss_reset_driver = {
++static struct platform_driver sky1_audss_reset_driver = {
+ 	.probe = sky1_audss_reset_probe,
+-	.id_table = sky1_audss_reset_ids,
++	.driver = {
++		.name = "sky1-audss-reset",
++		.of_match_table = sky1_audss_reset_of_match,
++		.acpi_match_table = ACPI_PTR(sky1_audss_reset_acpi_match),
++	},
+ };
+-module_auxiliary_driver(sky1_audss_reset_driver);
++module_platform_driver(sky1_audss_reset_driver);
+ 
+ MODULE_AUTHOR("Joakim Zhang <joakim.zhang@cixtech.com>");
+-MODULE_DESCRIPTION("Cix Sky1 Audio Subsystem reset driver");
++MODULE_DESCRIPTION("CIX Sky1 Audio Subsystem Reset Controller");
+ MODULE_LICENSE("GPL");
+diff --git a/drivers/reset/reset-sky1.c b/drivers/reset/reset-sky1.c
+index 18395f09bdf6..6acb70545b99 100644
+--- a/drivers/reset/reset-sky1.c
++++ b/drivers/reset/reset-sky1.c
+@@ -1,58 +1,61 @@
+ // SPDX-License-Identifier: GPL-2.0-only
+ /*
+  *
+- * CIX System Reset Controller (SRC) driver
++ * SKY1 System Reset Controller (SRC) driver
+  *
+  * Author: Jerry Zhu <jerry.zhu@cixtech.com>
+  */
+ 
++#include <linux/acpi.h>
+ #include <linux/delay.h>
+ #include <linux/mfd/syscon.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
+ #include <linux/platform_device.h>
+-#include <linux/regmap.h>
++#include <linux/property.h>
+ #include <linux/reset-controller.h>
++#include <linux/regmap.h>
++#include <dt-bindings/reset/sky1-reset.h>
++#include <dt-bindings/reset/sky1-reset-fch.h>
+ 
+-#include <dt-bindings/reset/cix,sky1-system-control.h>
+-#include <dt-bindings/reset/cix,sky1-s5-system-control.h>
+-
+-#define SKY1_RESET_SLEEP_MIN_US		50
+-#define SKY1_RESET_SLEEP_MAX_US		100
+-
++#define SKY1_RESET_SLEEP_MIN_US		10000
++#define SKY1_RESET_SLEEP_MAX_US		20000
+ struct sky1_src_signal {
+-	unsigned int offset;
+-	unsigned int bit;
++	unsigned int offset, bit;
+ };
+ 
+ struct sky1_src_variant {
+ 	const struct sky1_src_signal *signals;
+ 	unsigned int signals_num;
++	struct reset_control_ops ops;
+ };
+ 
+ struct sky1_src {
+ 	struct reset_controller_dev rcdev;
+-	const struct sky1_src_signal *signals;
+ 	struct regmap *regmap;
++	const struct sky1_src_signal *signals;
+ };
+ 
+-enum {
++enum sky1_src_registers {
+ 	CSU_PM_RESET				= 0x304,
+-	SENSORFUSION_RESET			= 0x308,
+-	SENSORFUSION_NOC_RESET			= 0x30c,
++	SENSORHUB_RESET				= 0x308,
++	SENSORHUB_NOC_RESET			= 0x30c,
++
+ 	RESET_GROUP0_S0_DOMAIN_0		= 0x400,
+ 	RESET_GROUP0_S0_DOMAIN_1		= 0x404,
+ 	RESET_GROUP1_USB_PHYS			= 0x408,
+ 	RESET_GROUP1_USB_CONTROLLERS		= 0x40c,
++
+ 	RESET_GROUP0_RCSU			= 0x800,
+ 	RESET_GROUP1_RCSU			= 0x804,
++
+ };
+ 
+-static const struct sky1_src_signal sky1_src_signals[] = {
++static const struct sky1_src_signal sky1_src_signals[SKY1_RESET_NUM] = {
+ 	/* reset group1 for s0 domain modules */
+ 	[SKY1_CSU_PM_RESET_N]		= { CSU_PM_RESET, BIT(0) },
+-	[SKY1_SENSORFUSION_RESET_N]	= { SENSORFUSION_RESET, BIT(0) },
+-	[SKY1_SENSORFUSION_NOC_RESET_N]	= { SENSORFUSION_NOC_RESET, BIT(0) },
++	[SKY1_SENSORHUB_RESET_N]	= { SENSORHUB_RESET, BIT(0) },
++	[SKY1_SENSORHUB_NOC_RESET_N]	= { SENSORHUB_NOC_RESET, BIT(0) },
+ 	[SKY1_DDRC_RESET_N]		= { RESET_GROUP0_S0_DOMAIN_0, BIT(0) },
+ 	[SKY1_GIC_RESET_N]		= { RESET_GROUP0_S0_DOMAIN_0, BIT(1) },
+ 	[SKY1_CI700_RESET_N]		= { RESET_GROUP0_S0_DOMAIN_0, BIT(2) },
+@@ -203,20 +206,16 @@ static const struct sky1_src_signal sky1_src_signals[] = {
+ 	[SKY1_RCSU_USB3_TYPEC_HOST1_RESET_N]	= { RESET_GROUP1_RCSU, BIT(17) },
+ 	[SKY1_RCSU_USB3_TYPEC_HOST2_RESET_N]	= { RESET_GROUP1_RCSU, BIT(18) },
+ 	[SKY1_VPU_RCSU_RESET_N]			= { RESET_GROUP1_RCSU, BIT(19) },
+-};
+ 
+-static const struct sky1_src_variant variant_sky1 = {
+-	.signals = sky1_src_signals,
+-	.signals_num = ARRAY_SIZE(sky1_src_signals),
+ };
+ 
+-enum {
+-	FCH_SW_RST_FUNC			= 0x8,
+-	FCH_SW_RST_BUS			= 0xc,
+-	FCH_SW_XSPI			= 0x10,
++enum sky1_src_fch_registers {
++	FCH_SW_RST_FUNC			= 0x008,
++	FCH_SW_RST_BUS			= 0x00c,
++	FCH_SW_XSPI			= 0x010,
+ };
+ 
+-static const struct sky1_src_signal sky1_src_fch_signals[] = {
++static const struct sky1_src_signal sky1_src_fch_signals[SKY1_FCH_RESET_NUM] = {
+ 	/* resets for fch_sw_rst_func */
+ 	[SW_I3C0_RST_FUNC_G_N]	= { FCH_SW_RST_FUNC, BIT(0) },
+ 	[SW_I3C0_RST_FUNC_I_N]	= { FCH_SW_RST_FUNC, BIT(1) },
+@@ -253,115 +252,170 @@ static const struct sky1_src_signal sky1_src_fch_signals[] = {
+ 	[SW_XSPI_SYS_RST_N]	= { FCH_SW_XSPI, BIT(1) },
+ };
+ 
+-static const struct sky1_src_variant variant_sky1_fch = {
+-	.signals = sky1_src_fch_signals,
+-	.signals_num = ARRAY_SIZE(sky1_src_fch_signals),
+-};
+-
+ static struct sky1_src *to_sky1_src(struct reset_controller_dev *rcdev)
+ {
+ 	return container_of(rcdev, struct sky1_src, rcdev);
+ }
+ 
+-static int sky1_reset_set(struct reset_controller_dev *rcdev,
+-			  unsigned long id, bool assert)
++static int sky1_reset_update(struct sky1_src *sky1src,
++			     unsigned long id, unsigned int value)
+ {
+-	struct sky1_src *sky1src = to_sky1_src(rcdev);
+ 	const struct sky1_src_signal *signal = &sky1src->signals[id];
+-	unsigned int value = assert ? 0 : signal->bit;
+ 
+ 	return regmap_update_bits(sky1src->regmap,
+ 				  signal->offset, signal->bit, value);
+ }
+ 
+-static int sky1_reset_assert(struct reset_controller_dev *rcdev,
++static int sky1_reset_set(struct reset_controller_dev *rcdev,
++			  unsigned long id, bool assert)
++{
++	struct sky1_src *sky1src = to_sky1_src(rcdev);
++	const unsigned int bit = sky1src->signals[id].bit;
++	unsigned int value = assert ? 0 : bit;
++
++	return sky1_reset_update(sky1src, id, value);
++}
++
++static int sky1_reset(struct reset_controller_dev *rcdev,
+ 			     unsigned long id)
+ {
+ 	sky1_reset_set(rcdev, id, true);
+ 	usleep_range(SKY1_RESET_SLEEP_MIN_US,
+ 		     SKY1_RESET_SLEEP_MAX_US);
+-	return 0;
+-}
+ 
+-static int sky1_reset_deassert(struct reset_controller_dev *rcdev,
+-			       unsigned long id)
+-{
+ 	sky1_reset_set(rcdev, id, false);
++
++	/*
++	 * Ensure component is taken out reset state by sleeping also after
++	 * deasserting the reset, Otherwise, the component may not be ready
++	 * for operation.
++	 */
+ 	usleep_range(SKY1_RESET_SLEEP_MIN_US,
+ 		     SKY1_RESET_SLEEP_MAX_US);
+ 	return 0;
+ }
+ 
+-static int sky1_reset(struct reset_controller_dev *rcdev,
+-		      unsigned long id)
++static int sky1_reset_assert(struct reset_controller_dev *rcdev,
++			     unsigned long id)
+ {
+-	sky1_reset_assert(rcdev, id);
+-	sky1_reset_deassert(rcdev, id);
+-	return 0;
++	return sky1_reset_set(rcdev, id, true);
++}
++
++static int sky1_reset_deassert(struct reset_controller_dev *rcdev,
++			       unsigned long id)
++{
++	return sky1_reset_set(rcdev, id, false);
+ }
+ 
+ static int sky1_reset_status(struct reset_controller_dev *rcdev,
+-			     unsigned long id)
++			       unsigned long id)
+ {
+ 	unsigned int value = 0;
+-	struct sky1_src *sky1src = to_sky1_src(rcdev);
+-	const struct sky1_src_signal *signal = &sky1src->signals[id];
+-
+-	regmap_read(sky1src->regmap, signal->offset, &value);
++	struct sky1_src *sky1_src = to_sky1_src(rcdev);
++	const struct sky1_src_signal *signal = &sky1_src->signals[id];
++	regmap_read(sky1_src->regmap, signal->offset, &value);
+ 	return !(value & signal->bit);
++
+ }
++static const struct sky1_src_variant variant_sky1 = {
++	.signals = sky1_src_signals,
++	.signals_num = ARRAY_SIZE(sky1_src_signals),
++	.ops = {
++		.reset	  = sky1_reset,
++		.assert   = sky1_reset_assert,
++		.deassert = sky1_reset_deassert,
++		.status   = sky1_reset_status,
++	},
++};
+ 
+-static const struct reset_control_ops sky1_src_ops = {
+-	.reset    = sky1_reset,
+-	.assert   = sky1_reset_assert,
+-	.deassert = sky1_reset_deassert,
+-	.status   = sky1_reset_status
++static const struct sky1_src_variant variant_sky1_fch = {
++	.signals = sky1_src_fch_signals,
++	.signals_num = ARRAY_SIZE(sky1_src_fch_signals),
++	.ops = {
++		.reset	  = sky1_reset,
++		.assert   = sky1_reset_assert,
++		.deassert = sky1_reset_deassert,
++		.status	  = sky1_reset_status,
++	},
+ };
+ 
+ static int sky1_reset_probe(struct platform_device *pdev)
+ {
+ 	struct sky1_src *sky1src;
+ 	struct device *dev = &pdev->dev;
+-	const struct sky1_src_variant *variant;
++	struct resource *res;
++	void __iomem *base;
++	const struct sky1_src_variant *variant = device_get_match_data(dev);
++	struct regmap_config config = {
++		.reg_bits = 32,
++		.val_bits = 32,
++		.reg_stride = 4,
++		.name = "src",
++	};
+ 
+ 	sky1src = devm_kzalloc_obj(dev, *sky1src);
+ 	if (!sky1src)
+ 		return -ENOMEM;
+ 
+-	variant = of_device_get_match_data(dev);
++	sky1src->signals = variant->signals;
++
++	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
++	if (!res)
++		return -ENOENT;
++
++	base = devm_ioremap(dev, res->start, resource_size(res));
++	if (!base)
++		return -ENOMEM;
+ 
+-	sky1src->regmap = device_node_to_regmap(dev->of_node);
++	sky1src->regmap = devm_regmap_init_mmio(dev, base, &config);
+ 	if (IS_ERR(sky1src->regmap)) {
+-		return dev_err_probe(dev, PTR_ERR(sky1src->regmap),
+-				     "Unable to get sky1-src regmap");
++		dev_err(dev, "Unable to get sky1-src regmap");
++		return PTR_ERR(sky1src->regmap);
+ 	}
+ 
+-	sky1src->signals = variant->signals;
+ 	sky1src->rcdev.owner     = THIS_MODULE;
+ 	sky1src->rcdev.nr_resets = variant->signals_num;
+-	sky1src->rcdev.ops       = &sky1_src_ops;
++	sky1src->rcdev.ops       = &variant->ops;
+ 	sky1src->rcdev.of_node   = dev->of_node;
+ 	sky1src->rcdev.dev       = dev;
+ 
+ 	return devm_reset_controller_register(dev, &sky1src->rcdev);
+ }
+ 
+-static const struct of_device_id sky1_sysreg_of_match[] = {
+-	{ .compatible = "cix,sky1-system-control", .data = &variant_sky1_fch},
+-	{ .compatible = "cix,sky1-s5-system-control", .data = &variant_sky1},
++static const struct of_device_id sky1_reset_dt_ids[] = {
++	{ .compatible = "cix,sky1-src", .data = &variant_sky1 },
++	{ .compatible = "cix,sky1-src-fch", .data = &variant_sky1_fch },
++	{ /* sentinel */ },
++};
++MODULE_DEVICE_TABLE(of, sky1_reset_dt_ids);
++
++static const struct acpi_device_id sky1_reset_acpi_match[] = {
++	{ "CIXHA020", .driver_data = (kernel_ulong_t)&variant_sky1 },
++	{ "CIXHA021", .driver_data = (kernel_ulong_t)&variant_sky1_fch },
+ 	{},
+ };
+-MODULE_DEVICE_TABLE(of, sky1_sysreg_of_match);
++MODULE_DEVICE_TABLE(acpi, sky1_reset_acpi_match);
+ 
+ static struct platform_driver sky1_reset_driver = {
+ 	.probe	= sky1_reset_probe,
+ 	.driver = {
+-		.name		= "cix,sky1-rst",
+-		.of_match_table = sky1_sysreg_of_match,
++		.name		= KBUILD_MODNAME,
++		.of_match_table	= sky1_reset_dt_ids,
++		.acpi_match_table = ACPI_PTR(sky1_reset_acpi_match),
+ 	},
+ };
+-module_platform_driver(sky1_reset_driver)
++static int __init reset_sky1_init(void)
++{
++	return platform_driver_register(&sky1_reset_driver);
++}
++subsys_initcall(reset_sky1_init);
++
++static void __exit reset_sky1_exit(void)
++{
++	platform_driver_unregister(&sky1_reset_driver);
++}
++module_exit(reset_sky1_exit);
+ 
+ MODULE_AUTHOR("Jerry Zhu <jerry.zhu@cixtech.com>");
+ MODULE_DESCRIPTION("Cix Sky1 reset driver");
+-MODULE_LICENSE("GPL");
++MODULE_LICENSE("GPL v2");
+diff --git a/include/linux/reset-controller.h b/include/linux/reset-controller.h
+index 52a5a4e81f18..6aec9f2d1f32 100644
+--- a/include/linux/reset-controller.h
++++ b/include/linux/reset-controller.h
+@@ -9,6 +9,23 @@ struct fwnode_handle;
+ struct fwnode_reference_args;
+ struct reset_controller_dev;
+ 
++/**
++ * struct reset_control_lookup - represents a single lookup entry
++ *
++ * @list: internal list of all reset lookup entries
++ * @provider: name of the reset controller device controlling this reset line
++ * @index: ID of the reset controller in the reset controller device
++ * @dev_id: name of the device associated with this reset line
++ * @con_id: name of the reset line (can be NULL)
++ */
++struct reset_control_lookup {
++	struct list_head list;
++	const char *provider;
++	unsigned int index;
++	const char *dev_id;
++	const char *con_id;
++};
++
+ /**
+  * struct reset_control_ops - reset controller driver callbacks
+  *
+@@ -74,6 +91,9 @@ void reset_controller_unregister(struct reset_controller_dev *rcdev);
+ struct device;
+ int devm_reset_controller_register(struct device *dev,
+ 				   struct reset_controller_dev *rcdev);
++
++void reset_controller_add_lookup(struct reset_control_lookup *lookup,
++				 unsigned int num_entries);
+ #else
+ static inline int reset_controller_register(struct reset_controller_dev *rcdev)
+ {
+@@ -89,6 +109,11 @@ static inline int devm_reset_controller_register(struct device *dev,
+ {
+ 	return 0;
+ }
++
++static inline void reset_controller_add_lookup(struct reset_control_lookup *lookup,
++					       unsigned int num_entries)
++{
++}
+ #endif
+ 
+ #endif

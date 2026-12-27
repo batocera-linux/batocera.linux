@@ -1,0 +1,53 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:16 +1000
+Subject: [PATCH] clk: scmi: don't gate unused clocks under ACPI
+
+In ACPI mode the CIX Sky1 SCMI clock protocol exposes about 250 clocks
+through clkdev only. Most of them belong to blocks that firmware keeps
+running and that never get a Linux consumer: the DDR controllers and
+PHY, the CI-700 interconnect and DSU PLLs, the CPU PLLs, the PCIe
+reference clock, and the UART and I2C APB clocks.
+
+clk_disable_unused() turns all of them off at late_initcall_sync. The
+board then hard-locks about ten seconds later, with no backtrace. Booting
+with clk_ignore_unused avoids it, which is why the cix-p1 command line
+carries that parameter.
+
+Mark the SCMI clocks CLK_IGNORE_UNUSED when the provider comes from ACPI,
+so the kernel boots without relying on the command line. Clocks that a
+driver enables and disables are handled as before.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/clk/clk-scmi.c | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/drivers/clk/clk-scmi.c b/drivers/clk/clk-scmi.c
+index 0d57667b9ccb..50dda7252956 100644
+--- a/drivers/clk/clk-scmi.c
++++ b/drivers/clk/clk-scmi.c
+@@ -5,6 +5,7 @@
+  * Copyright (C) 2018-2024 ARM Ltd.
+  */
+ 
++#include <linux/acpi.h>
+ #include <linux/bits.h>
+ #include <linux/clk-provider.h>
+ #include <linux/clkdev.h>
+@@ -189,6 +190,15 @@ static int scmi_clk_ops_init(struct device *dev, struct scmi_clk *sclk,
+ 		.parent_data = sclk->parent_data,
+ 	};
+ 
++	/*
++	 * Under ACPI the SCMI clocks are only reachable through clkdev and
++	 * most of the firmware-owned ones (DDR, interconnect, CPU PLLs, UART
++	 * and I2C bus clocks) never get a Linux consumer.  Gating them from
++	 * clk_disable_unused() hangs the SoC, so leave unused clocks alone.
++	 */
++	if (has_acpi_companion(dev))
++		init.flags |= CLK_IGNORE_UNUSED;
++
+ 	sclk->hw.init = &init;
+ 	ret = devm_clk_hw_register(dev, &sclk->hw);
+ 	if (ret)

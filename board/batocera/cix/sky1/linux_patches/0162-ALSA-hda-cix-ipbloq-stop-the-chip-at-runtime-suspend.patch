@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:32 +1000
+Subject: [PATCH] ALSA: hda: cix-ipbloq: stop the chip at runtime suspend after
+ a failed probe
+
+The async probe starts CORB/RIRB in azx_init_chip(). If codec probing,
+codec configuration or card registration then fails, chip->running
+stays 0. Runtime suspend stops the chip only when running is set, so it
+gates the clocks with the chip still started and bus->chip_init still
+set. The driver core lets the device runtime suspend again before
+remove(), so at unbind or rmmod dev_free() sees chip_init and calls
+azx_stop_chip() on a controller with its clocks gated. That register
+access faults on this SoC.
+
+Also stop the chip at runtime suspend when chip_init is set.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ sound/hda/controllers/cix-ipbloq.c | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/sound/hda/controllers/cix-ipbloq.c b/sound/hda/controllers/cix-ipbloq.c
+index 0da2bd561e3b..d22458824324 100644
+--- a/sound/hda/controllers/cix-ipbloq.c
++++ b/sound/hda/controllers/cix-ipbloq.c
+@@ -976,7 +976,12 @@ static int __maybe_unused cix_ipbloq_hda_runtime_suspend(struct device *dev)
+ 
+ 	dev_dbg(dev, "%s\n", __func__);
+ 
+-	if (chip && chip->running) {
++	/*
++	 * A probe that fails after azx_init_chip() leaves running at 0 with
++	 * CORB/RIRB started. Stop the chip then too: otherwise chip_init stays
++	 * set and dev_free() stops it later with its clocks gated.
++	 */
++	if (chip && (chip->running || azx_bus(chip)->chip_init)) {
+ 		azx_stop_chip(chip);
+ 		azx_enter_link_reset(chip);
+ 	}

@@ -1,0 +1,119 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:24 +1000
+Subject: [PATCH] PCI: sky1: don't warn about the AER interrupt replayed at
+ resume
+
+Since v2026.12.11 (7.3.8 + 0147-0154) every deep-suspend resume logs,
+once per controller and right after the last noirq resume:
+
+  sky1-pcie sky1-pcie.2.auto: spurious AER irq 55 (aer_nf), no error status (1 in a row)
+  sky1-pcie sky1-pcie.3.auto: spurious AER irq 61 (aer_nf), no error status (1 in a row)
+  sky1-pcie sky1-pcie.4.auto: spurious AER irq 67 (aer_nf), no error status (1 in a row)
+
+10 of 10 resumes in the release test, 70 of 70 in the 0149 soak; none
+in the 30-resume soak of v2026.12.08. Nothing is latched when the
+handler runs: the links come back up in sky1_pcie_resume_noirq() while
+device interrupts are still off, sky1_pcie_enable_irq() then clears
+the local status those transitions latched, and the interrupt core
+replays the edge it kept when it turns the line back on. The guard
+counts it too, though one per resume can't reach the limit.
+
+Let each AER line have one interrupt with no error status in the first
+second after the noirq resume, at debug level and not counted. A second
+one, or one later, is handled as before.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/pci/controller/cadence/pci-sky1.c | 43 +++++++++++++++++++++++
+ drivers/pci/controller/cadence/pci-sky1.h |  2 ++
+ 2 files changed, 45 insertions(+)
+
+diff --git a/drivers/pci/controller/cadence/pci-sky1.c b/drivers/pci/controller/cadence/pci-sky1.c
+index beb425c47450..86383337f663 100644
+--- a/drivers/pci/controller/cadence/pci-sky1.c
++++ b/drivers/pci/controller/cadence/pci-sky1.c
+@@ -788,6 +788,7 @@ static const char *sky1_pcie_aer_irq_name(struct sky1_pcie *pcie, int irq)
+  */
+ #define SKY1_AER_REARM_DELAY_MS		2000
+ #define SKY1_AER_REARM_MAX		5
++#define SKY1_AER_RESUME_GRACE_MS	1000
+ /*
+  * Bursts that are this far apart are not one storm: start counting the
+  * re-enables again, or a line that sees a burst now and then (a link
+@@ -917,6 +918,24 @@ static irqreturn_t sky1_pcie_aer_irq_handler(int irq, void *arg)
+ 			return local ? IRQ_HANDLED : IRQ_NONE;
+ 		}
+ 
++		/*
++		 * The first one on each line right after a system resume, with
++		 * nothing latched: the link came back up during the noirq resume
++		 * while the line was off, sky1_pcie_enable_irq() then cleared what
++		 * it latched, and the interrupt core replays the edge it kept.
++		 * Expected, so neither warn nor count it.
++		 */
++		if (!local && g->resume_replay) {
++			g->resume_replay = false;
++			if (time_before(jiffies, g->resume_until)) {
++				spin_unlock_irqrestore(&pcie->aer_lock, flags);
++				dev_dbg(pcie->dev,
++					"AER irq %d (%s): no error status right after resume, ignored\n",
++					irq, sky1_pcie_aer_irq_name(pcie, irq));
++				return IRQ_HANDLED;
++			}
++		}
++
+ 		/*
+ 		 * Nothing latched (not ours, or a source we cannot clear), or only
+ 		 * the LTSSM indication: both count towards the guard below, so a
+@@ -1038,6 +1057,29 @@ static int sky1_pcie_request_irq(struct sky1_pcie *pcie)
+ 	return 0;
+ }
+ 
++/*
++ * Called at the end of the noirq resume: allow each AER line one interrupt
++ * with no error status in the next SKY1_AER_RESUME_GRACE_MS without a warning
++ * (see sky1_pcie_aer_irq_handler()).
++ */
++static void __maybe_unused sky1_pcie_aer_resumed(struct sky1_pcie *pcie)
++{
++	unsigned long flags;
++	int i;
++
++	spin_lock_irqsave(&pcie->aer_lock, flags);
++	for (i = 0; i < ARRAY_SIZE(pcie->aer_guard); i++) {
++		struct sky1_aer_guard *g = &pcie->aer_guard[i];
++
++		if (!g->requested)
++			continue;
++		g->resume_replay = true;
++		g->resume_until = jiffies +
++				  msecs_to_jiffies(SKY1_AER_RESUME_GRACE_MS);
++	}
++	spin_unlock_irqrestore(&pcie->aer_lock, flags);
++}
++
+ static void sky1_pcie_disable_irq(struct sky1_pcie *pcie)
+ {
+ 	/* AER lines first, then their pending re-enables (see sky1_pcie_aer_stop()). */
+@@ -3729,6 +3771,7 @@ static int sky1_pcie_resume_noirq(struct device *dev)
+ 	}
+ 
+ 	sky1_pcie_enable_irq(pcie, true);
++	sky1_pcie_aer_resumed(pcie);
+ 	dev_info(dev, "%s end\n", __func__);
+ 	return ret;
+ }
+diff --git a/drivers/pci/controller/cadence/pci-sky1.h b/drivers/pci/controller/cadence/pci-sky1.h
+index 1c7460ffdf50..bfe4e1e6809c 100644
+--- a/drivers/pci/controller/cadence/pci-sky1.h
++++ b/drivers/pci/controller/cadence/pci-sky1.h
+@@ -163,6 +163,8 @@ struct sky1_pcie {
+ 		bool off;		/* switched off by the guard */
+ 		bool rearm_pending;	/* rearm_work will switch it back on */
+ 		bool requested;		/* the interrupt was requested */
++		bool resume_replay;	/* resume_until applies (see sky1_pcie_aer_resumed()) */
++		unsigned long resume_until;	/* jiffies: end of the after-resume window */
+ 		struct delayed_work rearm_work;
+ 	} aer_guard[3];
+ 

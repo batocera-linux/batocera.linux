@@ -1,0 +1,137 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:22 +1000
+Subject: [PATCH] drm/cix: dptx: start the stream when the sink wakes up after
+ an early enable
+
+After a deep suspend with a monitor on DP, the resume modeset reaches
+trilin_dp_enable() before the sink answers on AUX. The core is not
+READY, so the driver logs "[host not ready]" and returns 0 without
+starting the stream. KMS believes the CRTC is active, nothing asks for
+another modeset, and the screen stays dark until something else does a
+full modeset. Every resume with an active console on my board logs:
+
+  trilin-dptx-cix CIXH502F:04: [drm:trilin_dp_enable][warn][host not ready]
+
+and the next suspend's disable path finds no stream to stop.
+
+Remember the skipped enable and let hpd_event_work poll for the sink
+(every 500 ms, 20 tries). When it is connected, mark the connector's
+link status BAD and send the hotplug event, the same recovery the HPD
+bounce path uses. The client (fbcon or a compositor) then does a full
+modeset, and this time prepare() finds the sink and core_on() runs.
+A same-mode commit without the BAD link status would be a fastset and
+never call enable() again.
+
+A pending retry is dropped on suspend, and a successful enable clears
+it. On the board, the first enable after resume still lands before the
+sink answers in about half the resumes; with this change the stream is
+back about 0.4 s later every time.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/gpu/drm/cix/dptx/trilin_dptx.c | 48 ++++++++++++++++++++++++++
+ drivers/gpu/drm/cix/dptx/trilin_dptx.h |  8 +++++
+ 2 files changed, 56 insertions(+)
+
+diff --git a/drivers/gpu/drm/cix/dptx/trilin_dptx.c b/drivers/gpu/drm/cix/dptx/trilin_dptx.c
+index ee38c621490d..a7e3b6831064 100644
+--- a/drivers/gpu/drm/cix/dptx/trilin_dptx.c
++++ b/drivers/gpu/drm/cix/dptx/trilin_dptx.c
+@@ -2880,6 +2880,8 @@ int trilin_dp_deinit_config(struct trilin_dp *dp)
+ }
+ 
+ #define DP_HPD_MAX_TRIES 100
++#define DP_ENABLE_MAX_RETRIES 20
++#define DP_ENABLE_RETRY_MS 500
+ 
+ /*hdp event handle plug in and out*/
+ static void trilin_dp_hpd_event_work_func(struct work_struct *work)
+@@ -2912,6 +2914,39 @@ static void trilin_dp_hpd_event_work_func(struct work_struct *work)
+ 	drm_helper_probe_detect(&dp->connector.base, NULL, false);
+ 
+ 	connected = (dp->status == connector_status_connected);
++
++	/*
++	 * KMS enabled the encoder while the sink was still waking up (the
++	 * resume modeset runs before the monitor answers on AUX), so the
++	 * stream was never started and the screen stays dark although the
++	 * CRTC is active. Once the sink is back, flag the link as bad and
++	 * send the hotplug event, so userspace (fbcon included) does the
++	 * modeset that starts the stream. Until then, poll a bounded number
++	 * of times; a real plug event also ends up here.
++	 */
++	if (dp->enable_skipped) {
++		if (connected && dp->drm) {
++			dp->enable_skipped = false;
++			DP_INFO("sink back after a skipped enable, requesting a modeset\n");
++			/*
++			 * A same-mode commit would otherwise be a fastset that
++			 * never calls the encoder's enable again.
++			 */
++			drm_connector_set_link_status_property(&dp->connector.base,
++							       DRM_MODE_LINK_STATUS_BAD);
++			if (dp->plugin) {
++				drm_kms_helper_connector_hotplug_event(&dp->connector.base);
++				return;
++			}
++			/* new plug: the normal path below sends the event */
++		} else if (++dp->enable_retries < DP_ENABLE_MAX_RETRIES)
++			queue_delayed_work(system_freezable_wq,
++					   &dp->hpd_event_work,
++					   msecs_to_jiffies(DP_ENABLE_RETRY_MS));
++		else
++			dp->enable_skipped = false;
++	}
++
+ 	if (dp->plugin == connected) {
+ 		/*
+ 		 * HPD bounce recovery: if we think we're already connected but
+@@ -3089,6 +3124,7 @@ int trilin_dp_pm_prepare(struct trilin_dp *dp)
+ 	}
+ 	dp->status = connector_status_unknown;
+ 	dp->state &= ~DP_STATE_CONNECTED;
++	dp->enable_skipped = false;
+ 	mutex_unlock(&dp->session_lock);
+ 	return 0;
+ }
+@@ -3270,8 +3306,20 @@ int trilin_dp_enable(struct trilin_dp *dp, struct trilin_dp_panel *dp_panel)
+ 	 */
+ 	if (!(dp->state & DP_STATE_INITIALIZED) || !(dp->state & DP_STATE_READY)) {
+ 		DP_WARN("[host not ready]");
++		/*
++		 * Not an error for KMS, but the stream is not running: let
++		 * hpd_event_work ask for a new modeset once the sink is up.
++		 */
++		if (!(dp->state & DP_STATE_SUSPENDED)) {
++			dp->enable_skipped = true;
++			dp->enable_retries = 0;
++			queue_delayed_work(system_freezable_wq,
++					   &dp->hpd_event_work,
++					   msecs_to_jiffies(DP_ENABLE_RETRY_MS));
++		}
+ 		goto end;
+ 	}
++	dp->enable_skipped = false;
+ 
+ 	rc = trilin_dp_edp_panel_prepare(dp);
+ 	if (rc)
+diff --git a/drivers/gpu/drm/cix/dptx/trilin_dptx.h b/drivers/gpu/drm/cix/dptx/trilin_dptx.h
+index 47e3713cf921..b3d6dcead193 100644
+--- a/drivers/gpu/drm/cix/dptx/trilin_dptx.h
++++ b/drivers/gpu/drm/cix/dptx/trilin_dptx.h
+@@ -460,6 +460,14 @@ struct trilin_dp {
+ 	bool sink_answered;
+ 	bool no_sink_reported;
+ 	bool connect_retried;
++	/*
++	 * enable_skipped: KMS enabled the encoder while the sink was not
++	 * connected yet (typically right after resume), so no stream was
++	 * started. hpd_event_work retries until the sink answers, then asks
++	 * userspace for a modeset. enable_retries bounds those retries.
++	 */
++	bool enable_skipped;
++	unsigned int enable_retries;
+ 	bool enabled;
+ 	bool psr_default_on;
+ 	bool psr_config_on;

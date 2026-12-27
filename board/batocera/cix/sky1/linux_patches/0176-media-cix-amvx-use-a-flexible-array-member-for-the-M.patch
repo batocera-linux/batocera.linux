@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: BOOKWORM <bookworm@localhost>
+Date: Sun, 27 Dec 2026 19:24:10 +1000
+Subject: [PATCH] media: cix: amvx: use a flexible array member for the MMU
+ pages
+
+pages[0] trips UBSAN array-index-out-of-bounds on every access.
+
+From https://github.com/lpennisi73-tech/OPI6PLUS-UBUNTU patches/fixes/9002.
+---
+ drivers/media/platform/cix/if/mvx_mmu.h | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/media/platform/cix/if/mvx_mmu.h b/drivers/media/platform/cix/if/mvx_mmu.h
+index 5aab846f5993..f71e4cf8c250 100755
+--- a/drivers/media/platform/cix/if/mvx_mmu.h
++++ b/drivers/media/platform/cix/if/mvx_mmu.h
+@@ -126,7 +126,7 @@ struct mvx_mmu_pages {
+     size_t count;
+     bool is_external;
+     struct list_head dmabuf;
+-    phys_addr_t pages[0];
++    phys_addr_t pages[];
+ };
+ 
+ /**

@@ -1,0 +1,67 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: BOOKWORM <bookworm@localhost>
+Date: Sun, 27 Dec 2026 19:24:10 +1000
+Subject: [PATCH] media: cix: amvx: do not queue sessions on a firmware that
+ failed to load
+
+When a codec firmware failed to load (e.g. missing h264dec.fwb), the failed
+fw_bin stayed in the cache and new sessions were queued on its event list.
+Nobody ever notified them: stream on timed out, and the session (which
+embeds the event) was freed while still linked, corrupting
+fw_bin->event_list ("list_add corruption" in mvx_fw_cache_get). Failed
+binaries are now skipped by the lookup and mvx_fw_cache_get() returns
+-ENOENT instead of queueing the event.
+
+The amvx part of https://github.com/lpennisi73-tech/OPI6PLUS-UBUNTU
+patches/sky1-7.3.5/0045.
+---
+ .../platform/cix/if/mvx_firmware_cache.c      | 22 +++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/drivers/media/platform/cix/if/mvx_firmware_cache.c b/drivers/media/platform/cix/if/mvx_firmware_cache.c
+index f9a15dd8e679..3e40cf3fdf26 100755
+--- a/drivers/media/platform/cix/if/mvx_firmware_cache.c
++++ b/drivers/media/platform/cix/if/mvx_firmware_cache.c
+@@ -500,6 +500,19 @@ static struct mvx_fw_bin *fw_bin_create(struct mvx_fw_cache *cache,
+     return ERR_PTR(ret);
+ }
+ 
++/**
++ * fw_bin_load_failed() - The firmware load has completed with an error.
++ *
++ * NULL means the load is still in progress, ERR_PTR() that it failed.
++ */
++static bool fw_bin_load_failed(struct mvx_fw_bin *fw_bin)
++{
++    if (fw_bin->securevideo != false)
++        return IS_ERR(fw_bin->secure.securefw);
++
++    return IS_ERR(fw_bin->nonsecure.fw);
++}
++
+ /**
+  * fw_bin_get() - Get reference to firmware binary.
+  *
+@@ -526,6 +539,7 @@ static struct mvx_fw_bin *fw_bin_get(struct mvx_fw_cache *cache,
+         if (tmp->format == format && tmp->dir == dir &&
+             hwvercmp(&tmp->hw_ver, hw_ver) == 0 &&
+             tmp->securevideo == securevideo &&
++            !fw_bin_load_failed(tmp) &&
+             atomic_read(&tmp->flush_cnt) ==
+             atomic_read(&cache->flush_cnt)) {
+             fw_bin = tmp;
+@@ -717,6 +731,14 @@ int mvx_fw_cache_get(struct mvx_fw_cache *cache,
+            IS_ERR_OR_NULL(fw_bin->nonsecure.fw) == false) {
+         mutex_unlock(&fw_bin->mutex);
+         event->fw_bin_ready(fw_bin, event->arg, true);
++    } else if (fw_bin_load_failed(fw_bin)) {
++        /*
++         * The load already failed: nobody would ever notify this event.
++         * Let the caller fail the stream on instead of waiting.
++         */
++        mutex_unlock(&fw_bin->mutex);
++        mvx_fw_cache_put(cache, fw_bin);
++        return -ENOENT;
+     } else {
+         list_add(&event->head, &fw_bin->event_list);
+         mutex_unlock(&fw_bin->mutex);

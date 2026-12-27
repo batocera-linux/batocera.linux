@@ -1,0 +1,110 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:11 +1000
+Subject: [PATCH] drm/cix: dptx: unregister the audio codec when bind fails,
+ fix teardown order
+
+trilin_dp_probe() registers the "hdmi-audio-codec" platform device with
+a pointer to the dp data as platform data. When a later step of the
+component bind fails, the downstream bridge not being there yet
+(-EPROBE_DEFER) or trilin_dp_drm_init(), bind returned without
+unregistering it. The dp data is device-managed and is freed with the
+failed bind, so the codec device was left with a dangling pointer, and
+because its id comes from the ACPI _UID the next bind attempt failed to
+register it again with -EEXIST.
+
+Unregister the codec device on those error paths.
+
+trilin_dp_deinit_config() cancelled the HPD works before disabling the
+interrupt, so the handler could queue them again right after the cancel,
+onto a device that is being torn down. Disable the interrupt first, as
+trilin_dp_pm_prepare() already does.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/gpu/drm/cix/dptx/trilin_dptx.c     |  8 ++++++--
+ drivers/gpu/drm/cix/dptx/trilin_dptx.h     |  1 +
+ drivers/gpu/drm/cix/dptx/trilin_dptx_cix.c | 16 +++++++++++++---
+ 3 files changed, 20 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/gpu/drm/cix/dptx/trilin_dptx.c b/drivers/gpu/drm/cix/dptx/trilin_dptx.c
+index f596c2226b8c..ee38c621490d 100644
+--- a/drivers/gpu/drm/cix/dptx/trilin_dptx.c
++++ b/drivers/gpu/drm/cix/dptx/trilin_dptx.c
+@@ -2859,9 +2859,13 @@ int trilin_dp_deinit_config(struct trilin_dp *dp)
+ 	int rc = 0;
+ 
+ 	DP_DEBUG("enter\n");
++	/*
++	 * Disable the IRQ before draining the works, so that the ISR cannot
++	 * queue them again behind the cancel.
++	 */
++	disable_irq(dp->irq);
+ 	cancel_delayed_work_sync(&dp->hpd_irq_work);
+ 	cancel_delayed_work_sync(&dp->hpd_event_work);
+-	disable_irq(dp->irq);
+ 
+ 	drm_dp_cec_unregister_connector(&dp->aux);
+ 
+@@ -3450,7 +3454,7 @@ static int dptx_register_audio_device(struct trilin_dp *dp)
+ 	return PTR_ERR_OR_ZERO(dptx_aud->pdev);
+ }
+ 
+-static void dptx_unregister_audio_device(void *data)
++void dptx_unregister_audio_device(void *data)
+ {
+ 	struct trilin_dp *dp = data;
+ 	struct dptx_audio *dptx_aud = &dp->dp_audio;
+diff --git a/drivers/gpu/drm/cix/dptx/trilin_dptx.h b/drivers/gpu/drm/cix/dptx/trilin_dptx.h
+index 7f76d3530380..47e3713cf921 100644
+--- a/drivers/gpu/drm/cix/dptx/trilin_dptx.h
++++ b/drivers/gpu/drm/cix/dptx/trilin_dptx.h
+@@ -555,6 +555,7 @@ struct trilin_connector *connector_to_trilin(struct drm_connector *connector);
+ 
+ int trilin_dp_probe(struct trilin_dpsub *dpsub, struct drm_device *drm);
+ void trilin_dp_remove(struct trilin_dpsub *dpsub);
++void dptx_unregister_audio_device(void *data);
+ int trilin_dp_init_config(struct trilin_dp *dp);
+ int trilin_dp_handle_connect(struct trilin_dp *dp, bool send_notification);
+ int trilin_dp_handle_disconnect(struct trilin_dp *dp, bool send_notification);
+diff --git a/drivers/gpu/drm/cix/dptx/trilin_dptx_cix.c b/drivers/gpu/drm/cix/dptx/trilin_dptx_cix.c
+index 261735898803..856a72b08f63 100644
+--- a/drivers/gpu/drm/cix/dptx/trilin_dptx_cix.c
++++ b/drivers/gpu/drm/cix/dptx/trilin_dptx_cix.c
+@@ -171,8 +171,10 @@ static int trilin_dptx_cix_bind(struct device *comp, struct device *master,
+ 
+ 		bridge = devm_drm_of_get_bridge(comp, comp->of_node, 2, 0);
+ 		if (IS_ERR(bridge)) {
+-			if (PTR_ERR(bridge) == -EPROBE_DEFER)
+-				return -EPROBE_DEFER;
++			if (PTR_ERR(bridge) == -EPROBE_DEFER) {
++				ret = -EPROBE_DEFER;
++				goto err_audio;
++			}
+ 			bridge = NULL;
+ 		}
+ 		dpsub->dp->next_bridge = bridge;
+@@ -180,7 +182,7 @@ static int trilin_dptx_cix_bind(struct device *comp, struct device *master,
+ 
+ 	ret = trilin_dp_drm_init(dpsub);
+ 	if (ret)
+-		return ret;
++		goto err_audio;
+ 
+ 	/*
+ 	 * consumer=cluster (master), supplier=dptx (comp): resume supplier first
+@@ -191,6 +193,14 @@ static int trilin_dptx_cix_bind(struct device *comp, struct device *master,
+ 	dpsub->link = device_link_add(master, comp, DL_FLAG_STATELESS);
+ 
+ 	return 0;
++
++err_audio:
++	/*
++	 * trilin_dp_probe() registered the audio codec device with a pointer
++	 * to the dp data, which goes away with this failed bind.
++	 */
++	dptx_unregister_audio_device(dpsub->dp);
++	return ret;
+ }
+ 
+ static void trilin_dptx_cix_unbind(struct device *comp, struct device *master,

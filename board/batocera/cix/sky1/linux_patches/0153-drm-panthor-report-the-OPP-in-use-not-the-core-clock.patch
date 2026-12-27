@@ -1,0 +1,153 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:27 +1000
+Subject: [PATCH] drm/panthor: report the OPP in use, not the core clock rate,
+ under SCMI perf
+
+On Sky1 the GPU frequency is set through the SCMI perf domain, so the
+firmware changes the GPU clock. The kernel still reads the core clock
+for get_cur_freq() and get_dev_status(): 900 MHz on my board at all
+times, which is not one of the six OPPs (72, 216, 350, 600, 800 and
+1000 MHz). Three things follow:
+
+- every time devfreq's monitor resumes (GPU runtime resume, system
+  resume), devfreq_monitor_resume() takes previous_freq from
+  get_cur_freq(); the next devfreq_set_target() can't find 900 MHz in
+  the frequency table and logs
+
+    devfreq CIXH5000:00: Couldn't update frequency transition information.
+
+  and the time in state for that interval is lost;
+- simple_ondemand scales from current_frequency, so it worked from
+  900 MHz instead of the OPP really in use: at 40-45% busy "keep the
+  current frequency" meant moving to 1000 MHz, and below that it
+  scaled down from the wrong start;
+- cur_freq in sysfs and the fdinfo drm-curfreq (gpu_top) showed
+  900 MHz, never the real OPP.
+
+Under SCMI perf, keep the OPP last set (at init, after each successful
+SCMI set and after the safe-frequency boost) and report that. When the
+target callback leaves the GPU where it is (error backoff, already
+there, rate limit, failed set) it now hands that OPP back, so devfreq
+records the frequency in use and not one that was never set. Platforms
+without the SCMI perf domain still read the core clock as before.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/gpu/drm/panthor/panthor_devfreq.c | 42 +++++++++++++++++++++--
+ 1 file changed, 40 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/gpu/drm/panthor/panthor_devfreq.c b/drivers/gpu/drm/panthor/panthor_devfreq.c
+index 494d608a987f..49530f3a13ea 100644
+--- a/drivers/gpu/drm/panthor/panthor_devfreq.c
++++ b/drivers/gpu/drm/panthor/panthor_devfreq.c
+@@ -88,8 +88,32 @@ struct panthor_devfreq {
+ 
+ 	/** @safe_freq: Mid-range OPP for error recovery (computed at init). */
+ 	unsigned long safe_freq;
++
++	/**
++	 * @cur_freq: OPP the SCMI perf domain was last set to.
++	 *
++	 * Under SCMI perf the firmware changes the GPU clock, and the core
++	 * clock rate the kernel can read is not one of the OPPs, so this is
++	 * what get_cur_freq() and get_dev_status() report. Not cleared on
++	 * resume, unlike @last_set_freq.
++	 */
++	unsigned long cur_freq;
+ };
+ 
++/*
++ * The current GPU frequency as devfreq should see it: the OPP last set
++ * under SCMI perf, the core clock rate otherwise.
++ */
++static unsigned long panthor_devfreq_cur_freq(struct panthor_device *ptdev)
++{
++	struct panthor_devfreq *pdevfreq = ptdev->devfreq;
++
++	if (pdevfreq->opp_dev)
++		return READ_ONCE(pdevfreq->cur_freq);
++
++	return clk_get_rate(ptdev->clks.core);
++}
++
+ static void panthor_devfreq_update_utilization(struct panthor_devfreq *pdevfreq)
+ {
+ 	ktime_t now, last;
+@@ -148,14 +172,22 @@ static int panthor_devfreq_target(struct device *dev, unsigned long *freq,
+ 	now = ktime_get();
+ 	spin_lock_irqsave(&pdevfreq->lock, irqflags);
+ 
++	/*
++	 * Each early return below leaves the GPU where it is: report that
++	 * frequency back, so devfreq records the OPP in use and not one that
++	 * was never set.
++	 */
++
+ 	/* Suppress calls during error backoff */
+ 	if (ktime_before(now, pdevfreq->backoff_until)) {
++		*freq = pdevfreq->cur_freq;
+ 		spin_unlock_irqrestore(&pdevfreq->lock, irqflags);
+ 		return 0;
+ 	}
+ 
+ 	/* Skip if already at the requested frequency */
+ 	if (target_freq == pdevfreq->last_set_freq) {
++		*freq = pdevfreq->cur_freq;
+ 		spin_unlock_irqrestore(&pdevfreq->lock, irqflags);
+ 		return 0;
+ 	}
+@@ -163,6 +195,7 @@ static int panthor_devfreq_target(struct device *dev, unsigned long *freq,
+ 	/* Rate limit: enforce minimum interval between SCMI calls */
+ 	if (ktime_us_delta(now, pdevfreq->last_set_time) <
+ 	    PANTHOR_SCMI_RATE_LIMIT_US) {
++		*freq = pdevfreq->cur_freq;
+ 		spin_unlock_irqrestore(&pdevfreq->lock, irqflags);
+ 		return 0;
+ 	}
+@@ -179,6 +212,7 @@ static int panthor_devfreq_target(struct device *dev, unsigned long *freq,
+ 		pdevfreq->last_set_time = now;
+ 		pdevfreq->scmi_err_count = 0;
+ 		pdevfreq->backoff_until = 0;
++		WRITE_ONCE(pdevfreq->cur_freq, target_freq);
+ 	} else {
+ 		unsigned int errcnt = ++pdevfreq->scmi_err_count;
+ 		unsigned long backoff_us;
+@@ -209,8 +243,11 @@ static int panthor_devfreq_target(struct device *dev, unsigned long *freq,
+ 			if (!err) {
+ 				pdevfreq->last_set_freq = pdevfreq->safe_freq;
+ 				pdevfreq->last_set_time = ktime_get();
++				WRITE_ONCE(pdevfreq->cur_freq,
++					   pdevfreq->safe_freq);
+ 			}
+ 		}
++		*freq = pdevfreq->cur_freq;
+ 	}
+ 
+ 	spin_unlock_irqrestore(&pdevfreq->lock, irqflags);
+@@ -233,7 +270,7 @@ static int panthor_devfreq_get_dev_status(struct device *dev,
+ 	struct panthor_devfreq *pdevfreq = ptdev->devfreq;
+ 	unsigned long irqflags;
+ 
+-	status->current_frequency = clk_get_rate(ptdev->clks.core);
++	status->current_frequency = panthor_devfreq_cur_freq(ptdev);
+ 
+ 	spin_lock_irqsave(&pdevfreq->lock, irqflags);
+ 
+@@ -260,7 +297,7 @@ static int panthor_devfreq_get_cur_freq(struct device *dev, unsigned long *freq)
+ {
+ 	struct panthor_device *ptdev = dev_get_drvdata(dev);
+ 
+-	*freq = clk_get_rate(ptdev->clks.core);
++	*freq = panthor_devfreq_cur_freq(ptdev);
+ 
+ 	return 0;
+ }
+@@ -499,6 +536,7 @@ int panthor_devfreq_init(struct panthor_device *ptdev)
+ 		DRM_DEV_ERROR(dev, "Couldn't set recommended OPP\n");
+ 		return ret;
+ 	}
++	pdevfreq->cur_freq = cur_freq;
+ 
+ 	/* Find the fastest defined rate  */
+ 	opp = dev_pm_opp_find_freq_floor(dev, &freq);

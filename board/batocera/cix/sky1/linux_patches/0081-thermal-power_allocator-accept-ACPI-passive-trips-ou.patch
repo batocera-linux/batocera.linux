@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jianfeng Liu <Jianfeng.Liu@cixtech.com>
+Date: Sun, 27 Dec 2026 17:22:48 +1000
+Subject: [PATCH] thermal: power_allocator: accept ACPI passive trips out of
+ IPA order
+
+From cixtech/cix-linux-main patches-7.3/0051-add-cix-thermal-ipa-driver.patch
+(commit 3d5f823). Only the gov_power_allocator.c hunk (swap ACPI passive trips given out of order): the CPU IPA driver and the cpufreq_cooling.c part are already in the Sky1 thermal patch.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/thermal/gov_power_allocator.c | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/drivers/thermal/gov_power_allocator.c b/drivers/thermal/gov_power_allocator.c
+index 1cc9605a738f..cffc7c00569c 100644
+--- a/drivers/thermal/gov_power_allocator.c
++++ b/drivers/thermal/gov_power_allocator.c
+@@ -534,6 +534,18 @@ static void get_governor_trips(struct thermal_zone_device *tz,
+ 		params->trip_switch_on = NULL;
+ 		params->trip_max = last_active;
+ 	}
++
++	/*
++	 * ACPI may register passive trips out of IPA order (target before
++	 * switch-on). Swap when the first passive trip is hotter than the last.
++	 */
++	if (params->trip_switch_on && params->trip_max &&
++	    params->trip_switch_on->temperature > params->trip_max->temperature) {
++		const struct thermal_trip *tmp = params->trip_switch_on;
++
++		params->trip_switch_on = params->trip_max;
++		params->trip_max = tmp;
++	}
+ }
+ 
+ static void reset_pid_controller(struct power_allocator_params *params)

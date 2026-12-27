@@ -1,0 +1,79 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:22:59 +1000
+Subject: [PATCH] PCI: sky1: fix a use-after-free of the link-poll thread
+
+The link-poll kthread returns by itself once every polled port has
+probed (or after 20 s), and late_initcall_sync then calls kthread_stop()
+on it. A kthread that has returned is reaped and its task_struct freed,
+so kthread_stop() can run on freed memory. On the board, about 1 boot in
+25 on 6.18 hit "refcount_t: addition on 0; use-after-free", a warning in
+__put_task_struct, and an Oops in kthread_stop() from
+sky1_pcie_link_poll_end(), then a panic.
+
+Take a reference with get_task_struct() before the thread first runs
+(kthread_create(), then wake_up_process()) and drop it
+after kthread_stop(), and have the thread wait for kthread_should_stop()
+after its polling loop instead of returning, so kthread_stop() always
+finds it alive.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ .../pci/controller/cadence/pci-sky1-acpi.c    | 22 +++++++++++++++++--
+ 1 file changed, 20 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/pci/controller/cadence/pci-sky1-acpi.c b/drivers/pci/controller/cadence/pci-sky1-acpi.c
+index 7e00d2313a9a..9256d1af4e9a 100644
+--- a/drivers/pci/controller/cadence/pci-sky1-acpi.c
++++ b/drivers/pci/controller/cadence/pci-sky1-acpi.c
+@@ -27,6 +27,7 @@
+ #include <linux/jiffies.h>
+ #include <linux/kthread.h>
+ #include <linux/platform_device.h>
++#include <linux/sched/task.h>
+ #include <linux/spinlock.h>
+ 
+ #include "pci-sky1-acpi.h"
+@@ -169,6 +170,18 @@ static int sky1_poll_thread(void *unused)
+ 		usleep_range(200, 400);
+ 	}
+ 	pr_warn("sky1 link poll: thread done\n");
++	/*
++	 * Stay until sky1_pcie_link_poll_end() calls kthread_stop(): a thread
++	 * that has already returned may be reaped and freed first.
++	 */
++	while (!kthread_should_stop()) {
++		set_current_state(TASK_INTERRUPTIBLE);
++		if (kthread_should_stop()) {
++			__set_current_state(TASK_RUNNING);
++			break;
++		}
++		schedule();
++	}
+ 	return 0;
+ }
+ 
+@@ -208,9 +221,13 @@ static int __init sky1_pcie_link_poll_start(void)
+ 		sky1_pcie_early_nvme_handoff(sky1_handoffs[i]);
+ 	if (!sky1_poll_on || !sky1_npolls)
+ 		return 0;
+-	sky1_poll_task = kthread_run(sky1_poll_thread, NULL, "sky1-link-poll");
+-	if (IS_ERR(sky1_poll_task))
++	sky1_poll_task = kthread_create(sky1_poll_thread, NULL, "sky1-link-poll");
++	if (IS_ERR(sky1_poll_task)) {
+ 		sky1_poll_task = NULL;
++		return 0;
++	}
++	get_task_struct(sky1_poll_task);	/* put after kthread_stop() */
++	wake_up_process(sky1_poll_task);
+ 	return 0;
+ }
+ subsys_initcall_sync(sky1_pcie_link_poll_start);
+@@ -225,6 +242,7 @@ static int __init sky1_pcie_link_poll_end(void)
+ 	if (!sky1_poll_task)
+ 		return 0;
+ 	kthread_stop(sky1_poll_task);
++	put_task_struct(sky1_poll_task);
+ 	sky1_poll_task = NULL;
+ 	spin_lock_irqsave(&sky1_poll_lock, flags);
+ 	for (i = 0; i < sky1_npolls; i++) {

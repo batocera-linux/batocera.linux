@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:14 +1000
+Subject: [PATCH] drm/linlon-dp: fix the error path for a plane left without
+ formats
+
+With force_scanout_8bpc_formats set, linlondp_plane_add() filters the
+10 bpc formats out of the layer's format list. If nothing is left it
+jumped to the cleanup label. That label is for a plane that has been
+through drm_universal_plane_init(): it never frees the format list,
+which is only released after the init call, so the list leaked, and it
+hands a plane that was never initialised to linlondp_plane_destroy(),
+which only copes with that because of its plane->dev check.
+
+Free the format list and the plane structure and return directly.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/gpu/drm/cix/linlon-dp/linlondp_plane.c | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/gpu/drm/cix/linlon-dp/linlondp_plane.c b/drivers/gpu/drm/cix/linlon-dp/linlondp_plane.c
+index 253d40d3e2ce..c9929fe75fb3 100644
+--- a/drivers/gpu/drm/cix/linlon-dp/linlondp_plane.c
++++ b/drivers/gpu/drm/cix/linlon-dp/linlondp_plane.c
+@@ -638,8 +638,10 @@ static int linlondp_plane_add(struct linlondp_kms_dev *kms,
+ 	}
+ 
+ 	if (!n_formats) {
+-		err = -EINVAL;
+-		goto cleanup;
++		/* the plane is not initialised yet: nothing to destroy */
++		linlondp_put_fourcc_list(formats);
++		kfree(kplane);
++		return -EINVAL;
+ 	}
+ 
+ 	supported_modifiers = force_linear_scanout_modifiers ?

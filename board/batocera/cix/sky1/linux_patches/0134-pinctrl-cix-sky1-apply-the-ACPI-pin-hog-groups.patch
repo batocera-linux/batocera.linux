@@ -1,0 +1,247 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:17 +1000
+Subject: [PATCH] pinctrl: cix: sky1: apply the ACPI pin hog groups
+
+After every deep suspend under ACPI, logind logged "Power key pressed
+short" and powered the board off, with nobody near the button and no
+interrupt on the power key line.
+
+The firmware describes the Sky1 pads as PinGroup resources of each pin
+controller (vendor data: a big-endian register offset and register
+value per pin) and hands them to devices with PinGroupFunction. This
+driver has no ACPI pin group support (CIX's full ACPI pinctrl support,
+Armbian's cix-7.3 0048, is not ported), so none of it was applied. The
+board's GPIO pads, with their mux and pull-ups, go to \_SB.PVC5, a
+device whose only resources are PinGroupFunction ("pinctrl_hog_s0",
+"pinctrl_hog_s5"). Without its pull-up the active-low power key pad
+(SFI_GPIO1, S5 GPIO bank 2 line 1) idled low, so gpio-keys read the key
+as held: the input core released it at suspend and gpio-keys reported
+it pressed again at resume, which logind took as a short press.
+
+Apply the "pinctrl_hog_*" groups of devices that have nothing but
+PinGroupFunction resources, once at probe, as CIX's ACPI pinctrl
+support does once when such a device binds. Groups taken by
+peripherals stay with the firmware as before; a first version that
+also applied the sound card's group (\_SB.SNDC, pin-only too) and
+re-applied the pads at resume was followed by an SError in the HDA
+controller's resume.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/pinctrl/cix/pinctrl-sky1-base.c | 188 ++++++++++++++++++++++++
+ 1 file changed, 188 insertions(+)
+
+diff --git a/drivers/pinctrl/cix/pinctrl-sky1-base.c b/drivers/pinctrl/cix/pinctrl-sky1-base.c
+index c2606be05b76..d3c487ffd3c4 100644
+--- a/drivers/pinctrl/cix/pinctrl-sky1-base.c
++++ b/drivers/pinctrl/cix/pinctrl-sky1-base.c
+@@ -22,6 +22,7 @@
+ #include <linux/seq_file.h>
+ #include <linux/slab.h>
+ #include <linux/regmap.h>
++#include <linux/unaligned.h>
+ 
+ #include "../core.h"
+ #include "../pinconf.h"
+@@ -541,6 +542,192 @@ static int sky1_pinctrl_probe_dt(struct platform_device *pdev,
+ 	return 0;
+ }
+ 
++#ifdef CONFIG_ACPI
++/*
++ * ACPI pin hogs.
++ *
++ * The firmware tables describe the pads of each pin controller as PinGroup
++ * resources of the controller (vendor data: a big-endian register offset and
++ * register value per pin, mux and pad configuration), and devices take groups
++ * with PinGroupFunction. This driver has no ACPI pin group support (CIX's
++ * full ACPI pinctrl support is not ported), so none of it was applied. That
++ * matters for the board's GPIO pads: the firmware hands them, with their
++ * pull-ups, to a device that has nothing but PinGroupFunction resources
++ * (\_SB.PVC5, "pinctrl_hog_s0" and "pinctrl_hog_s5"). Without its pull-up the
++ * active-low power key pad (SFI_GPIO1) idles low, gpio-keys reads the key as
++ * held, and every resume reports a press that makes logind power the board
++ * off.
++ *
++ * Apply those hog groups ("pinctrl_hog_*" of a device that has nothing but
++ * PinGroupFunction resources) once at probe; CIX's ACPI pinctrl support
++ * applies them once, when that device binds. Groups taken by peripherals, the
++ * sound card's included, stay with the firmware as before: applying the
++ * sound card's group too was followed by an SError in the HDA controller's
++ * resume.
++ */
++#define SKY1_ACPI_MAX_HOG_GROUPS	4
++#define SKY1_ACPI_PAD_STRIDE		4
++#define SKY1_ACPI_HOG_PREFIX		"pinctrl_hog"
++
++struct sky1_acpi_hog_dev {
++	struct sky1_pinctrl *spctl;
++	bool pins_only;
++	unsigned int nlabels;
++	char *labels[SKY1_ACPI_MAX_HOG_GROUPS];
++};
++
++struct sky1_acpi_hog_group {
++	struct sky1_pinctrl *spctl;
++	const char *label;
++	unsigned int applied;
++};
++
++static void sky1_pinctrl_acpi_write_pad(struct sky1_pinctrl *spctl,
++					const struct sky1_pin *pin)
++{
++	void __iomem *reg = spctl->base + pin->offset;
++	u32 val;
++
++	val = readl(reg);
++	val &= ~(SKY1_MUX_MASK | SKY1_CONF_MASK);
++	val |= pin->configs & (SKY1_MUX_MASK | SKY1_CONF_MASK);
++	writel(val, reg);
++}
++
++static bool sky1_pinctrl_acpi_is_self(struct sky1_pinctrl *spctl,
++				      const char *path)
++{
++	acpi_handle handle;
++
++	if (!path || ACPI_FAILURE(acpi_get_handle(NULL, (acpi_string)path,
++						  &handle)))
++		return false;
++
++	return handle == ACPI_HANDLE(spctl->dev);
++}
++
++static acpi_status sky1_pinctrl_acpi_hog_res(struct acpi_resource *ares,
++					     void *data)
++{
++	struct sky1_acpi_hog_dev *hd = data;
++	struct acpi_resource_pin_group_function *pgf;
++
++	switch (ares->type) {
++	case ACPI_RESOURCE_TYPE_END_TAG:
++		break;
++	case ACPI_RESOURCE_TYPE_PIN_GROUP_FUNCTION:
++		pgf = &ares->data.pin_group_function;
++		if (!sky1_pinctrl_acpi_is_self(hd->spctl,
++					       pgf->resource_source.string_ptr) ||
++		    !pgf->resource_source_label.string_ptr ||
++		    hd->nlabels >= SKY1_ACPI_MAX_HOG_GROUPS)
++			break;
++		hd->labels[hd->nlabels] =
++			kstrdup(pgf->resource_source_label.string_ptr, GFP_KERNEL);
++		if (hd->labels[hd->nlabels])
++			hd->nlabels++;
++		break;
++	default:
++		hd->pins_only = false;
++		break;
++	}
++
++	return AE_OK;
++}
++
++static acpi_status sky1_pinctrl_acpi_hog_group(struct acpi_resource *ares,
++					       void *data)
++{
++	struct sky1_acpi_hog_group *hg = data;
++	struct sky1_pinctrl *spctl = hg->spctl;
++	struct acpi_resource_pin_group *pg;
++	unsigned int i;
++
++	if (ares->type != ACPI_RESOURCE_TYPE_PIN_GROUP)
++		return AE_OK;
++
++	pg = &ares->data.pin_group;
++	if (!pg->resource_label.string_ptr ||
++	    strcmp(pg->resource_label.string_ptr, hg->label))
++		return AE_OK;
++
++	if (!pg->vendor_data ||
++	    pg->vendor_length != pg->pin_table_length * 4) {
++		dev_warn(spctl->dev, "ACPI pin group %s: bad vendor data\n",
++			 hg->label);
++		return AE_OK;
++	}
++
++	for (i = 0; i < pg->pin_table_length; i++) {
++		const u8 *vd = pg->vendor_data + i * 4;
++		struct sky1_pin pin = {
++			.pin_id = pg->pin_table[i],
++			.offset = get_unaligned_be16(vd),
++			.configs = get_unaligned_be16(vd + 2),
++		};
++
++		if (pin.pin_id >= spctl->info->npins ||
++		    pin.offset != pin.pin_id * SKY1_ACPI_PAD_STRIDE) {
++			dev_warn(spctl->dev,
++				 "ACPI pin group %s: pin %u offset 0x%x skipped\n",
++				 hg->label, pin.pin_id, pin.offset);
++			continue;
++		}
++
++		sky1_pinctrl_acpi_write_pad(spctl, &pin);
++		spctl->pin_regs[pin.pin_id] = pin.offset;
++		hg->applied++;
++	}
++
++	return AE_OK;
++}
++
++static acpi_status sky1_pinctrl_acpi_hog_dev(acpi_handle handle, u32 level,
++					     void *data, void **retval)
++{
++	struct sky1_pinctrl *spctl = data;
++	struct acpi_device *adev = acpi_fetch_acpi_dev(handle);
++	struct sky1_acpi_hog_dev hd = { .spctl = spctl, .pins_only = true };
++	unsigned int i;
++
++	if (!adev || !adev->status.present ||
++	    !acpi_has_method(handle, METHOD_NAME__CRS))
++		return AE_OK;
++
++	if (ACPI_FAILURE(acpi_walk_resources(handle, METHOD_NAME__CRS,
++					     sky1_pinctrl_acpi_hog_res, &hd)))
++		hd.pins_only = false;
++
++	for (i = 0; i < hd.nlabels; i++) {
++		struct sky1_acpi_hog_group hg = {
++			.spctl = spctl,
++			.label = hd.labels[i],
++		};
++
++		if (hd.pins_only &&
++		    !strncmp(hg.label, SKY1_ACPI_HOG_PREFIX,
++			     strlen(SKY1_ACPI_HOG_PREFIX))) {
++			acpi_walk_resources(ACPI_HANDLE(spctl->dev),
++					    METHOD_NAME__CRS,
++					    sky1_pinctrl_acpi_hog_group, &hg);
++			dev_info(spctl->dev, "ACPI pin group %s for %s: %u pads\n",
++				 hg.label, acpi_dev_name(adev), hg.applied);
++		}
++		kfree(hd.labels[i]);
++	}
++
++	return AE_OK;
++}
++
++static void sky1_pinctrl_acpi_hogs(struct sky1_pinctrl *spctl)
++{
++	acpi_walk_namespace(ACPI_TYPE_DEVICE, ACPI_ROOT_OBJECT, ACPI_UINT32_MAX,
++			    sky1_pinctrl_acpi_hog_dev, NULL, spctl, NULL);
++}
++#else
++static inline void sky1_pinctrl_acpi_hogs(struct sky1_pinctrl *spctl) { }
++#endif
++
+ int sky1_base_pinctrl_probe(struct platform_device *pdev,
+ 		      const struct sky1_pinctrl_soc_info *info)
+ {
+@@ -609,6 +796,7 @@ int sky1_base_pinctrl_probe(struct platform_device *pdev,
+ 		 * GPIO consumers and pin clients can probe successfully.
+ 		 */
+ 		dev_info(&pdev->dev, "ACPI mode, using firmware pin configuration\n");
++		sky1_pinctrl_acpi_hogs(spctl);
+ 	} else {
+ 		dev_err(&pdev->dev, "no firmware data available\n");
+ 		return -ENODEV;

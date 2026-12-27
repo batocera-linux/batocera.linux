@@ -1,0 +1,131 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:23:01 +1000
+Subject: [PATCH] drm/cix: dptx: keep expected no-sink AUX timeouts off the
+ console
+
+With nothing plugged into the USB-C DisplayPort port (or a Type-C monitor
+whose port is power-only but still enters DP alt mode), HPD reads high and
+every detect reads the sink's DPCD over AUX. Nothing answers, so each probe
+and each hotplug check printed "failed to do aux transfer (-110)" 7-10
+times plus "read dcpd caps failed..." at error level, before the connector
+was correctly reported disconnected.
+
+Track whether a sink has answered a DPCD read since HPD last went high.
+Until one has, AUX and DPCD-caps failures are expected and go to dev_dbg;
+once a sink has answered they stay errors, so a real link problem with a
+monitor attached is still reported. The "HPD high but no sink on AUX" info
+line is printed once per HPD-high period instead of on every detect.
+
+Also fix trilin_dp_aux_transfer() treating a failed AUX command as success
+when printk_ratelimit() suppressed the message: the error path was inside
+the ratelimit test, so a ratelimited failure fell through and the transfer
+returned the full size with an unfilled buffer.
+
+Signed-off-by: jbuck2005 <59450931+jbuck2005@users.noreply.github.com>
+---
+ drivers/gpu/drm/cix/dptx/trilin_dptx.c | 24 +++++++++++++++++++++---
+ drivers/gpu/drm/cix/dptx/trilin_dptx.h |  9 +++++++++
+ drivers/gpu/drm/cix/dptx/trilin_drm.c  | 11 +++++++++--
+ 3 files changed, 39 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/gpu/drm/cix/dptx/trilin_dptx.c b/drivers/gpu/drm/cix/dptx/trilin_dptx.c
+index 6b1b8b8f4ca2..8c60b88d925c 100644
+--- a/drivers/gpu/drm/cix/dptx/trilin_dptx.c
++++ b/drivers/gpu/drm/cix/dptx/trilin_dptx.c
+@@ -887,8 +887,16 @@ static ssize_t trilin_dp_aux_transfer(struct drm_dp_aux *aux,
+ 				dp, msg->request, msg->address + accessed_bytes,
+ 				msg->buffer + accessed_bytes, to_access,
+ 				&msg->reply);
+-			if (ret && printk_ratelimit()) {
+-				DP_ERR("failed to do aux transfer (%d)\n", ret);
++			if (ret) {
++				/*
++				 * Until a sink has answered, a timeout is what an
++				 * empty port does: keep it out of the console.
++				 */
++				if (!dp->sink_answered)
++					dev_dbg(dp->dev, "aux transfer failed, no sink answered yet (%d)\n",
++						ret);
++				else if (printk_ratelimit())
++					DP_ERR("failed to do aux transfer (%d)\n", ret);
+ 				goto err;
+ 			}
+ 
+@@ -2269,9 +2277,14 @@ static int trinlin_dp_panel_read_sink_caps(struct trilin_dp *dp)
+ 	/*Fixme: may need sleep for ready...*/
+ 	rc = drm_dp_read_dpcd_caps(drm_aux, dp->dpcd);
+ 	if (rc) {
+-		DP_ERR("read dcpd caps failed...\n");
++		if (dp->sink_answered)
++			DP_ERR("read dcpd caps failed (%d)\n", rc);
++		else
++			dev_dbg(dp->dev, "read dpcd caps failed, no sink answered (%d)\n", rc);
+ 		return rc;
+ 	}
++	dp->sink_answered = true;
++	dp->no_sink_reported = false;
+ 
+ 	/*
+ 	 * DT "edp-panel" may be present on a standard DP port, or no sink may
+@@ -2736,6 +2749,7 @@ int trilin_dp_handle_connect(struct trilin_dp *dp, bool send_notification)
+ 	 */
+ 	if (rc < 0) {
+ 		dp->state &= ~DP_STATE_CONNECTED;
++		dp->sink_answered = false;
+ 		goto end;
+ 	}
+ 
+@@ -2758,6 +2772,10 @@ int trilin_dp_handle_disconnect(struct trilin_dp *dp, bool send_notification)
+ 	DP_DEBUG("enter\n");
+ 	mutex_lock(&dp->session_lock);
+ 
++	/* HPD went low: the next sink starts unverified, and may be reported again */
++	dp->sink_answered = false;
++	dp->no_sink_reported = false;
++
+ 	if (!(dp->state & DP_STATE_CONNECTED)) {
+ 		DP_DEBUG("already disconnect");
+ 		goto end;
+diff --git a/drivers/gpu/drm/cix/dptx/trilin_dptx.h b/drivers/gpu/drm/cix/dptx/trilin_dptx.h
+index 9580dc81abbc..cfce912e5412 100644
+--- a/drivers/gpu/drm/cix/dptx/trilin_dptx.h
++++ b/drivers/gpu/drm/cix/dptx/trilin_dptx.h
+@@ -448,6 +448,15 @@ struct trilin_dp {
+ 	struct delayed_work hpd_event_work;
+ 	struct delayed_work hpd_irq_work;
+ 	enum drm_connector_status status;
++	/*
++	 * sink_answered: a DPCD read succeeded since HPD last went high. Until
++	 * then AUX timeouts are expected (empty USB-C DP port, or a power-only
++	 * Type-C monitor in DP alt mode) and only logged at debug level.
++	 * no_sink_reported: the "no sink on AUX" line was printed for this HPD
++	 * high period, so repeated detects don't repeat it.
++	 */
++	bool sink_answered;
++	bool no_sink_reported;
+ 	bool enabled;
+ 	bool psr_default_on;
+ 	bool psr_config_on;
+diff --git a/drivers/gpu/drm/cix/dptx/trilin_drm.c b/drivers/gpu/drm/cix/dptx/trilin_drm.c
+index 9e25790c4d9e..886ce0897fc6 100644
+--- a/drivers/gpu/drm/cix/dptx/trilin_drm.c
++++ b/drivers/gpu/drm/cix/dptx/trilin_drm.c
+@@ -123,8 +123,15 @@ trilin_dp_connector_detect(struct drm_connector *connector, bool force)
+ 	} else {
+ 		rc = trilin_dp_handle_connect(dp, false);
+ 		if (rc < 0 || !(dp->state & DP_STATE_CONNECTED)) {
+-			/* HPD high, but no sink answered on AUX: don't offer the connector */
+-			DP_INFO("HPD high but no sink on AUX (%d), reporting disconnected\n", rc);
++			/*
++			 * HPD high, but no sink answered on AUX: don't offer the
++			 * connector. Say so once per HPD high period, not on
++			 * every detect.
++			 */
++			if (!dp->no_sink_reported) {
++				DP_INFO("HPD high but no sink on AUX (%d), reporting disconnected\n", rc);
++				dp->no_sink_reported = true;
++			}
+ 			real_status = dp->status = connector_status_disconnected;
+ 			drm_dp_set_subconnector_property(connector, real_status,
+ 							 dp->dpcd, dp->downstream_ports);
