@@ -352,7 +352,7 @@
 - Picom to v13
 - PipeWire to 1.6.6
 - Qt6 to 6.11.3
-- Qualcomm QCS6490 device kernel updated to 7.3.7
+- Qualcomm QCS6490 device kernel updated to 7.4
 - Qualcomm SDM845 device kernel updated to 7.4
 - Qualcomm SM4450 device kernel updated to 7.4
 - Qualcomm SM6115 device kernel updated to 7.4

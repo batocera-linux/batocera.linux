@@ -19,22 +19,19 @@ when powering it on.
 Signed-off-by: SuperKali <hello@superkali.me>
 (cherry picked from commit 897765f928fdcb4f4b7f1abb15208fccbbb06e59)
 ---
- drivers/gpu/drm/msm/dp/dp_ctrl.c | 25 +++++++++-
- 1 file changed, 24 insertions(+), 1 deletion(-)
-
 diff --git a/drivers/gpu/drm/msm/dp/dp_ctrl.c b/drivers/gpu/drm/msm/dp/dp_ctrl.c
-index 111111111111..222222222222 100644
+index aca8167..8755c21 100644
 --- a/drivers/gpu/drm/msm/dp/dp_ctrl.c
 +++ b/drivers/gpu/drm/msm/dp/dp_ctrl.c
-@@ -136,6 +136,7 @@ struct msm_dp_ctrl_private {
+@@ -139,6 +139,7 @@ struct msm_dp_ctrl_private {
  
  	u32 hw_revision;
  
 +	bool phy_powered;
  	bool core_clks_on;
  	bool link_clks_on;
- 	bool stream_clks_on;
-@@ -1840,7 +1841,14 @@ static int msm_dp_ctrl_enable_mainlink_clocks(struct msm_dp_ctrl_private *ctrl,
+ 	bool stream_clks_on[DP_STREAM_MAX];
+@@ -1887,7 +1888,14 @@ static int msm_dp_ctrl_enable_mainlink_clocks(struct msm_dp_ctrl_private *ctrl,
  	ctrl->phy_opts.dp.ssc = drm_dp_max_downspread(dpcd);
  
  	phy_configure(phy, &ctrl->phy_opts);
@@ -50,7 +47,7 @@ index 111111111111..222222222222 100644
  
  	dev_pm_opp_set_rate(ctrl->dev, ctrl->link->link_params.rate * 1000);
  	ret = msm_dp_ctrl_link_clk_enable(&ctrl->msm_dp_ctrl);
-@@ -1980,6 +1988,18 @@ void msm_dp_ctrl_phy_exit(struct msm_dp_ctrl *msm_dp_ctrl)
+@@ -2027,6 +2035,18 @@ void msm_dp_ctrl_phy_exit(struct msm_dp_ctrl *msm_dp_ctrl)
  	phy = ctrl->phy;
  
  	msm_dp_ctrl_phy_reset(ctrl);
@@ -69,7 +66,7 @@ index 111111111111..222222222222 100644
  	phy_exit(phy);
  }
  
-@@ -2001,6 +2021,7 @@ static int msm_dp_ctrl_reinitialize_mainlink(struct msm_dp_ctrl_private *ctrl,
+@@ -2048,6 +2068,7 @@ static int msm_dp_ctrl_reinitialize_mainlink(struct msm_dp_ctrl_private *ctrl,
  	msm_dp_ctrl_link_clk_disable(&ctrl->msm_dp_ctrl);
  
  	phy_power_off(phy);
@@ -77,7 +74,7 @@ index 111111111111..222222222222 100644
  	/* hw recommended delay before re-enabling clocks */
  	msleep(20);
  
-@@ -2027,6 +2048,7 @@ static int msm_dp_ctrl_deinitialize_mainlink(struct msm_dp_ctrl_private *ctrl,
+@@ -2074,6 +2095,7 @@ static int msm_dp_ctrl_deinitialize_mainlink(struct msm_dp_ctrl_private *ctrl,
  	msm_dp_ctrl_link_clk_disable(&ctrl->msm_dp_ctrl);
  
  	phy_power_off(phy);
@@ -85,7 +82,7 @@ index 111111111111..222222222222 100644
  
  	/* aux channel down, reinit phy */
  	phy_exit(phy);
-@@ -2692,6 +2714,7 @@ void msm_dp_ctrl_off_link(struct msm_dp_ctrl *msm_dp_ctrl,
+@@ -2735,6 +2757,7 @@ void msm_dp_ctrl_off_link(struct msm_dp_ctrl *msm_dp_ctrl,
  	msm_dp_ctrl_link_clk_disable(&ctrl->msm_dp_ctrl);
  
  	phy_power_off(phy);
@@ -93,6 +90,3 @@ index 111111111111..222222222222 100644
  }
  
  irqreturn_t msm_dp_ctrl_isr(struct msm_dp_ctrl *msm_dp_ctrl,
--- 
-Armbian
-
