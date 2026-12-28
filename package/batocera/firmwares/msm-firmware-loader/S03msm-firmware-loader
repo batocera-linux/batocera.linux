@@ -21,7 +21,7 @@
 
 #
 # Serves the device's own firmware from its Android partitions,
-# before udev loads the drivers that ask for it
+# before the splash opens the GPU and udev loads the drivers that ask for it
 #
 
 case "$1" in
