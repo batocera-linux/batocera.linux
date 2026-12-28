@@ -1,0 +1,33 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Subject: [PATCH] drm/msm/a6xx: enable a7xx clock gating after the register setup
+
+With hardware clock gating on, the Adreno 722 drops the writes to
+RB_NC_MODE_CNTL, RB_CMP_DBG_ECO_CNTL, RB_CONTEXT_SWITCH_GMEM_SAVE_RESTORE
+and part of SP_NC_MODE_CNTL, so the GPU compresses buffers without AMSBC.
+Enable it after the last register write, as KGSL does on gen7.
+---
+--- a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
++++ b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
+@@ -1244,8 +1244,9 @@
+ 		gpu_write(gpu, REG_A6XX_RBBM_SECVID_TSB_ADDR_MODE_CNTL, 0x1);
+ 	}
+ 
+-	/* enable hardware clockgating */
+-	a6xx_set_hwcg(gpu, true);
++	/* enable hardware clockgating, a7xx does it after its last register write */
++	if (!adreno_is_a7xx(adreno_gpu))
++		a6xx_set_hwcg(gpu, true);
+ 
+ 	/* For gmuwrapper implementations, do the VBIF/GBIF CX configuration here */
+ 	if (adreno_is_a610_family(adreno_gpu)) {
+@@ -1488,6 +1489,10 @@
+ 	for (i = 0; i < gpu->nr_rings; i++)
+ 		gpu->rb[i]->cur_ctx_seqno = 0;
+ 
++	/* Clock gating drops writes to the RB and SP registers set up above */
++	if (adreno_is_a7xx(adreno_gpu))
++		a6xx_set_hwcg(gpu, true);
++
+ 	/* Enable the SQE_to start the CP engine */
+ 	gpu_write(gpu, REG_A6XX_CP_SQE_CNTL, 1);
+ 
