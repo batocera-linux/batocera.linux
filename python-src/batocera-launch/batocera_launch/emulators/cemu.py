@@ -541,6 +541,8 @@ class Cemu(Emulator):
             ET.SubElement(controller_node, 'uuid').text = f'{guid_n[pad.index]}_{pad.guid}'  # controller guid
             ET.SubElement(controller_node, 'display_name').text = pad.real_name  # controller name
             ET.SubElement(controller_node, 'rumble').text = self.config.get_str('cemu_rumble', '0')  # % chosen
+            if api == _API_SDL:
+                ET.SubElement(controller_node, 'motion').text = 'true'  # ignored without a gyro
             for name in ('axis', 'rotation', 'trigger'):
                 analog = ET.SubElement(controller_node, name)
                 ET.SubElement(analog, 'deadzone').text = _DEFAULT_DEADZONE

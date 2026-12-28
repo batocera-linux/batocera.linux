@@ -66,6 +66,9 @@ _AXIS: Final = {
     'c_stick': 'joystick2',
 }
 
+# Azahar's own default: the mouse tilts the console
+_MOTION_EMU: Final = 'engine:motion_emu,update_period:100,sensitivity:0.01,tilt_clamp:90.0'
+
 _REGION: Final = {'AUTO': -1, 'JPN': 0, 'USA': 1, 'EUR': 2, 'AUS': 3, 'CHN': 4, 'KOR': 5, 'TWN': 6}
 _AVAILABLE_LANGUAGES: Final = {
     'ja_JP': 'JPN',
@@ -407,6 +410,14 @@ class Azahar(Emulator):
                     f'"{_set_axis(axis, controller.guid, controller.inputs)}"',
                 )
                 azahar_config.set('Controls', f'profiles\\1\\{option}\\default', 'false')
+
+            has_motion = controller.has_motion_sensor()
+            azahar_config.set(
+                'Controls',
+                r'profiles\1\motion_device',
+                f'"engine:sdl,guid:{controller.guid},port:0"' if has_motion else f'"{_MOTION_EMU}"',
+            )
+            azahar_config.set('Controls', r'profiles\1\motion_device\default', 'false' if has_motion else 'true')
 
         ## Update the configuration file
         self.config_dir.mkdir(parents=True, exist_ok=True)

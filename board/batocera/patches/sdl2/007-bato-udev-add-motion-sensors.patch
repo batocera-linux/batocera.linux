@@ -1,0 +1,17 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Subject: [PATCH] linux: add motion sensors found through udev
+
+The udev callback dropped every device that is not a joystick, so the motion
+sensor evdev nodes SDL pairs with gamepads were never seen. SDL3 accepts both.
+---
+--- a/src/joystick/linux/SDL_sysjoystick.c
++++ b/src/joystick/linux/SDL_sysjoystick.c
+@@ -391,7 +391,7 @@
+ 
+     switch (udev_type) {
+     case SDL_UDEV_DEVICEADDED:
+-        if (!(udev_class & SDL_UDEV_DEVICE_JOYSTICK)) {
++        if (!(udev_class & (SDL_UDEV_DEVICE_JOYSTICK | SDL_UDEV_DEVICE_ACCELEROMETER))) {
+             return;
+         }
+         if (SDL_classic_joysticks) {
