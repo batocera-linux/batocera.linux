@@ -1,0 +1,65 @@
+#!/bin/sh
+# This file is part of The Batocera Linux Distribution (https://batocera.org).
+# Copyright (c) 2026 The Batocera Team.
+#
+# The Batocera Linux Distribution is free software: you can redistribute it
+# and/or modify it under the terms of the GNU Lesser General Public License
+# as published by the Free Software Foundation, either version 3 of the
+# License, or (at your option) any later version.
+#
+# The Batocera Linux Distribution is distributed in the hope that it will be
+# useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Lesser
+# General Public License for more details.
+#
+# You should have received a copy of the GNU Lesser General Public License
+# along with The Batocera Linux Distribution. If not, see
+# <https://www.gnu.org/licenses/>.
+#
+# YOU MUST RETAIN THE LICENSE AND COPYRIGHT NOTICES ABOVE IN ANY
+# REDISTRIBUTED VERSION OF THIS FILE.
+
+# status: whether the built-in gamepad has a gyro
+# calibrate: prints each step, flat, turn, then done or failed
+
+PIDFILE="/var/run/ssc-motion.pid"
+STEPFILE="/var/run/ssc-motion.step"
+
+has_gyro() {
+	test -e "$STEPFILE" && start-stop-daemon -K -t -q -p "$PIDFILE"
+}
+
+calibrate() {
+	last=
+	n=0
+	: > "$STEPFILE"
+	start-stop-daemon -K -q -s HUP -p "$PIDFILE" || return 1
+	# the service gives up after a minute, unless the system sleeps
+	while [ $n -lt 350 ]; do
+		read -r step < "$STEPFILE"
+		if [ -n "$step" ] && [ "$step" != "$last" ]; then
+			echo "$step"
+			last="$step"
+		fi
+		case "$step" in
+			done) return 0 ;;
+			failed) return 1 ;;
+		esac
+		sleep 0.2
+		n=$((n+1))
+	done
+	return 1
+}
+
+case "$1" in
+	status)
+		has_gyro
+		;;
+	calibrate)
+		has_gyro && calibrate
+		;;
+	*)
+		echo "Usage: $0 {status|calibrate}"
+		exit 1
+		;;
+esac

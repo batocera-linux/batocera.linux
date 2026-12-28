@@ -1,0 +1,61 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Subject: [PATCH] arm64: dts: qcom: sm8550: add the ADSP FastRPC remote heap
+
+The ADSP's sensors process needs a remote heap from the host to start. The
+driver assigns the whole region to the DSP, so it has to be no-map: Linux
+must never use its pages. qcs8550.dtsi replaces sm8550.dtsi's reserved memory,
+so it needs the node too.
+
+From Armada (0623), based on justjoseorg's Odin 2 gyro work:
+https://github.com/hashtagbasit/SteamOS-ARM-Port
+---
+diff --git a/arch/arm64/boot/dts/qcom/qcs8550.dtsi b/arch/arm64/boot/dts/qcom/qcs8550.dtsi
+index f0acdd0..be2096e 100644
+--- a/arch/arm64/boot/dts/qcom/qcs8550.dtsi
++++ b/arch/arm64/boot/dts/qcom/qcs8550.dtsi
+@@ -13,6 +13,15 @@
+ 		#size-cells = <2>;
+ 		ranges;
+ 
++		/* Remote heap for the ADSP static (sensors) PD; the DSP owns it, no-map */
++		adsp_rpc_remote_heap_mem: adsp-rpc-remote-heap {
++			compatible = "shared-dma-pool";
++			alloc-ranges = <0x0 0x00000000 0x0 0xffffffff>;
++			alignment = <0x0 0x400000>;
++			size = <0x0 0xc00000>;
++			no-map;
++		};
++
+ 
+ 		/* These are 3 types of reserved memory regions here:
+ 		 * 1. Firmware related regions which aren't shared with kernel.
+diff --git a/arch/arm64/boot/dts/qcom/sm8550.dtsi b/arch/arm64/boot/dts/qcom/sm8550.dtsi
+index 0974e00..56bcdb4 100644
+--- a/arch/arm64/boot/dts/qcom/sm8550.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm8550.dtsi
+@@ -837,6 +837,15 @@
+ 		#size-cells = <2>;
+ 		ranges;
+ 
++		/* Remote heap for the ADSP static (sensors) PD; the DSP owns it, no-map */
++		adsp_rpc_remote_heap_mem: adsp-rpc-remote-heap {
++			compatible = "shared-dma-pool";
++			alloc-ranges = <0x0 0x00000000 0x0 0xffffffff>;
++			alignment = <0x0 0x400000>;
++			size = <0x0 0xc00000>;
++			no-map;
++		};
++
+ 		hyp_mem: hyp-region@80000000 {
+ 			reg = <0 0x80000000 0 0xa00000>;
+ 			no-map;
+@@ -3177,6 +3186,9 @@
+ 					qcom,glink-channels = "fastrpcglink-apps-dsp";
+ 					label = "adsp";
+ 					qcom,non-secure-domain;
++					memory-region = <&adsp_rpc_remote_heap_mem>;
++					/* LPASS, ADSP_HEAP */
++					qcom,vmids = <0x16 0x25>;
+ 					#address-cells = <1>;
+ 					#size-cells = <0>;
+ 

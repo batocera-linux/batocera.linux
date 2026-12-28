@@ -1,0 +1,15 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Subject: [PATCH] input: rsinput: set uniq
+
+Lets a motion sensor device name this gamepad as the one it belongs to.
+---
+--- a/drivers/input/joystick/rsinput.c
++++ b/drivers/input/joystick/rsinput.c
+@@ -571,6 +571,7 @@
+         return -ENOMEM;
+ 
+     drv->input->phys = "rsinput-gamepad/input0";
++    drv->input->uniq = "rsinput";
+ 
+     error = device_property_read_string(&serdev->dev, "gamepad-name", &drv->input->name);
+     if (error) {
