@@ -1,0 +1,10 @@
+config BR2_PACKAGE_SSC_MOTION
+	bool "ssc-motion"
+	depends on BR2_PACKAGE_MSM_FIRMWARE_LOADER # hexagonrpc
+	select BR2_PACKAGE_HEXAGONRPC
+	help
+	  Exposes the gyro and accelerometer behind a Qualcomm Snapdragon
+	  Sensor Core as the motion sensor of the built-in gamepad.
+
+	  The board sets the gamepad and the panel's rotation in
+	  /etc/ssc-motion.conf.

@@ -1,0 +1,78 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Subject: [PATCH] input: rsinput: add a trigger-range property
+
+The Pocket Duo's triggers stop at about 340 instead of 0 when fully
+pulled, so they never reported more than about 80% of the axis. Let the
+DT give the travel that counts as full, as axis-range does for the sticks.
+---
+--- a/drivers/input/joystick/rsinput.c
++++ b/drivers/input/joystick/rsinput.c
+@@ -30,6 +30,8 @@
+ static int trigger_right_deadzone=0x0;
+ static int trigger_right_antideadzone=0x0;
+ 
++static int trigger_range=0;
++
+ static int axis_leftx_min=-0x580;
+ static int axis_leftx_center=0x0;
+ static int axis_leftx_max=0x580;
+@@ -124,6 +126,17 @@
+ 
+ #define MCU_VERSION_MAX_LEN       64
+ 
++/* A trigger that stops short of zero reports full travel at trigger-range. */
++static int trigger_abs_max(int max)
++{
++    return trigger_range ? trigger_range : max;
++}
++
++static int trigger_abs_clamp(int value)
++{
++    return trigger_range ? min(value, trigger_range) : value;
++}
++
+ struct rsinput_driver {
+     struct serdev_device *serdev;
+     struct input_dev *input;
+@@ -285,8 +298,8 @@
+             INT_SIGN(axis_righty_max) * ( abs(axis_righty_max) - axis_righty_antideadzone ),
+              0, 0);
+         if (!drv->digital_triggers) {
+-            input_set_abs_params(drv->input, ABS_Z, 0, trigger_left_max - trigger_left_antideadzone, 0, 30);
+-            input_set_abs_params(drv->input, ABS_RZ, 0, trigger_right_max - trigger_right_antideadzone, 0, 30);
++            input_set_abs_params(drv->input, ABS_Z, 0, trigger_abs_max(trigger_left_max - trigger_left_antideadzone), 0, 30);
++            input_set_abs_params(drv->input, ABS_RZ, 0, trigger_abs_max(trigger_right_max - trigger_right_antideadzone), 0, 30);
+         }
+         input_set_abs_params(drv->input, ABS_HAT0X, -1, 1, 0, 0);
+         input_set_abs_params(drv->input, ABS_HAT0Y, -1, 1, 0, 0);
+@@ -336,8 +349,8 @@
+         input_report_key(drv->input, BTN_TL2, raw_trig_l != 0);
+         input_report_key(drv->input, BTN_TR2, raw_trig_r != 0);
+     } else {
+-        input_report_abs(drv->input, ABS_Z, z);
+-        input_report_abs(drv->input, ABS_RZ, rz);
++        input_report_abs(drv->input, ABS_Z, trigger_abs_clamp(z));
++        input_report_abs(drv->input, ABS_RZ, trigger_abs_clamp(rz));
+     }
+     input_report_abs(drv->input, ABS_X, drv->invert_x ? x * (-1) : x);
+     input_report_abs(drv->input, ABS_Y, drv->invert_y ? y * (-1) : y);
+@@ -478,6 +491,8 @@
+             trigger_left_max  = max;
+             trigger_right_max = max;
+         }
++
++        device_property_read_u32(&serdev->dev, "trigger-range", &trigger_range);
+     }
+ 
+     {
+@@ -598,8 +613,8 @@
+         input_set_capability(drv->input, EV_KEY, BTN_TL2);
+         input_set_capability(drv->input, EV_KEY, BTN_TR2);
+     } else {
+-        input_set_abs_params(drv->input, ABS_Z, 0, trigger_left_max - trigger_left_antideadzone, 0, 30);
+-        input_set_abs_params(drv->input, ABS_RZ, 0, trigger_right_max - trigger_right_antideadzone, 0, 30);
++        input_set_abs_params(drv->input, ABS_Z, 0, trigger_abs_max(trigger_left_max - trigger_left_antideadzone), 0, 30);
++        input_set_abs_params(drv->input, ABS_RZ, 0, trigger_abs_max(trigger_right_max - trigger_right_antideadzone), 0, 30);
+     }
+ 
+     input_set_abs_params(drv->input, ABS_HAT0X, -1, 1, 0, 0);

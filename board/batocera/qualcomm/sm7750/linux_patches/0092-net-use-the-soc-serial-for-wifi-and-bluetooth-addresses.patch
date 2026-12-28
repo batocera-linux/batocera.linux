@@ -64,7 +64,7 @@ index 002307000..5a329d11b 100644
 +	int err;
 +
 +	if (bacmp(&hdev->public_addr, BDADDR_ANY))
-+		return -EEXIST;
++		return qca_set_bdaddr(hdev, &hdev->public_addr);
 +
 +	err = qcom_socinfo_serial_mac(addr);
 +	if (err)

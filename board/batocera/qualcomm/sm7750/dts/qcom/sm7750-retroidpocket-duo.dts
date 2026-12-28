@@ -1156,10 +1156,11 @@
 			// Batocera - the other rsinput pads' vid and Batocera's rsinput tuning
 			gamepad-vid = <0x2020>;
 			gamepad-pid = <0x3001>;
-			/* The MCU reports 0..4000 with the sticks at rest at 2000; the triggers fall from 2000 to about 100. */
+			/* The MCU reports 0..4000 with the sticks at rest at 2000; the triggers fall from about 1910 to about 340. */
 			axis-center = <2000>;
 			axis-range = <1500>;
-			trigger-max = <2000>;
+			trigger-max = <1900>;
+			trigger-range = <1400>;
 			trigger-left-deadzone = <64>;
 			trigger-right-deadzone = <64>;
 		};
@@ -1662,4 +1663,67 @@
 	vdda12-supply = <&vreg_l4b>;
 	phys = <&pm7550ba_eusb2_repeater>;
 	status = "okay";
+};
+
+/* The ADSP's sensors PD reads its registry over FastRPC. */
+&remoteproc_adsp {
+	glink-edge {
+		fastrpc {
+			compatible = "qcom,fastrpc";
+			qcom,glink-channels = "fastrpcglink-apps-dsp";
+			label = "adsp";
+			qcom,non-secure-domain;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			compute-cb@3 {
+				compatible = "qcom,fastrpc-compute-cb";
+				reg = <3>;
+				iommus = <&apps_smmu 0x1003 0x80>,
+					 <&apps_smmu 0x1043 0x20>;
+				dma-coherent;
+			};
+
+			compute-cb@4 {
+				compatible = "qcom,fastrpc-compute-cb";
+				reg = <4>;
+				iommus = <&apps_smmu 0x1004 0x80>,
+					 <&apps_smmu 0x1044 0x20>;
+				dma-coherent;
+			};
+
+			compute-cb@5 {
+				compatible = "qcom,fastrpc-compute-cb";
+				reg = <5>;
+				iommus = <&apps_smmu 0x1005 0x80>,
+					 <&apps_smmu 0x1045 0x20>;
+				dma-coherent;
+			};
+
+			compute-cb@6 {
+				compatible = "qcom,fastrpc-compute-cb";
+				reg = <6>;
+				iommus = <&apps_smmu 0x1006 0x80>,
+					 <&apps_smmu 0x1046 0x20>;
+				dma-coherent;
+			};
+
+			compute-cb@7 {
+				compatible = "qcom,fastrpc-compute-cb";
+				reg = <7>;
+				iommus = <&apps_smmu 0x1007 0x40>,
+					 <&apps_smmu 0x1067 0x0>,
+					 <&apps_smmu 0x1087 0x0>;
+				dma-coherent;
+			};
+
+			compute-cb@8 {
+				compatible = "qcom,fastrpc-compute-cb";
+				reg = <8>;
+				iommus = <&apps_smmu 0x1008 0x80>,
+					 <&apps_smmu 0x1048 0x20>;
+				dma-coherent;
+			};
+		};
+	};
 };

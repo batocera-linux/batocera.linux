@@ -1,0 +1,8 @@
+config BR2_PACKAGE_HEXAGONRPC
+	bool "hexagonrpc"
+	depends on BR2_PACKAGE_MSM_FIRMWARE_LOADER
+	help
+	  Serves a Qualcomm DSP the files it asks for over FastRPC. The
+	  sensors behind the ADSP need it to read their configuration.
+
+	  https://github.com/linux-msm/hexagonrpc
