@@ -1,0 +1,19 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Date: Mon, 28 Dec 2026 00:00:00 +0000
+Subject: [PATCH] util: sync the file before mapping its extents
+
+map_file_extents() asks for the number of extents and then for the
+extents. While the kernel is still writing the file out that number can
+grow between the two calls, and the extents at the end of the file are
+silently left out and end up as zeros in the image.
+---
+--- a/util.c
++++ b/util.c
+@@ -420,6 +420,7 @@
+ 	/* Get extent count */
+ 	fiemap = xzalloc(sizeof(struct fiemap));
+ 	fiemap->fm_length = size;
++	fiemap->fm_flags = FIEMAP_FLAG_SYNC;
+ 	ret = ioctl(f, FS_IOC_FIEMAP, fiemap);
+ 	if (ret == -1)
+ 		goto err_out;
