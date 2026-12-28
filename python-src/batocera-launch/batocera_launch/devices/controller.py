@@ -259,6 +259,26 @@ class Controller:
         )
         return {code: number for number, code in enumerate(codes)}
 
+    def has_motion_sensor(self) -> bool:
+        """Whether a motion sensor device shares this pad's uniq, which is how SDL pairs them."""
+        import evdev
+
+        pad_uniq = ''
+        sensor_uniqs: set[str] = set()
+        for path in {self.device_path, *evdev.list_devices()}:
+            try:
+                input_device = evdev.InputDevice(path)
+            except OSError:
+                continue
+            try:
+                if path == self.device_path:
+                    pad_uniq = input_device.uniq
+                elif evdev.ecodes.INPUT_PROP_ACCELEROMETER in input_device.input_props():
+                    sensor_uniqs.add(input_device.uniq)
+            finally:
+                input_device.close()
+        return pad_uniq != '' and pad_uniq in sensor_uniqs
+
     # Create a controller array with the player id as a key
     @classmethod
     def load_for_players(cls, player_args: Iterable[PlayerArguments | None], /) -> ControllerList:
