@@ -13,8 +13,8 @@ MSM_FIRMWARE_LOADER_LICENSE_FILES = LICENSE
 define MSM_FIRMWARE_LOADER_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0755 $(@D)/msm-firmware-loader.sh \
 		$(TARGET_DIR)/usr/bin/msm-firmware-loader.sh
-	$(INSTALL) -D -m 0755 $(MSM_FIRMWARE_LOADER_PKGDIR)/S04msm-firmware-loader \
-		$(TARGET_DIR)/etc/init.d/S04msm-firmware-loader
+	$(INSTALL) -D -m 0755 $(MSM_FIRMWARE_LOADER_PKGDIR)/S03msm-firmware-loader \
+		$(TARGET_DIR)/etc/init.d/S03msm-firmware-loader
 endef
 
 $(eval $(generic-package))
