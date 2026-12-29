@@ -55,6 +55,17 @@
 		};
 	};
 
+	reserved-memory {
+		/* Remote heap for the ADSP static (sensors) PD; the DSP owns it, no-map */
+		adsp_rpc_remote_heap_mem: adsp-rpc-remote-heap {
+			compatible = "shared-dma-pool";
+			alloc-ranges = <0x0 0x00000000 0x0 0xffffffff>;
+			alignment = <0x0 0x400000>;
+			size = <0x0 0xc00000>;
+			no-map;
+		};
+	};
+
 	wcd939x: audio-codec {
 		compatible = "qcom,wcd9395-codec", "qcom,wcd9390-codec";
 
@@ -1295,6 +1306,14 @@
 	firmware-name = "qcom/sm7675/anbernic/rgdds/adsp2.mbn",
 			"qcom/sm7675/anbernic/rgdds/adsp2_dtb.mbn";
 	status = "okay";
+
+	glink-edge {
+		fastrpc {
+			memory-region = <&adsp_rpc_remote_heap_mem>;
+			/* LPASS, ADSP_HEAP */
+			qcom,vmids = <0x16 0x25>;
+		};
+	};
 };
 
 &remoteproc_cdsp {
