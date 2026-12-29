@@ -1,0 +1,25 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Subject: [PATCH] input: retroid, mangmi-pocket-max: set uniq
+
+Lets a motion sensor device name these gamepads as the one it belongs to.
+---
+--- a/drivers/input/joystick/mangmi-pocket-max.c
++++ b/drivers/input/joystick/mangmi-pocket-max.c
+@@ -594,6 +594,7 @@
+ 
+ 	input->name = jp->var->name;
+ 	input->phys = jp->var->phys;
++	input->uniq = DRIVER_NAME;
+ 	input->id.bustype = BUS_SPI;
+ 	input->id.vendor  = 0x4001;
+ 	input->id.product = jp->var->product;
+--- a/drivers/input/joystick/retroid.c
++++ b/drivers/input/joystick/retroid.c
+@@ -421,6 +421,7 @@
+ 		return dev_err_probe(dev, -ENOMEM, "Not enough memory for input device\n");
+ 
+ 	gamepad_dev->dev_input->phys = DRIVER_NAME"/input0";
++	gamepad_dev->dev_input->uniq = DRIVER_NAME;
+ 
+ 	ret = device_property_read_string(dev, "gamepad-name", &gamepad_dev->dev_input->name);
+ 	if (ret) {

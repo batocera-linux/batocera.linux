@@ -20,7 +20,10 @@
 # REDISTRIBUTED VERSION OF THIS FILE.
 
 DAEMON="hexagonrpcd"
-NODE="/dev/fastrpc-adsp"
+# The sensors run on a DSP of their own, or else on the ADSP
+DSP="adsp"
+test -e /dev/fastrpc-sdsp && DSP="sdsp"
+NODE="/dev/fastrpc-$DSP"
 ROOT="/run/msm-firmware-loader/hexagonrpc"
 
 test -e "$NODE" || exit 0
@@ -30,7 +33,7 @@ case "$1" in
 	printf "Starting $DAEMON: "
 	/usr/bin/msm-firmware-loader.sh hexagonrpc && test -d "$ROOT/sensors/registry" && \
 		start-stop-daemon -S -q -b -m -p "/var/run/$DAEMON.pid" -x "/usr/bin/$DAEMON" -- \
-			-f "$NODE" -d adsp -s -R "$ROOT"
+			-f "$NODE" -d "$DSP" -s -R "$ROOT"
 	[ $? = 0 ] && echo "OK" || echo "FAIL"
 	;;
   stop)
