@@ -433,6 +433,11 @@
         <100000000>, <200000000>;
 };
 
+&dmc {
+    center-supply = <&vdd_logic>;
+    status = "okay";
+};
+
 &display_subsystem {
     status = "okay";
 };

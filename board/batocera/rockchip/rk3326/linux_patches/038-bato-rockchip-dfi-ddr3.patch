@@ -1,0 +1,27 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Subject: [PATCH] PM / devfreq: rockchip-dfi: support DDR3
+
+Without it the DFI reports no load on DDR3 boards and the DMC stays at its highest rate. The type bits are left clear, as Rockchip's kernel does.
+
+--- a/drivers/devfreq/event/rockchip-dfi.c
++++ b/drivers/devfreq/event/rockchip-dfi.c
+@@ -124,6 +124,11 @@ static int rockchip_dfi_ddrtype_to_ctrl(
+ 	u32 ddrmon_ver;
+ 
+ 	switch (dfi->ddr_type) {
++	case ROCKCHIP_DDRTYPE_DDR3:
++		*ctrl = FIELD_PREP_WM16(DDRMON_CTRL_LPDDR23, 0) |
++			FIELD_PREP_WM16(DDRMON_CTRL_LPDDR4, 0) |
++			FIELD_PREP_WM16(DDRMON_CTRL_LPDDR5, 0);
++		break;
+ 	case ROCKCHIP_DDRTYPE_LPDDR2:
+ 	case ROCKCHIP_DDRTYPE_LPDDR3:
+ 		*ctrl = FIELD_PREP_WM16(DDRMON_CTRL_LPDDR23, 1) |
+@@ -684,6 +689,7 @@ static int rockchip_ddr_perf_init(struct
+ 	hrtimer_setup(&dfi->timer, rockchip_dfi_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
+ 
+ 	switch (dfi->ddr_type) {
++	case ROCKCHIP_DDRTYPE_DDR3:
+ 	case ROCKCHIP_DDRTYPE_LPDDR2:
+ 	case ROCKCHIP_DDRTYPE_LPDDR3:
+ 		dfi->burst_len = 8;
