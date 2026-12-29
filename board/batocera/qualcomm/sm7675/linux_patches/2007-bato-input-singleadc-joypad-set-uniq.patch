@@ -1,0 +1,15 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Subject: [PATCH] input: singleadc-joypad: set uniq
+
+Lets a motion sensor device name this gamepad as the one it belongs to.
+---
+--- a/drivers/input/joystick/singleadc-joypad.c
++++ b/drivers/input/joystick/singleadc-joypad.c
+@@ -1338,6 +1338,7 @@
+ 	device_property_read_string(dev, "joypad-name", &name);
+ 	input->name = name;
+ 	input->phys = DRV_NAME "/input0";
++	input->uniq = DRV_NAME;
+ 	input->open = joypad_input_open;
+ 	input->close = joypad_input_close;
+ 
