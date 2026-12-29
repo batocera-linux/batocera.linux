@@ -1,0 +1,2 @@
+# Hide the raw AYANEO Controller behind the one ayaneo-pad-uniq makes from it
+SUBSYSTEM=="input", KERNEL=="event*", ACTION=="add", ENV{ID_VENDOR_ID}=="4001", ENV{ID_MODEL_ID}=="0428", ENV{ID_INPUT_JOYSTICK}="0", RUN+="/usr/bin/ayaneo-pad-uniq $devnode"
