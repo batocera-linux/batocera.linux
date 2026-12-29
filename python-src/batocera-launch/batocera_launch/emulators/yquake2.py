@@ -42,7 +42,7 @@ _DEFAULT_OPTIONS: Final = {
     'bind BTN_NORTH': 'weapprev',
     'bind BTN_BACK': 'cmd help',
     'bind BTN_GUIDE': '',
-    'bind STICK_LEFT': '',
+    'bind STICK_LEFT': '+gyroaction',
     'bind STICK_RIGHT': 'centerview',
     'bind DP_UP': (
         'cycleweap weapon_plasmabeam weapon_boomer weapon_chaingun weapon_etf_rifle weapon_machinegun weapon_blaster'
@@ -70,6 +70,7 @@ _DEFAULT_OPTIONS: Final = {
     # Audio & Video
     'set ogg_ignoretrack0': '1',
     'set gl_znear': '3.2',
+    'set gl1_overbrightbits': '1',
     'set vid_fullscreen': '1',
     'set r_mode': '-2',
 }
@@ -119,8 +120,7 @@ class YQuake2(Emulator):
             options['set s_openal'] = '0'
 
         if not _is_pc():
-            options['set gl1_discardfb'] = '1'
-            options['set gl1_lightmapcopies'] = '1'
+            options['set gl1_tilerendering'] = '1'
             options['set gl1_pointparameters'] = '0'
 
         config_file.write_text(''.join(f'{key} "{value}"\n' for key, value in options.items()))

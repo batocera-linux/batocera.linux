@@ -4,7 +4,7 @@
 #
 ################################################################################
 
-YQUAKE2_VERSION = QUAKE2_8_70
+YQUAKE2_VERSION = QUAKE2_8_81
 YQUAKE2_SITE = $(call github,yquake2,yquake2,$(YQUAKE2_VERSION))
 YQUAKE2_LICENSE = GPLv2
 YQUAKE2_LICENSE_FILES = LICENSE
@@ -47,9 +47,6 @@ else ifeq ($(BR2_x86_64),y)
 else ifeq ($(BR2_i386),y)
     YQUAKE2_BUILD_ARGS += YQ2_ARCH=i386
 endif
-
-# Delete the following line once the hidraw/hidapi conflict gets solved
-YQUAKE2_BUILD_ARGS += NO_SDL_GYRO=On
 
 # Available renderers in the current target
 
