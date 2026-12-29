@@ -1,0 +1,93 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Subject: [PATCH] input: uinput: add UI_SET_UNIQ
+
+SDL pairs a motion sensor with its gamepad by their uniq, which a uinput
+device could not set. Add an ioctl for it, like UI_SET_PHYS.
+---
+--- a/include/uapi/linux/uinput.h
++++ b/include/uapi/linux/uinput.h
+@@ -145,6 +145,7 @@
+ #define UI_SET_PHYS		_IOW(UINPUT_IOCTL_BASE, 108, char*)
+ #define UI_SET_SWBIT		_IOW(UINPUT_IOCTL_BASE, 109, int)
+ #define UI_SET_PROPBIT		_IOW(UINPUT_IOCTL_BASE, 110, int)
++#define UI_SET_UNIQ		_IOW(UINPUT_IOCTL_BASE, 111, char*)
+ 
+ #define UI_BEGIN_FF_UPLOAD	_IOWR(UINPUT_IOCTL_BASE, 200, struct uinput_ff_upload)
+ #define UI_END_FF_UPLOAD	_IOW(UINPUT_IOCTL_BASE, 201, struct uinput_ff_upload)
+--- a/drivers/input/misc/uinput.c
++++ b/drivers/input/misc/uinput.c
+@@ -296,7 +296,7 @@
+ 
+ static void uinput_destroy_device(struct uinput_device *udev)
+ {
+-	const char *name, *phys;
++	const char *name, *phys, *uniq;
+ 	struct input_dev *dev = udev->dev;
+ 	enum uinput_state old_state = udev->state;
+ 
+@@ -312,6 +312,7 @@
+ 	if (dev) {
+ 		name = dev->name;
+ 		phys = dev->phys;
++		uniq = dev->uniq;
+ 		if (old_state == UIST_CREATED) {
+ 			uinput_flush_requests(udev);
+ 			input_unregister_device(dev);
+@@ -320,6 +321,7 @@
+ 		}
+ 		kfree(name);
+ 		kfree(phys);
++		kfree(uniq);
+ 		udev->dev = NULL;
+ 	}
+ }
+@@ -915,6 +917,7 @@
+ 	struct uinput_ff_erase  ff_erase;
+ 	struct uinput_request   *req;
+ 	char			*phys;
++	char			*uniq;
+ 	const char		*name;
+ 	unsigned int		size;
+ 
+@@ -1006,6 +1009,22 @@
+ 		udev->dev->phys = phys;
+ 		goto out;
+ 
++	case UI_SET_UNIQ:
++		if (udev->state == UIST_CREATED) {
++			retval = -EINVAL;
++			goto out;
++		}
++
++		uniq = strndup_user(p, 1024);
++		if (IS_ERR(uniq)) {
++			retval = PTR_ERR(uniq);
++			goto out;
++		}
++
++		kfree(udev->dev->uniq);
++		udev->dev->uniq = uniq;
++		goto out;
++
+ 	case UI_BEGIN_FF_UPLOAD:
+ 		retval = uinput_ff_upload_from_user(p, &ff_up);
+ 		if (retval)
+@@ -1119,6 +1138,8 @@
+  */
+ #define UI_SET_PHYS_COMPAT		\
+ 	_IOW(UINPUT_IOCTL_BASE, 108, compat_uptr_t)
++#define UI_SET_UNIQ_COMPAT		\
++	_IOW(UINPUT_IOCTL_BASE, 111, compat_uptr_t)
+ #define UI_BEGIN_FF_UPLOAD_COMPAT	\
+ 	_IOWR(UINPUT_IOCTL_BASE, 200, struct uinput_ff_upload_compat)
+ #define UI_END_FF_UPLOAD_COMPAT		\
+@@ -1131,6 +1152,9 @@
+ 	case UI_SET_PHYS_COMPAT:
+ 		cmd = UI_SET_PHYS;
+ 		break;
++	case UI_SET_UNIQ_COMPAT:
++		cmd = UI_SET_UNIQ;
++		break;
+ 	case UI_BEGIN_FF_UPLOAD_COMPAT:
+ 		cmd = UI_BEGIN_FF_UPLOAD;
+ 		break;
