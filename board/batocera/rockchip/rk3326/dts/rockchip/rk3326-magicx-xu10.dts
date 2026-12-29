@@ -421,6 +421,12 @@
         <100000000>, <200000000>;
 };
 
+/* batocera - enable DDR scaling */
+&dmc {
+    center-supply = <&vdd_logic>;
+    status = "okay";
+};
+
 &display_subsystem {
     status = "okay";
 };

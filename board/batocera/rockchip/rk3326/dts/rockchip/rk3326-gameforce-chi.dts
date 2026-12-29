@@ -317,6 +317,12 @@
 	cpu-supply = <&vdd_arm>;
 };
 
+/* batocera - enable DDR scaling */
+&dmc {
+	center-supply = <&vdd_logic>;
+	status = "okay";
+};
+
 &display_subsystem {
 	status = "okay";
 };

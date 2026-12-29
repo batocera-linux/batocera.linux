@@ -17,7 +17,7 @@ BATOCERA_BINARIES_DIR=$6
 # devices booted by mainline u-boot, as ROCKNIX's RK3326 "b" image
 DTBS="rk3326-powkiddy-rgb10x rk3326-powkiddy-rgb20s rk3326-magicx-xu10 rk3326-magicx-xu-mini-m
       rk3326-gameconsole-eeclone rk3326-gameconsole-r36ultra rk3326-batlexp-g350 rk3326s-gkd-pixel2
-      rk3326-odroid-go2"
+      rk3326-odroid-go2 rk3326-xifan-r36max2"
 
 mkdir -p "${BATOCERA_BINARIES_DIR}/boot/boot" || exit 1
 mkdir -p "${BATOCERA_BINARIES_DIR}/boot/overlays" || exit 1
