@@ -779,18 +779,20 @@ int main(int argc, char *argv[])
 	int lookup_fd, signal_fd, watch = -1, users = 0;
 	sigset_t signals;
 
-	if (argc != 4) {
-		fprintf(stderr, "Usage: %s <gamepad phys> <0|90|180|270> <bias file>\n", argv[0]);
+	if (argc < 4) {
+		fprintf(stderr, "Usage: %s <0|90|180|270> <bias file> <gamepad phys>...\n", argv[0]);
 		return 1;
 	}
-	rotation = atoi(argv[2]);
-	bias_path = argv[3];
+	rotation = atoi(argv[1]);
+	bias_path = argv[2];
 	load_bias();
 	unlink(STEP_PATH);
 
-	gamepad_fd = open_gamepad(argv[1], name, uniq, sizeof(name));
+	gamepad_fd = -1;
+	for (int i = 3; i < argc && gamepad_fd < 0; i++)
+		gamepad_fd = open_gamepad(argv[i], name, uniq, sizeof(name));
 	if (gamepad_fd < 0) {
-		fprintf(stderr, "ssc-motion: no gamepad with a uniq at %s\n", argv[1]);
+		fprintf(stderr, "ssc-motion: no built-in gamepad with a uniq\n");
 		return 1;
 	}
 

@@ -29,7 +29,7 @@ case "$1" in
   start)
 	printf "Starting $DAEMON: "
 	start-stop-daemon -S -q -b -m -p "/var/run/$DAEMON.pid" -x "/usr/bin/$DAEMON" -- \
-		"$GAMEPAD" "$ROTATION" /userdata/system/ssc-motion.bias
+		"$ROTATION" /userdata/system/ssc-motion.bias $GAMEPAD
 	[ $? = 0 ] && echo "OK" || echo "FAIL"
 	;;
   stop)
