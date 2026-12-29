@@ -1,10 +1,18 @@
-FROM ubuntu:26.04
-SHELL ["/bin/bash", "-c"]
+FROM gcr.io/distroless/static@sha256:4c2cd1dee442c9a99924a378c7c126fac8fef14771579ef567c3f2bdd7a5122a AS bootstrap_certs
+FROM ubuntu:resolute-20261123@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+
+# Copy the CA certificates from the distroless image to the resolute image so that apt
+# can use them to download packages.
+COPY --from=bootstrap_certs /etc/ssl/certs/ca-certificates.crt \
+    /tmp/ca-certificates.crt
+
+SHELL ["/bin/bash", "-ec"]
 
 # Architecture to build for
 ARG TARGETPLATFORM
 
 ARG DEBIAN_FRONTEND=noninteractive
+ARG APT_SNAPSHOT=20261215T000000Z
 
 # This first RUN is separated from the second one because it
 # shouldn't change often, and we want to cache it as much as
@@ -12,15 +20,36 @@ ARG DEBIAN_FRONTEND=noninteractive
 # want to invalidate the cache of the first one when that
 # happens.
 RUN <<EOF
-apt-get update -y
-apt-get install ca-certificates -y
+# Use a snapshot of the Ubuntu archive to avoid packages being updated and breaking builds
+sed -i "/^Components:/a Snapshot: ${APT_SNAPSHOT}" /etc/apt/sources.list.d/ubuntu.sources
+
+# Pin the snapshot so that it is preferred over the regular Ubuntu archive
+printf '%s\n' \
+    'Package: *' \
+    'Pin: origin snapshot.ubuntu.com' \
+    'Pin-Priority: 1001' \
+    > /etc/apt/preferences.d/ubuntu-snapshot
 
 if [ "$TARGETPLATFORM" = "linux/amd64" ]; then
     dpkg --add-architecture i386
 fi
 
-apt-get update -y
-apt-get upgrade -y
+# Tell apt to use the CA certificates from the distroless image,
+# since the resolute image doesn't have them installed yet.
+printf '%s\n' \
+    'Acquire::https::CAInfo "/tmp/ca-certificates.crt";' \
+    > /etc/apt/apt.conf.d/99bootstrap-ca
+
+apt-get update --error-on=any
+apt-get install -y --no-install-recommends ca-certificates
+
+# Now that we have the ca-certificates package from the snapshot,
+# we can remove the bootstrap config file and cert files so that apt
+# uses the CA certificates from the package instead of the distroless image.
+rm -f /tmp/ca-certificates.crt /etc/apt/apt.conf.d/99bootstrap-ca
+
+# Use --with-new-pkgs to allow installing new packages that are dependencies of upgraded packages.
+apt-get upgrade -y --with-new-pkgs
 EOF
 
 RUN <<EOF

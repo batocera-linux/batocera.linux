@@ -191,10 +191,7 @@ help:
 	@echo 'Docker:'
 	@echo '  pull-docker-image             - pull the build Docker image from the registry'
 	@echo '  build-docker-image            - build the Docker image locally from Dockerfile'
-	@echo '  update-docker-image           - clean stamp and re-pull the Docker image'
-	@echo '  rebuild-docker-image          - clean stamp and rebuild the Docker image locally'
 	@echo '  publish-docker-image          - push the Docker image to the registry'
-	@echo '  clean-for-docker-image        - remove the Docker image availability stamp'
 	@echo
 	@echo 'Serial:'
 	@echo '  uart                          - open a serial console (set SERIAL_DEV and SERIAL_BAUDRATE)'
