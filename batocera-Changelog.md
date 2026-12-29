@@ -222,7 +222,7 @@
 - Ikemen GO to v1.0.0
 - IOQuake3 to Nov 4, 2026 build
 - Jazz2 to 3.9.0
-- Keisho (formerly SM2-Emu) to v0.9.65
+- Keisho (formerly SM2-Emu) to v0.9.66
 - Libretro-Arduous to Sep 20, 2026 build
 - Libretro-Atari800 to Nov 28, 2026 build
 - Libretro-Beetle-PCE to Nov 22, 2026 build
