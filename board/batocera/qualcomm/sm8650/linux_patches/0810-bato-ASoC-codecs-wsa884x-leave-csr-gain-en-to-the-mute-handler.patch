@@ -1,0 +1,35 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Subject: [PATCH] ASoC: codecs: wsa884x: leave CSR_GAIN_EN to the mute handler
+
+wsa884x_set_gain_parameters() clears CSR_GAIN_EN with the compander on,
+and it also runs from wsa884x_init() when the amp re-attaches after
+resume. If that lands after the stream is unmuted the PA volume stays
+bypassed and the speakers play far louder than the set volume.
+wsa884x_mute_stream() already sets the bit for every stream.
+
+---
+diff --git a/sound/soc/codecs/wsa884x.c b/sound/soc/codecs/wsa884x.c
+--- a/sound/soc/codecs/wsa884x.c
++++ b/sound/soc/codecs/wsa884x.c
+@@ -1495,19 +1495,11 @@ static void wsa884x_set_gain_parameters(struct wsa884x_priv *wsa884x)
+ 			   WSA884X_GAIN_RAMPING_MIN_MIN_GAIN_MASK,
+ 			   FIELD_PREP(WSA884X_GAIN_RAMPING_MIN_MIN_GAIN_MASK, min_gain));
+ 
+-	if (wsa884x->port_enable[WSA884X_PORT_COMP]) {
++	/* CSR_GAIN_EN is owned by wsa884x_mute_stream() */
++	if (wsa884x->port_enable[WSA884X_PORT_COMP])
+ 		regmap_update_bits(regmap, WSA884X_DRE_CTL_0,
+ 				   WSA884X_DRE_CTL_0_OFFSET_MASK,
+ 				   FIELD_PREP(WSA884X_DRE_CTL_0_OFFSET_MASK, comp_offset));
+-
+-		regmap_update_bits(regmap, WSA884X_DRE_CTL_1,
+-				   WSA884X_DRE_CTL_1_CSR_GAIN_EN_MASK,
+-				   FIELD_PREP(WSA884X_DRE_CTL_1_CSR_GAIN_EN_MASK, 0x0));
+-	} else {
+-		regmap_update_bits(regmap, WSA884X_DRE_CTL_1,
+-				   WSA884X_DRE_CTL_1_CSR_GAIN_EN_MASK,
+-				   FIELD_PREP(WSA884X_DRE_CTL_1_CSR_GAIN_EN_MASK, 0x1));
+-	}
+ }
+ 
+ static void wsa884x_init(struct wsa884x_priv *wsa884x)

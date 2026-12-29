@@ -11,11 +11,8 @@ descriptors so other Qualcomm SoCs keep stock clamp behavior.
 Batocera: SM8650 uses the gfx descriptor too.]
 
 ---
- drivers/pmdomain/qcom/rpmhpd.c | 24 +++++++++++++++++++++---
- 1 file changed, 21 insertions(+), 3 deletions(-)
-
 diff --git a/drivers/pmdomain/qcom/rpmhpd.c b/drivers/pmdomain/qcom/rpmhpd.c
-index 9074327..f3217df 100644
+index 3f50e7d..a467265 100644
 --- a/drivers/pmdomain/qcom/rpmhpd.c
 +++ b/drivers/pmdomain/qcom/rpmhpd.c
 @@ -41,6 +41,7 @@
@@ -47,7 +44,7 @@ index 9074327..f3217df 100644
  static struct rpmhpd gfx1 = {
  	.pd = { .name = "gfx1", },
  	.res_name = "gfx1.lvl",
-@@ -233,6 +241,12 @@ static struct rpmhpd gmxc = {
+@@ -238,6 +246,12 @@ static struct rpmhpd gmxc = {
  	.res_name = "gmxc.lvl",
  };
  
@@ -60,7 +57,7 @@ index 9074327..f3217df 100644
  /* Eliza RPMH powerdomains */
  static struct rpmhpd *eliza_rpmhpds[] = {
  	[RPMHPD_CX] = &cx,
-@@ -589,7 +603,7 @@ static struct rpmhpd *sm8550_rpmhpds[] = {
+@@ -591,7 +605,7 @@ static struct rpmhpd *sm8450_rpmhpds[] = {
  	[RPMHPD_CX] = &cx,
  	[RPMHPD_CX_AO] = &cx_ao,
  	[RPMHPD_EBI] = &ebi,
@@ -69,7 +66,7 @@ index 9074327..f3217df 100644
  	[RPMHPD_LCX] = &lcx,
  	[RPMHPD_LMX] = &lmx,
  	[RPMHPD_MMCX] = &mmcx_w_cx_parent,
-@@ -612,7 +626,7 @@ static struct rpmhpd *sm8650_rpmhpds[] = {
+@@ -613,7 +627,7 @@ static struct rpmhpd *sm8550_rpmhpds[] = {
  	[RPMHPD_CX] = &cx,
  	[RPMHPD_CX_AO] = &cx_ao,
  	[RPMHPD_EBI] = &ebi,
@@ -78,7 +75,7 @@ index 9074327..f3217df 100644
  	[RPMHPD_LCX] = &lcx,
  	[RPMHPD_LMX] = &lmx,
  	[RPMHPD_MMCX] = &mmcx_w_cx_parent,
-@@ -636,8 +650,8 @@ static struct rpmhpd *sm8750_rpmhpds[] = {
+@@ -660,8 +674,8 @@ static struct rpmhpd *sm8750_rpmhpds[] = {
  	[RPMHPD_CX] = &cx,
  	[RPMHPD_CX_AO] = &cx_ao,
  	[RPMHPD_EBI] = &ebi,
@@ -89,9 +86,9 @@ index 9074327..f3217df 100644
  	[RPMHPD_LCX] = &lcx,
  	[RPMHPD_LMX] = &lmx,
  	[RPMHPD_MX] = &mx,
-@@ -967,6 +981,10 @@ static int rpmhpd_aggregate_corner(struct rpmhpd *pd, unsigned int corner)
+@@ -1008,6 +1022,10 @@ static int rpmhpd_aggregate_corner(struct rpmhpd *pd, unsigned int corner)
  
- 	if (pd->state_synced) {
+ 	if (pd->state_synced || pd == &gfx || pd == &gmxc) {
  		to_active_sleep(pd, corner, &this_active_corner, &this_sleep_corner);
 +	} else if (pd->presync_floor) {
 +		/* Keep GMU managed rails alive but low until sync_state */

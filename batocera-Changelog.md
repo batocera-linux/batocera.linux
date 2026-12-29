@@ -359,7 +359,7 @@
 - Qualcomm SM6115 device kernel updated to 7.4
 - Qualcomm SM8250 device kernel updated to 7.4
 - Qualcomm SM8550 device kernel updated to 7.4
-- Qualcomm SM8650 device kernel updated to 7.3.7
+- Qualcomm SM8650 device kernel updated to 7.4
 - Qualcomm SM8750 device kernel updated to 7.4
 - Rockchip RK3326 device kernel updated to 7.4
 - RK3326 memory now scales up to 666MHz under load instead of staying at 333MHz (all except the GKD Pixel2)
