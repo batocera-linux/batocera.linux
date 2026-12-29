@@ -290,7 +290,7 @@ if [ "$MODE" = "open" ]; then
     mkdir -p /var/run/nvidia/configs
     ln -sf /usr/share/vulkan/implicit_layer.d/nvidia_production_layers.json /var/run/nvidia/configs/nvidia_layers.json
     ln -sf /var/run/nvidia/configs/nvidia_layers.json /usr/share/vulkan/implicit_layer.d/nvidia_layers.json
-    ln -sf /usr/share/glvnd/egl_vendor.d/10_nvidia_production.json /var/run/nvidia/configs/10_nvidia.json
+    ln -sf /usr/lib/nvidia/egl/10_nvidia_production.json /var/run/nvidia/configs/10_nvidia.json
     ln -sf /var/run/nvidia/configs/10_nvidia.json /usr/share/glvnd/egl_vendor.d/10_nvidia.json
     mkdir -p /usr/share/X11/xorg.conf.d
     ln -sf /usr/share/nvidia/X11/10-nvidia-production-drm-outputclass.conf /var/run/nvidia/configs/10-nvidia-drm-outputclass.conf
@@ -515,7 +515,7 @@ elif [ "$MODE" = "legacy580" ]; then
     mkdir -p /var/run/nvidia/configs
     ln -sf /usr/share/vulkan/implicit_layer.d/nvidia580_legacy_layers.json /var/run/nvidia/configs/nvidia_layers.json
     ln -sf /var/run/nvidia/configs/nvidia_layers.json /usr/share/vulkan/implicit_layer.d/nvidia_layers.json
-    ln -sf /usr/share/glvnd/egl_vendor.d/10_nvidia580_legacy.json /var/run/nvidia/configs/10_nvidia.json
+    ln -sf /usr/lib/nvidia/egl/10_nvidia580_legacy.json /var/run/nvidia/configs/10_nvidia.json
     ln -sf /var/run/nvidia/configs/10_nvidia.json /usr/share/glvnd/egl_vendor.d/10_nvidia.json
     mkdir -p /usr/share/X11/xorg.conf.d
     ln -sf /usr/share/nvidia/X11/10-nvidia-production-drm-outputclass.conf /var/run/nvidia/configs/10-nvidia-drm-outputclass.conf
@@ -716,7 +716,7 @@ elif [ "$MODE" = "legacy470" ]; then
     mkdir -p /var/run/nvidia/configs
     ln -sf /usr/share/vulkan/implicit_layer.d/nvidia470_legacy_layers.json /var/run/nvidia/configs/nvidia_layers.json
     ln -sf /var/run/nvidia/configs/nvidia_layers.json /usr/share/vulkan/implicit_layer.d/nvidia_layers.json
-    ln -sf /usr/share/glvnd/egl_vendor.d/10_nvidia470_legacy.json /var/run/nvidia/configs/10_nvidia.json
+    ln -sf /usr/lib/nvidia/egl/10_nvidia470_legacy.json /var/run/nvidia/configs/10_nvidia.json
     ln -sf /var/run/nvidia/configs/10_nvidia.json /usr/share/glvnd/egl_vendor.d/10_nvidia.json
     mkdir -p /usr/share/X11/xorg.conf.d
     ln -sf /usr/share/nvidia/X11/10-nvidia470-legacy-drm-outputclass.conf /var/run/nvidia/configs/10-nvidia-drm-outputclass.conf

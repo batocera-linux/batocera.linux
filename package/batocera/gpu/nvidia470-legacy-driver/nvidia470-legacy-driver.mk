@@ -209,7 +209,7 @@ define NVIDIA470_LEGACY_DRIVER_INSTALL_TARGET_CMDS
 
 # batocera install files needed by libglvnd
 	$(INSTALL) -D -m 0644 $(@D)/10_nvidia.json \
-		$(TARGET_DIR)/usr/share/glvnd/egl_vendor.d/10_nvidia470_legacy.json
+		$(TARGET_DIR)/usr/lib/nvidia/egl/10_nvidia470_legacy.json
 	$(INSTALL) -D -m 0644 $(@D)/10_nvidia_wayland.json \
 		$(TARGET_DIR)/usr/share/egl/egl_external_platform.d/10_nvidia_wayland.json
 
