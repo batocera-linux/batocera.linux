@@ -1,0 +1,15 @@
+#!/bin/sh
+
+PIDFILE=/var/run/ayaneo-pad-uniq.pid
+
+exec 9>/var/run/ayaneo-pad-uniq.lock
+flock 9
+
+[ -e "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null && exit 0
+
+# The USB pad has no uniq, and SDL needs one to pair the motion sensor with it
+setsid evsieve --input "$1" grab persist=exit \
+    --output name="AYANEO Controller" device-id=4001:0428 bus=3 version=0111 \
+        phys=ayaneo-pad/input0 uniq=ayaneo-pad \
+    >/dev/null 2>/var/log/ayaneo-pad-uniq.log </dev/null 9>&- &
+echo $! > "$PIDFILE"

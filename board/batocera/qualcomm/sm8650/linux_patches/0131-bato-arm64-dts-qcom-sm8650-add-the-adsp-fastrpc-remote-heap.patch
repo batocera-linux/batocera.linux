@@ -1,0 +1,36 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Subject: [PATCH] arm64: dts: qcom: sm8650: add the ADSP FastRPC remote heap
+
+The ADSP's sensors process needs a remote heap from the host to start. The
+driver assigns the whole region to the DSP, so it has to be no-map: Linux
+must never use its pages. Same as sm8550's 0137.
+---
+--- a/arch/arm64/boot/dts/qcom/sm8650.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm8650.dtsi
+@@ -1716,6 +1716,15 @@
+ 		#size-cells = <2>;
+ 		ranges;
+ 
++		/* Remote heap for the ADSP static (sensors) PD; the DSP owns it, no-map */
++		adsp_rpc_remote_heap_mem: adsp-rpc-remote-heap {
++			compatible = "shared-dma-pool";
++			alloc-ranges = <0x0 0x00000000 0x0 0xffffffff>;
++			alignment = <0x0 0x400000>;
++			size = <0x0 0xc00000>;
++			no-map;
++		};
++
+ 		hyp_mem: hyp@80000000 {
+ 			reg = <0 0x80000000 0 0xe00000>;
+ 			no-map;
+@@ -4573,6 +4582,10 @@
+ 
+ 					qcom,non-secure-domain;
+ 
++					memory-region = <&adsp_rpc_remote_heap_mem>;
++					/* LPASS, ADSP_HEAP */
++					qcom,vmids = <0x16 0x25>;
++
+ 					#address-cells = <1>;
+ 					#size-cells = <0>;
+ 
