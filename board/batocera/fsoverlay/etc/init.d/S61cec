@@ -4,12 +4,8 @@ case "$1" in
     start)
         enabled="$(/usr/bin/batocera-settings-get system.cec.wakeup)"
         if [ "$enabled" = "1" ]; then
-            # Wake the TV.
-            printf 'on 0\n' | timeout 5 cec-client -s -d 1 || true
-
-            # Allow the TV to wake before selecting the active source.
-            sleep 2
-            printf 'as\n' | timeout 5 cec-client -s -d 1 || true
+            # Wake the TV and choose us as the active source.
+            printf 'on 0\nas\n' | timeout 7 cec-client -s -d 1 || true
         fi
         ;;
     stop)
