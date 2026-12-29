@@ -1,0 +1,120 @@
+From: Daniel Martin <dmanlfc@gmail.com>
+Subject: [PATCH] output: add the phys and uniq properties
+
+SDL pairs a motion sensor with its gamepad by their uniq, so a merged gamepad
+needs one.
+---
+--- a/src/arguments/output.rs	2025-10-05 22:58:19.000000000 +1000
++++ b/src/arguments/output.rs	2026-12-29 10:21:51.256018568 +1000
+@@ -16,6 +16,8 @@
+     pub device_id: Option<DeviceId>,
+     pub version: Option<u16>,
+     pub bus: Option<u16>,
++    pub phys: Option<String>,
++    pub uniq: Option<String>,
+ }
+ 
+ #[derive(Clone, Copy, PartialEq, Eq)]
+@@ -35,7 +37,7 @@
+ 	pub fn parse(args: Vec<String>) -> Result<OutputDevice, ArgumentError> {
+         let arg_group = ComplexArgGroup::parse(args,
+             &["repeat"],
+-            &["create-link", "repeat", "name", "device-id", "version", "bus"],
++            &["create-link", "repeat", "name", "device-id", "version", "bus", "phys", "uniq"],
+             false,
+             true,
+         )?;
+@@ -69,6 +71,9 @@
+             None => None,
+         };
+ 
++        let phys = arg_group.get_unique_clause("phys")?;
++        let uniq = arg_group.get_unique_clause("uniq")?;
++
+         // Parse the keys that shall be sent to this output device.
+         let key_strs = arg_group.get_keys_or_empty_key();
+         let mut keys = Vec::new();
+@@ -82,7 +87,7 @@
+             create_link: arg_group.get_unique_clause("create-link")?.map(PathBuf::from),
+             keys, repeat_mode,
+             properties: DeviceProperties {
+-                name, device_id, version, bus
++                name, device_id, version, bus, phys, uniq
+             },
+         })
+     }
+--- a/src/io/output.rs	2025-10-05 22:58:19.000000000 +1000
++++ b/src/io/output.rs	2026-12-29 10:21:51.256210803 +1000
+@@ -4,6 +4,7 @@
+ use std::io;
+ use std::fs;
+ use std::ffi::CString;
++use std::os::unix::io::AsRawFd;
+ use std::ptr;
+ use std::collections::HashMap;
+ use std::path::Path;
+@@ -171,8 +172,32 @@
+     }
+ }
+ 
++const UI_SET_PHYS: u32 = 108;
++const UI_SET_UNIQ: u32 = 111;
++
++/// Opens uinput and gives the device to be created a phys or uniq, which libevdev cannot do.
++fn open_uinput(phys: Option<String>, uniq: Option<String>) -> Result<fs::File, RuntimeError> {
++    let file = fs::OpenOptions::new().read(true).write(true).open("/dev/uinput")
++        .map_err(|err| SystemError::from(err).with_context("While opening /dev/uinput:"))?;
++
++    for (number, value) in [(UI_SET_PHYS, phys), (UI_SET_UNIQ, uniq)].iter() {
++        if let Some(value) = value {
++            let value = CString::new(value.as_str()).unwrap();
++            // _IOW('U', number, char*)
++            let request = 1 << 30 | (std::mem::size_of::<*const libc::c_char>() as u32) << 16 | 0x55 << 8 | number;
++            if unsafe { libc::ioctl(file.as_raw_fd(), request as _, value.as_ptr()) } < 0 {
++                eprintln!("Warning: failed to set the phys or uniq of an uinput device: {}", io::Error::last_os_error());
++            }
++        }
++    }
++
++    Ok(file)
++}
++
+ pub struct OutputDevice {
+     device: *mut libevdev::libevdev_uinput,
++    /// The uinput file descriptor, if we opened it ourselves. It must outlive the device.
++    _uinput: Option<fs::File>,
+     /// Keeps track of whether we've sent any events to the output since the last SYN event.
+     should_syn: bool,
+     /// If some symlink to the device was created, store it here.
+@@ -186,6 +211,11 @@
+ 
+ impl OutputDevice {
+     pub fn with_properties_and_capabilities(properties: DeviceProperties, caps: Capabilities) -> Result<OutputDevice, RuntimeError> {
++        let uinput = match (properties.phys, properties.uniq) {
++            (None, None) => None,
++            (phys, uniq) => Some(open_uinput(phys, uniq)?),
++        };
++
+         unsafe {
+             let dev = libevdev::libevdev_new();
+ 
+@@ -268,7 +298,10 @@
+                 dev,
+                 // In the source code of the current version of libevdev, the O_CLOEXEC will be
+                 // automatically set on the created file descriptor.
+-                libevdev::libevdev_uinput_open_mode_LIBEVDEV_UINPUT_OPEN_MANAGED,
++                uinput.as_ref().map_or(
++                    libevdev::libevdev_uinput_open_mode_LIBEVDEV_UINPUT_OPEN_MANAGED,
++                    |file| file.as_raw_fd()
++                ),
+                 &mut uinput_dev
+             );
+ 
+@@ -281,6 +314,7 @@
+ 
+             Ok(OutputDevice {
+                 device: uinput_dev,
++                _uinput: uinput,
+                 should_syn: false,
+                 symlink: None,
+                 allows_repeat: true,

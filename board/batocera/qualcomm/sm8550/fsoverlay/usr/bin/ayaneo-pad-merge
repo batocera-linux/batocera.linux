@@ -26,5 +26,6 @@ setsid evsieve --input "$PAD" grab persist=exit \
     --map btn:6@keys key:f24@bcc --block @keys \
     --output @bcc name="AYANEO Keys" device-id=1c4f:0002 bus=3 \
     --output name="AYANEO Controller" device-id=4001:0428 bus=3 version=0111 \
+        phys=ayaneo-pad/input0 uniq=ayaneo-pad \
     >/dev/null 2>/var/log/ayaneo-pad-merge.log </dev/null 9>&- &
 echo $! > "$PIDFILE"
