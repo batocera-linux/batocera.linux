@@ -34,12 +34,18 @@ calibrate() {
 	n=0
 	: > "$STEPFILE"
 	start-stop-daemon -K -q -s HUP -p "$PIDFILE" || return 1
-	# the service gives up after a minute, unless the system sleeps
-	while [ $n -lt 350 ]; do
+	# the service gives up after half a minute in one position, unless the system sleeps
+	while [ $n -lt 200 ]; do
 		read -r step < "$STEPFILE"
 		if [ -n "$step" ] && [ "$step" != "$last" ]; then
 			echo "$step"
+			case "$step" in
+				flat|failed) ;;
+				# 6 dB louder, as far as the sound goes without clipping
+				*) paplay --volume=82570 /usr/share/sounds/Mallet.wav > /dev/null 2>&1 & ;;
+			esac
 			last="$step"
+			n=0
 		fi
 		case "$step" in
 			done) return 0 ;;
