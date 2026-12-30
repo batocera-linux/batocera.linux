@@ -20,7 +20,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from batocera_common.dataclasses import cached_dataclass, cached_property
 from batocera_launch_libretro import RACore
@@ -31,6 +31,8 @@ if TYPE_CHECKING:
 
 @cached_dataclass
 class Cap32(RACore):
+    gun_mapping: ClassVar = {'default': {'device': 260, 'p1': 0}}
+
     @cached_property
     def player1_device_type(self) -> str | None:
         return '513'
@@ -57,3 +59,13 @@ class Cap32(RACore):
 
         # language
         core_options.set_from_config('cap32_lang_layout', 'cap32_language', default='english')
+
+        # gun
+        if self.config.use_guns and self.guns:
+            # the Trojan Phazer is the only GX4000 gun
+            gun_type = 'trojan_phazer' if self.system == 'gx4000' else self.metadata.get('gun_type', 'phaser')
+        else:
+            gun_type = 'disabled'
+
+        core_options.set('cap32_lightgun_input', gun_type)
+        core_options.set('cap32_lightgun_show', 'enabled' if self.emulator.guns_need_crosses else 'disabled')
