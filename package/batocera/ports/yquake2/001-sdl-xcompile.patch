@@ -1,8 +1,8 @@
 diff --git a/Makefile b/Makefile
-index 4d637960..b4b229db 100644
+index 60df0b54..af0f7649 100644
 --- a/Makefile
 +++ b/Makefile
-@@ -348,10 +348,9 @@ endif
+@@ -354,10 +354,9 @@ endif
  
  # Extra CFLAGS for SDL.
  ifeq ($(WITH_SDL3),yes)
@@ -15,7 +15,7 @@ index 4d637960..b4b229db 100644
  endif
  
  ifdef NO_SDL_GYRO
-@@ -438,17 +437,9 @@ endif
+@@ -444,17 +443,9 @@ endif
  
  # Extra LDFLAGS for SDL
  ifeq ($(WITH_SDL3),yes)
