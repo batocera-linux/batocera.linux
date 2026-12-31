@@ -365,9 +365,11 @@ handle_partition_event() {
     
     local props=$(udevadm info --query=property --name="$part_dev")
 
-    # Check for 'Hidden' or 'No Automount'
-    local attrs=$(echo "$props" | grep 'ID_PART_ENTRY_ATTRIBUTES=' | cut -d= -f2)
-    if [[ "$attrs" =~ ^0x[456789abcdefABCDEF] ]]; then
+    # Check for 'Hidden' or 'No Automount' (GPT attribute bits 62 and 63)
+    local attrs=$(echo "$props" | grep '^ID_PART_ENTRY_FLAGS=' | cut -d= -f2)
+    # udev sets ID_PART_ENTRY_FLAGS, not ID_PART_ENTRY_ATTRIBUTES (the name read before).
+    # ${attrs:-0}: a partition without the property leaves attrs empty, a bash syntax error here.
+    if (( ${attrs:-0} & 0xC000000000000000 )); then
         log_msg "SKIP: [$devname] Hidden or No-Automount attribute detected ($attrs)."
         exit 0
     fi
