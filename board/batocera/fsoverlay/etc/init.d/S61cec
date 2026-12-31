@@ -1,16 +1,24 @@
 #!/bin/sh
 
 case "$1" in
-        start)
-                ;;
-        stop)
-                enabled="$(/usr/bin/batocera-settings-get system.cec.standby)"
-                if [ "$enabled" = "1" ]; then
-                        echo standby 0 | cec-client -s -d 1 &
-                fi
-                ;;
-        *)
-                echo "Usage: $0 {stop} - turns off first monitor device"
+    start)
+        enabled="$(/usr/bin/batocera-settings-get system.cec.wakeup)"
+        if [ "$enabled" = "1" ]; then
+            # Wake the TV and choose us as the active source.
+            printf 'on 0\nas\n' | timeout 7 cec-client -s -d 1 || true
+        fi
+        ;;
+    stop)
+        enabled="$(/usr/bin/batocera-settings-get system.cec.standby)"
+        if [ "$enabled" = "1" ]; then
+            # Put the TV into standby.
+            printf 'standby 0\n' | timeout 5 cec-client -s -d 1 || true
+        fi
+        ;;
+    *)
+        echo "Usage: $0 {start|stop} - controls the first HDMI CEC device"
+        exit 1
+        ;;
 esac
 
-exit $?
+exit 0
