@@ -19,6 +19,7 @@ PID_FILE="/tmp/wf-recorder.pid"
 CONF_FILE="/tmp/rec.conf"
 START_FILE="/tmp/rec.start"
 WATCHDOG_FILE="/tmp/rec.watchdog"
+LOCK_FILE="/tmp/rec.lock"
 AUDIO_MODULES_FILE="/tmp/rec.audiomodules"
 BASE_DIR="/userdata/recordings"
 LOG_FILE="/userdata/system/logs/recording.log"
@@ -354,6 +355,16 @@ case "$1" in
         fi
         teardown_audio_mix
         rm -f "$START_FILE"
+        ;;
+    toggle)
+        # Ignore a second press while the recorder is still starting or stopping
+        exec 9> "$LOCK_FILE"
+        flock -n 9 || exit 0
+        if [ "$("$0" is_running)" = "true" ]; then
+            "$0" stop 9>&-
+        else
+            "$0" start 9>&-
+        fi
         ;;
     # Getters for BCC UI
     get-quality)  get_conf "QUALITY" "$DEFAULT_QUALITY" ;;
