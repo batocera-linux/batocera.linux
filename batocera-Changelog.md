@@ -55,6 +55,7 @@
 - Libretro core options: MelonDS-DS rumble, PS2 multitap, EyeToy, system memory and analog button combo, Hatari floppy sound, drive LEDs and virtual keyboard, Cap32 tape loading speed and 464 DDI / 664 models, PUAE A500 ECS and A600 models, Gearsystem Game Gear link cable, Opera CEL engine speed, PCSX ReARMed width or height only enhanced resolution
 - Libretro-ColorTVGame for the new Nintendo Color TV-Game system, games built in so no ROMs are needed
 - Libretro-ZEsarPCW for the Amstrad PCW, default as it needs no BIOS
+- Lightguns in libretro-Cap32: Amstrad CPC Magnum Phaser and Gun-Stick games, and the GX4000 Trojan Phazer games, are set up automatically
 - OpenCDI as the default Philips CD-i emulator, with Digital Video Cartridge (FMV) support and save states
 - OpenRaven for Halo: Fireteam Raven on x86_64, in the new Raw Thrills system, with light gun support
 - Peel-3DS 3DS core on RK3568, RK3576 and S922X devices with its Panfrost patches, and a Separate Windows layout that puts the bottom screen on the second display (default on the RG DS)
