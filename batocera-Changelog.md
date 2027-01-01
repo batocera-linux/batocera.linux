@@ -92,6 +92,7 @@
 - Cemu game profiles, Wii U system fonts and UI translations were not loaded
 - Chronic Concepts Insert Coin Cube was sometimes not configured after being plugged in
 - Collective Minds PS4 Chat Boost keyboard input was ignored and the device was seen as a joystick
+- CPU temperature on AMD and Intel PCs showed the hottest sensor of any device, such as the Wi-Fi card
 - Descent 1 shareware crashed at start while loading its sounds
 - Dolphin pad profiles were not matched to the right controller when several of the same controller model were connected
 - Dolphin stayed on the launch screen behind the bezel on NVIDIA GPUs

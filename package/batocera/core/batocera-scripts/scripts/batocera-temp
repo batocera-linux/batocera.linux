@@ -36,7 +36,7 @@ classify_temp() {
     fi
 
     case "$label" in
-        *[Cc][Pp][Uu]*|*[Cc][Ll][Uu][Ss][Tt][Ee][Rr]*)
+        *[Cc][Pp][Uu]*|*[Cc][Ll][Uu][Ss][Tt][Ee][Rr]*|coretemp*|k10temp*|k8temp*|x86_pkg_temp*)
             CPU_SUM=$(( CPU_SUM + c ))
             CPU_COUNT=$(( CPU_COUNT + 1 ))
             if [ -z "$BEST_CPU" ] || [ "$c" -gt "$BEST_CPU" ]; then
