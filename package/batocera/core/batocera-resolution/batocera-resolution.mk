@@ -44,6 +44,8 @@ endef
 define BATOCERA_RESOLUTION_INSTALL_RECORDER
 	install -m 0755 $(BATOCERA_RESOLUTION_PATH)/recorder/batocera-record.$(BATOCERA_SCRIPT_TYPE) \
 	    $(TARGET_DIR)/usr/bin/batocera-record
+	install -m 0755 $(BATOCERA_RESOLUTION_PATH)/recorder/batocera-record-indicator.py \
+	    $(TARGET_DIR)/usr/bin/batocera-record-indicator
 endef
 
 ifeq ($(BR2_PACKAGE_BATOCERA_TARGET_RK3128),y)

@@ -622,6 +622,12 @@ case "$1" in
         # watchdog that stops it. The watchdog clears its own marker before
         # calling stop, so a manual stop can safely cancel a pending one.
         date +%s > "$START_FILE"
+
+        # Red dot on the screen, it goes away on its own with the recorder
+        if [ "$(batocera-settings-get controlcenter.recordindicator)" != "0" ]; then
+            GDK_BACKEND=wayland batocera-record-indicator "$PID_FILE" >> "$LOG_FILE" 2>&1 &
+        fi
+
         if [ "$DURATION" -gt 0 ] 2>/dev/null; then
             ( sleep "$DURATION"; rm -f "$WATCHDOG_FILE"; "$0" stop ) &
             echo "$!" > "$WATCHDOG_FILE"

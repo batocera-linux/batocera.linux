@@ -117,6 +117,14 @@
 					afterclick="bcc_refresh" refresh="1" />
 		</feature>
 
+		<!-- the dot is part of the picture, so it is recorded too -->
+		<feature display="Show Red Dot">
+			<switch value='${[ "$(batocera-settings-get controlcenter.recordindicator)" != "0" ] &amp;&amp; echo true}'
+				action_on="batocera-settings-set controlcenter.recordindicator 1"
+				action_off="batocera-settings-set controlcenter.recordindicator 0"
+				afterclick="bcc_refresh" refresh="5" />
+		</feature>
+
 		<!-- free space + a rough estimate of how long the current quality can run -->
 		<feature display="Storage">
 			<text display="${batocera-record freespace}" refresh="10" />
