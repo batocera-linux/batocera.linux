@@ -1,0 +1,176 @@
+From efe417b86c4a66aa79c89d58b9fa1ffa3319f867 Mon Sep 17 00:00:00 2001
+From: Daniel Martin <dmanlfc@gmail.com>
+Date: Sat, 2 Jan 2027 16:41:40 +1000
+Subject: [PATCH] v3dv: check render area alignment against supertiles
+
+Tiles are stored in supertiles, which span more than one tile in large
+frames, but v3dv_subpass_area_is_tile_aligned() only looks at the tile
+size. A copy or clear that starts at a tile boundary inside a supertile
+skips the tile loads and then overwrites the tiles before it with garbage.
+
+Require the area to start at a supertile boundary. "v3dv: take in account
+render area when configuring supertile size" only fixed areas that start
+at the image origin.
+
+See: https://gitlab.freedesktop.org/mesa/mesa/-/issues/13218
+---
+ src/broadcom/common/v3d_util.c        | 36 +++++++++++++++++++++++++
+ src/broadcom/common/v3d_util.h        |  6 +++++
+ src/broadcom/vulkan/v3dv_cmd_buffer.c | 39 +++++++++------------------
+ src/broadcom/vulkan/v3dv_pass.c       | 15 +++++++++--
+ 4 files changed, 68 insertions(+), 28 deletions(-)
+
+diff --git a/src/broadcom/common/v3d_util.c b/src/broadcom/common/v3d_util.c
+index c967ede..d12f304 100644
+--- a/src/broadcom/common/v3d_util.c
++++ b/src/broadcom/common/v3d_util.c
+@@ -205,6 +205,42 @@ v3d_choose_tile_size(const struct v3d_device_info *devinfo,
+    *height = tile_sizes[idx * 2 + 1];
+ }
+ 
++/* Computes the supertile size, in tiles, for a frame with the given size in
++ * tiles.
++ */
++void
++v3d_choose_supertile_size(uint32_t draw_tiles_x,
++                          uint32_t draw_tiles_y,
++                          uint32_t *supertile_width,
++                          uint32_t *supertile_height)
++{
++   /* Size up our supertiles until we get under the limit */
++   uint32_t width = 1;
++   uint32_t height = 1;
++   for (;;) {
++      const uint32_t frame_width = DIV_ROUND_UP(draw_tiles_x, width);
++      const uint32_t frame_height = DIV_ROUND_UP(draw_tiles_y, height);
++
++      /* While the hardware allows up to V3D_MAX_SUPERTILES, it doesn't allow
++       * 1xV3D_MAX_SUPERTILES or V3D_MAX_SUPERTILESx1 frame configurations; in
++       * these cases we need to increase the supertile size.
++       */
++      if (frame_width < V3D_MAX_SUPERTILES &&
++          frame_height < V3D_MAX_SUPERTILES &&
++          frame_width * frame_height <= V3D_MAX_SUPERTILES) {
++         break;
++      }
++
++      if (width < height)
++         width++;
++      else
++         height++;
++   }
++
++   *supertile_width = width;
++   *supertile_height = height;
++}
++
+ /* Translates a pipe swizzle to the swizzle values used in the
+  * TEXTURE_SHADER_STATE packet.
+  */
+diff --git a/src/broadcom/common/v3d_util.h b/src/broadcom/common/v3d_util.h
+index 7b60d93..eb94135 100644
+--- a/src/broadcom/common/v3d_util.h
++++ b/src/broadcom/common/v3d_util.h
+@@ -69,6 +69,12 @@ v3d_choose_tile_size(const struct v3d_device_info *devinfo,
+                      uint32_t *width,
+                      uint32_t *height);
+ 
++void
++v3d_choose_supertile_size(uint32_t draw_tiles_x,
++                          uint32_t draw_tiles_y,
++                          uint32_t *supertile_width,
++                          uint32_t *supertile_height);
++
+ uint32_t
+ v3d_translate_pipe_swizzle(enum pipe_swizzle swizzle);
+ 
+diff --git a/src/broadcom/vulkan/v3dv_cmd_buffer.c b/src/broadcom/vulkan/v3dv_cmd_buffer.c
+index ca7adeb..bcf7ad9 100644
+--- a/src/broadcom/vulkan/v3dv_cmd_buffer.c
++++ b/src/broadcom/vulkan/v3dv_cmd_buffer.c
+@@ -454,32 +454,13 @@ job_compute_frame_tiling(struct v3dv_job *job,
+    tiling->draw_tiles_x = DIV_ROUND_UP(width, tiling->tile_width);
+    tiling->draw_tiles_y = DIV_ROUND_UP(height, tiling->tile_height);
+ 
+-   /* Size up our supertiles until we get under the limit */
+-   tiling->supertile_width = 1;
+-   tiling->supertile_height = 1;
+-   for (;;) {
+-      tiling->frame_width_in_supertiles =
+-         DIV_ROUND_UP(tiling->draw_tiles_x, tiling->supertile_width);
+-      tiling->frame_height_in_supertiles =
+-         DIV_ROUND_UP(tiling->draw_tiles_y, tiling->supertile_height);
+-      const uint32_t num_supertiles = tiling->frame_width_in_supertiles *
+-                                      tiling->frame_height_in_supertiles;
+-
+-      /* While the hardware allows up to V3D_MAX_SUPERTILES, it doesn't allow
+-       * 1xV3D_MAX_SUPERTILES or V3D_MAX_SUPERTILESx1 frame configurations; in
+-       * these cases we need to increase the supertile size.
+-       */
+-      if (tiling->frame_width_in_supertiles < V3D_MAX_SUPERTILES &&
+-          tiling->frame_height_in_supertiles < V3D_MAX_SUPERTILES &&
+-          num_supertiles <= V3D_MAX_SUPERTILES) {
+-         break;
+-      }
+-
+-      if (tiling->supertile_width < tiling->supertile_height)
+-         tiling->supertile_width++;
+-      else
+-         tiling->supertile_height++;
+-   }
++   v3d_choose_supertile_size(tiling->draw_tiles_x, tiling->draw_tiles_y,
++                             &tiling->supertile_width,
++                             &tiling->supertile_height);
++   tiling->frame_width_in_supertiles =
++      DIV_ROUND_UP(tiling->draw_tiles_x, tiling->supertile_width);
++   tiling->frame_height_in_supertiles =
++      DIV_ROUND_UP(tiling->draw_tiles_y, tiling->supertile_height);
+ 
+    return tiling;
+ }
+@@ -1653,6 +1634,12 @@ cmd_buffer_subpass_check_double_buffer_mode(struct v3dv_cmd_buffer *cmd_buffer,
+    if (msaa)
+       return;
+ 
++   /* Double-buffer changes the tile size and with it the supertile size, so the
++    * alignment we computed for the render area offset may no longer hold.
++    */
++   if (state->render_area.offset.x != 0 || state->render_area.offset.y != 0)
++      return;
++
+    const struct v3dv_render_pass *pass = state->pass;
+    const struct v3dv_subpass *subpass = &pass->subpasses[state->subpass_idx];
+ 
+diff --git a/src/broadcom/vulkan/v3dv_pass.c b/src/broadcom/vulkan/v3dv_pass.c
+index cd0e921..14e69ba 100644
+--- a/src/broadcom/vulkan/v3dv_pass.c
++++ b/src/broadcom/vulkan/v3dv_pass.c
+@@ -547,6 +547,11 @@ v3dv_GetRenderingAreaGranularityKHR(VkDevice _device,
+  * is aliasing a smaller section of a larger image, as in that case the edge
+  * tiles of the framebuffer would overwrite valid pixels in the larger image.
+  * In that case, we can't flag the area as being aligned.
++ *
++ * Tiles are rendered, and stored, in groups (supertiles) that can be larger
++ * than one tile in large frames, so the area must also start at a supertile
++ * boundary or we would overwrite the tiles before it. There is no such problem
++ * at the other end, because the frame is clipped to the end of the area.
+  */
+ bool
+ v3dv_subpass_area_is_tile_aligned(struct v3dv_device *device,
+@@ -560,8 +565,14 @@ v3dv_subpass_area_is_tile_aligned(struct v3dv_device *device,
+    VkExtent2D granularity;
+    subpass_get_granularity(device, pass, subpass_idx, &granularity);
+ 
+-   return area->offset.x % granularity.width == 0 &&
+-          area->offset.y % granularity.height == 0 &&
++   uint32_t supertile_width, supertile_height;
++   v3d_choose_supertile_size(
++      DIV_ROUND_UP(area->offset.x + area->extent.width, granularity.width),
++      DIV_ROUND_UP(area->offset.y + area->extent.height, granularity.height),
++      &supertile_width, &supertile_height);
++
++   return area->offset.x % (granularity.width * supertile_width) == 0 &&
++          area->offset.y % (granularity.height * supertile_height) == 0 &&
+          (area->extent.width % granularity.width == 0 ||
+           (fb->has_edge_padding &&
+            area->offset.x + area->extent.width >= fb->width)) &&
