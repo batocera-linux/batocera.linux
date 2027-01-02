@@ -1,0 +1,79 @@
+#!/bin/bash
+
+DAEMON="/usr/bin/idlewatcher"
+PIDFILE="/var/run/idlewatcher.pid"
+CONF_FILE="/etc/idlewatcher/idlewatcher.conf"
+DAEMON_NAME=$(basename "$DAEMON")
+
+# Reserved for future EmulationStation settings.
+do_initialize() {
+	:
+}
+
+# Create the default config if it is missing.
+ensure_conf() {
+	if [ ! -f "$CONF_FILE" ]; then
+		mkdir -p "$(dirname "$CONF_FILE")"
+		cat >"$CONF_FILE" <<'EOF'
+# The extended timer starts when the idle timer ends.
+[Config]
+data_dir=/userdata/system/configs/idlewatcher
+idle_timer_s=300
+extended_timer_s=900
+deadzone=20
+EOF
+	fi
+}
+
+# Write an EmulationStation setting to the config file.
+set_conf_value() {
+	key="$1"; val="$2"
+	if grep -Eq "^[[:space:]]*$key[[:space:]]*=" "$CONF_FILE"; then
+		sed -i "s|^[[:space:]]*$key[[:space:]]*=.*|$key=$val|" "$CONF_FILE"
+	else
+		printf '%s=%s\n' "$key" "$val" >> "$CONF_FILE"
+	fi
+}
+
+start_daemon() {
+	#do_initialize
+	ensure_conf
+	#set_conf_value idle_timer_s "$TIMER"
+	#set_conf_value extended_timer_s "$EXTENDED_TIMER"
+
+	echo "Starting $DAEMON_NAME."
+	if [ -f "$PIDFILE" ] && start-stop-daemon --status --pidfile "$PIDFILE" --exec "$DAEMON" > /dev/null 2>&1; then
+		echo "$DAEMON_NAME is already running."
+		exit 0
+	fi
+
+	start-stop-daemon --start --quiet --background --make-pidfile --pidfile "$PIDFILE" --exec "$DAEMON" \
+		&& echo "$DAEMON_NAME started OK" || { echo "$DAEMON_NAME failed to start"; exit 1; }
+}
+
+stop_daemon() {
+	echo "Stopping $DAEMON_NAME."
+	start-stop-daemon --stop --quiet --pidfile "$PIDFILE" --exec "$DAEMON" \
+		&& { echo "$DAEMON_NAME stopped"; rm -f "$PIDFILE"; } || { echo "$DAEMON_NAME is not running."; exit 1; }
+}
+
+# Sanity check
+[ -e "$DAEMON" ] || exit 0
+
+case "$1" in
+	start)
+		start_daemon
+		;;
+	stop)
+		stop_daemon
+		;;
+	restart)
+		stop_daemon
+		sleep 0.5
+		start_daemon
+		;;
+	*)
+		echo "Usage: $0 {start|stop|restart}" >&2
+		exit 1
+		;;
+esac

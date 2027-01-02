@@ -1,0 +1,7 @@
+config BR2_PACKAGE_IDLEWATCHER
+	bool "idlewatcher"
+	depends on BR2_INSTALL_LIBSTDCPP
+	help
+	  Lightweight input activity monitor for Linux systems.
+	  Runs hook scripts when the system becomes idle,
+	  remains idle or detects new input.
